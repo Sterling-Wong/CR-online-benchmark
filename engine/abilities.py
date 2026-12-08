@@ -43,8 +43,11 @@ def ability_runtime(boundary, owner):
             return tuple(states), None
         ability_id = str(ability.name())
         global_id = public_identities()['ability'].get(ability_id)
-        deployed = match.deployed_units.get(int(unit.getId()))
-        card_id = match.own_deployments[owner].get(deployed[1]) if deployed and deployed[0] == owner else None
+        # The live champion can be spawned by an action, separately from the direct play.
+        # A matching controller and deploy ordinal bind it to the acting seat's own play.
+        deploy_index = int(unit.getDeployIndex())
+        card_id = (match.own_deployments[owner].get(deploy_index)
+                   if deploy_index >= 0 and deploy_index == controller.getDeployIndex() else None)
         maximum = int(ability.maxCharges())
         if (global_id is None or card_id is None
                 or maximum > 0 and not 0 <= charges <= maximum or maximum == 0 and charges != -1):

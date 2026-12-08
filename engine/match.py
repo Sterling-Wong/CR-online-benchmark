@@ -76,8 +76,6 @@ class CRForgeMatch:
             self.placed = session.placed
             self.entity_rows = session.entity_rows
             self.own_deployments = [{}, {}]
-            self.deployed_units = {}
-            self._play_cursor = 0
             self.public_seats = {}
             self.deck_ids = tuple(tuple(card['d'] for card in deck) for deck in policy_decks(self.payload))
             self.card_ids = {
@@ -94,22 +92,6 @@ class CRForgeMatch:
 
     def observation_rows(self, owner):
         return self.schema.entities(self.vector.observations[self.index, owner])
-
-    def index_deployed_units(self):
-        """Bind direct creations to a play ordinal, without reading its card or deck."""
-        plays = self.battle.getPlays()
-        cursor = self._play_cursor
-        while cursor < plays.size():
-            play = plays.get(cursor)
-            units = play.units()
-            if any(unit.getId() == 0 for unit in units):
-                break
-            for unit in units:
-                index = int(unit.getDeployIndex())
-                if index >= 0:
-                    self.deployed_units[int(unit.getId())] = int(play.side()), index
-            cursor += 1
-        self._play_cursor = cursor
 
     def index_own_plays(self, owner):
         history = self.own_deployments[owner]
@@ -278,8 +260,6 @@ class MatchBoundary:
         if owner not in self._abilities:
             from .abilities import ability_runtime
 
-            if not self._abilities:
-                self.match.index_deployed_units()
             self.match.index_own_plays(owner)
             self._abilities[owner] = ability_runtime(self, owner)
         return self._abilities[owner]
@@ -427,6 +407,7 @@ class Game:
         return self
 
     def __exit__(self, *exception):
+        self._boundary = None
         return self._session.__exit__(*exception)
 
     def _refresh(self):

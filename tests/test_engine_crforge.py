@@ -70,6 +70,28 @@ class CRForgeRegression(unittest.TestCase):
                                      {card['d'] for card in entries if card.get('el') == 1})
                 game.step(WAIT, WAIT)
 
+    def test_projectile_spawned_hero_keeps_its_own_ability(self):
+        plays = {100: 0, 120: 1, 140: 0, 180: 0}
+        with Game('p17', 'p17', 160635801, max_ticks=270) as game:
+            while game.result() is None:
+                own, opponent = game.views()
+                tick = own['tick']
+                action = WAIT
+                if tick in plays:
+                    action = {'kind': 'play_card', 'hand_slot': plays[tick], 'target_grid': [2, 3]}
+                if tick == 240:
+                    ability, = own['players'][0]['ability_runtime_states']
+                    source = ability['source_entity']
+                    self.assertEqual(ability['ability_id'], 'BarbLogHeroAbility')
+                    self.assertEqual(ability['attributes']['source_card_id'], 28000015)
+                    self.assertIn(source, own['action_mask']['ability_sources'])
+                    self.assertNotIn('ability_runtime_states', opponent['players'][0])
+                    action = {'kind': 'activate_ability', 'source_entity': source, 'ability_id': ability['ability_id']}
+                game.step(action, WAIT)
+            receipt = game.result()['command_attempts'][-1]
+            self.assertEqual((receipt['kind'], receipt['due'], receipt['status']),
+                             ('activate_ability', 260, 'executed'))
+
     def test_fixed_sequence_public_views_actions_and_terminal(self):
         trace_sha256, result = fixed_replay()
         self.assertEqual(result['content_version'], DATA_VERSION)
