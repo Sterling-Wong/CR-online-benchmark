@@ -1,0 +1,65 @@
+{
+  "checkpoint_sha256": "8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c",
+  "exported_files": {
+    "heads.onnx": {
+      "sha256": "f3e87d27edbfd94e60714bff98f91aa2f7d5e9baa879d44326ae7ce78173882d",
+      "bytes": 82083288
+    },
+    "tiles.onnx": {
+      "sha256": "28986310ae485f8907268282a945e39e0a2266828f0065b2937108aad221a40b",
+      "bytes": 15737422
+    },
+    "vocab.json": {
+      "sha256": "19f921a514bcdb003760fae307f6e38ad680a78eb6e671ca768b356b714a03aa",
+      "bytes": 18279
+    },
+    "features.npz": {
+      "sha256": "de0d1778c74a4fdabfbcf8330bb505a1f99bdddc37e28ed0d9cf856210e072fd",
+      "bytes": 12502
+    },
+    "card_costs.json": {
+      "sha256": "cc4df8d71b7331585471d7d74d06b4770032353f960bbf3cd900906354bb5448",
+      "bytes": 1971
+    }
+  },
+  "seed": 20261129,
+  "decks": [
+    "p01",
+    "p02"
+  ],
+  "seat": 0,
+  "tick_limit": 600,
+  "tolerance": {
+    "atol": 0.0002,
+    "rtol": 0.0002
+  },
+  "maximum_absolute_error": {
+    "what": 1.3828277587890625e-05,
+    "which": 0.00012445449829101562,
+    "h": 5.511939525604248e-05,
+    "c": 0.000125885009765625,
+    "tile": 0.00188446044921875
+  },
+  "coverage": {
+    "tile_checks": 138,
+    "decisions": 120,
+    "nonempty_entities": 97,
+    "available_abilities": 27,
+    "decoded_wait": 119,
+    "decoded_play_card": 1
+  },
+  "public_feature_gaps": {
+    "clock.next_rate_ms": 120,
+    "clock.chef": 120,
+    "own.cycle_suffix": 120,
+    "engine.native_unit_detail": 120
+  },
+  "unknown_ids": [],
+  "torch": "2.8.0+cpu",
+  "onnxruntime": "1.22.1",
+  "ort_decision_ms": {
+    "p50": 24.595841,
+    "p95": 36.9346125,
+    "max": 83.507652
+  }
+}

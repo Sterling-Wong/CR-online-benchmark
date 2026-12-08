@@ -24,12 +24,13 @@ jobs:
           persist-credentials: false
       - name: Inspect PR Git blobs
         run: |
-          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          git fetch --no-tags origin "$HEAD_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR"
 
   evaluate:
     needs: preflight
+    if: ${{ !cancelled() && needs.preflight.result != 'skipped' }}
     runs-on: [self-hosted, linux, cr-benchmark]
     timeout-minutes: 20
     steps:
@@ -38,33 +39,17 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Record a failed preflight
+        if: needs.preflight.result == 'failure'
+        run: |
+          : "${CR_BENCH_RUNTIME:?configure a persistent match directory outside the checkout}"
+          "$CR_BENCH_PYTHON" -B -m referee.submission --rejected --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"
       - name: Record and evaluate the submitted version
+        if: needs.preflight.result == 'success'
         run: |
           : "${CR_BENCH_RUNTIME:?configure a persistent match directory outside the checkout}"
           : "${CR_ARENA_CRFORGE_RUNTIME:?configure the pinned engine installation}"
           : "${CR_BENCH_PYTHON:?configure the referee Python executable}"
-          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          git fetch --no-tags origin "$HEAD_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           "$CR_BENCH_PYTHON" -B -m referee.submission --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"
-      - id: page
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
-        if: ${{ !cancelled() && hashFiles('results/s0-preview/index.html') != '' }}
-        with:
-          path: results/s0-preview
-    outputs:
-      artifact: ${{ steps.page.outputs.artifact_id }}
-
-  publish:
-    needs: evaluate
-    if: ${{ !cancelled() && needs.evaluate.outputs.artifact != '' }}
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Publish verified results
-        id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

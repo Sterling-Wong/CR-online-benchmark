@@ -35,7 +35,7 @@ python workspace/play.py --bot-a submissions/alice__first --bot-b bots/strong --
 2. 在专用 Linux 机器安装 Docker、JDK 和裁判 Python 环境，按上面的步骤构建引擎。注册一个带 `cr-benchmark` 标签的 self-hosted runner，配置为一台机器一个 runner。
 3. 线上试跑按 `seasons/s0-preview/bot-image.txt` 指定的完整镜像 ID 启动。可在已验证的构建机运行 `docker save cr-benchmark-bot:s0 -o bot-s0.tar`，在评测机运行 `docker load -i bot-s0.tar`，再用 `docker image inspect "$(cat seasons/s0-preview/bot-image.txt)"` 核对。自行构建新赛季镜像时，由维护者验收并把新的镜像 ID 提交到该锁文件。
 4. 为 runner 服务设置 `JAVA_HOME`、`CR_BENCH_PYTHON`（裁判 Python 的绝对路径）、`CR_BENCH_RUNTIME`（持久目录）和 `CR_ARENA_CRFORGE_RUNTIME`（已构建引擎的目录）。后三项的目标均应位于 Actions checkout 之外，令服务账号可读引擎、可写运行目录、可调用 Docker。
-5. 投稿 PR 打开、更新或重开时，受信任的 base commit 从 Git 读取此次提交的 blob 并预检。专用 runner 按同一 commit 重验、分席运行并生成结果。Pages 发布任务使用独立权限。若评测中断，可在 GitHub 重跑相同工作流。
+5. 投稿 PR 打开、更新或重开时，受信任的 base commit 从 Git 读取此次提交的 blob 并预检。专用 runner 按同一 commit 重验、分席运行并记录结果。试跑的对手、牌组和种子由 `seasons/s0-preview/trial.json` 指定。独立的发布工作流从当前持久台账重新生成页面，按顺序部署到 Pages。若评测中断，可在 GitHub 重跑相同工作流。
 
 单机也可以从已取得 base/head Git 对象的可信 checkout 运行 `python -m referee.submission --pr 1 --author alice --base <完整SHA> --head <完整SHA>`。每场以卡组、种子、实现、运行资产、资源限制和双方版本生成 ID，用文件锁协调并发，用原子替换保存正式回执。尝试记录和受限日志在 `$CR_BENCH_RUNTIME/matches/<ID>/attempt-*/`。步骤耗时文件 `decisions.jsonl` 每行依次记录席位、tick、消息字节、视图投影耗时、JSON 编码耗时和应答往返耗时（纳秒）。迁移评测机时备份整个持久目录。可随时运行 `python -m referee.records` 从校验通过的回执重新生成页面。
 
