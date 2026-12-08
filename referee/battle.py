@@ -34,7 +34,7 @@ def run(job, folder):
                                      LIMITS["start_s"], "startup_timeout")
                 if hello != {"type":"ready", "protocol":PROTOCOL}:
                     raise BotFault("invalid_handshake", i)
-            game = stack.enter_context(Game(*spec["deck_ids"], seed=spec["seed"]))
+            game = stack.enter_context(Game(*spec["decks"], seed=spec["seed"], settings=spec["settings"]))
             while game.result() is None:
                 actions = []
                 for i, raw in enumerate(game.views()):

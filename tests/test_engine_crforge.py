@@ -3,7 +3,9 @@
 import hashlib
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from engine.match import Game, GameIllegalAction
 from engine.runtime import DATA_VERSION, distribution_path
@@ -53,6 +55,51 @@ class CRForgeRegression(unittest.TestCase):
             self.assertEqual(game.result()['tick'], 12)
             self.assertEqual(game.result()['finish'], 'tick_limit')
             self.assertFalse(game.result()['complete'])
+
+    def test_worker_uses_frozen_decks_and_settings(self):
+        from referee.battle import PROTOCOL, run
+
+        season = load_season()
+        frozen_decks = [season['decks'][name] for name in ('p08', 'p12')]
+        spec = {
+            'deck_ids': ['p01', 'p02'],
+            'decks': frozen_decks,
+            'seed': 42,
+            'settings': {**season['settings'], 'decision_ticks': 3, 'max_ticks': 7},
+            'bots': [{'entrypoint': 'bot.py'}, {'entrypoint': 'bot.py'}],
+        }
+        job = {'spec': spec, 'image': None, 'packages': ['a', 'b'], 'containers': ['a', 'b']}
+        observed = [[], []]
+
+        class WaitSeat:
+            diagnostics = b''
+
+            def __init__(self, owner, *_):
+                self.owner = owner
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def exchange(self, request, *_timeouts, **_options):
+                if request['type'] == 'start':
+                    return {'type': 'ready', 'protocol': PROTOCOL}
+                observation = request['observation']
+                player = observation['players'][self.owner]
+                observed[self.owner].append((observation['tick'], tuple(player['deck'])))
+                return {'type': 'action', 'protocol': PROTOCOL, 'action': WAIT}
+
+        with TemporaryDirectory() as folder, patch('referee.battle.Seat', WaitSeat), patch(
+            'engine.season.load_season', side_effect=AssertionError('worker read live season')
+        ):
+            with self.assertRaisesRegex(RuntimeError, 'engine stopped before a terminal outcome'):
+                run(job, Path(folder))
+
+        for seat, deck in enumerate(frozen_decks):
+            expected_cards = tuple(card['d'] for card in deck['sp'])
+            self.assertEqual(observed[seat], [(tick, expected_cards) for tick in (0, 3, 6)])
 
     def test_top_twenty_openings(self):
         season = load_season()
