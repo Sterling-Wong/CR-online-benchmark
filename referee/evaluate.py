@@ -1,0 +1,94 @@
+"""Freeze inputs, serialize retries per match, and finalize verified receipts."""
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import packages
+from .records import ROOT, RUNTIME, digest, lock, read_receipt, seal, write
+from .runner import IMAGE_TAG, LIMITS, image_id, remove_container
+
+
+def source_hash():
+    files = {}
+    for dirname in ("engine", "referee", "workspace/sdk"):
+        for p in sorted((ROOT / dirname).rglob("*")):
+            if p.is_file() and not any(x.startswith(".") or x == "__pycache__"
+                                       for x in p.relative_to(ROOT).parts):
+                files[str(p.relative_to(ROOT))] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return digest(files)
+
+
+def run_worker(attempt, job):
+    with (attempt / "referee.log").open("wb") as log:
+        child = subprocess.Popen([sys.executable, "-B", "-m", "referee.battle", str(attempt)],
+                                 cwd=ROOT, start_new_session=True, stdout=log, stderr=log)
+        try:
+            child.wait(timeout=LIMITS["match_s"])
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("match_timeout") from None
+        finally:
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+            if job["image"]:
+                for name in job["containers"]:
+                    remove_container(name)
+    if child.returncode:
+        raise RuntimeError(f"referee_exit_{child.returncode} (see {attempt.name}/referee.log)")
+    return json.loads((attempt / "outcome.json").read_bytes())
+
+
+def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RUNTIME,
+             on_start=None):
+    from engine.runtime import distribution_path, runtime_identity
+    season = json.loads((ROOT / "seasons/s0-preview/decks.json").read_bytes())
+    versions = [{**packages.inspect(files), **origin} for files, origin in inputs]
+    image = None if local else image_id(image)
+    spec = {"season":"s0-preview", "bots":versions, "deck_ids":list(deck_ids),
+            "decks":[season["decks"][k] for k in deck_ids], "settings":season["settings"],
+            "seed":seed, "referee_sha256":source_hash(), "crforge_lock":json.loads(
+                (ROOT / "engine/assets.lock.json").read_bytes()), "image":image,
+            "engine_build":runtime_identity(distribution_path()),
+            "runtime":"local" if local else "docker", "limits":LIMITS}
+    mid = digest(spec)
+    folder = runtime / "matches" / mid
+    receipt = folder / "receipt.json"
+    with lock(folder):
+        if receipt.exists():
+            return read_receipt(receipt)
+        if on_start:
+            on_start(mid)
+        attempts = sorted(folder.glob("attempt-*"))
+        for previous in attempts:
+            status = previous / "status.json"
+            if not status.exists() or json.loads(status.read_bytes())["status"] == "running":
+                old = previous / "job.json"
+                if old.exists():
+                    old_job = json.loads(old.read_bytes())
+                    if old_job["image"]:
+                        for name in old_job["containers"]:
+                            remove_container(name)
+                write(status, {"status":"interrupted"})
+        attempt = folder / f"attempt-{len(attempts) + 1:05}"
+        attempt.mkdir()
+        dirs = [attempt / "a", attempt / "b"]
+        job = {"spec":spec, "image":image, "packages":[str(p) for p in dirs],
+               "containers":[f"crbench-{mid[:32]}-{len(attempts) + 1}-{s}" for s in ("a", "b")]}
+        write(attempt / "job.json", job)
+        write(attempt / "status.json", {"status":"running", "started":int(time.time())})
+        try:
+            for (files, _), dest in zip(inputs, dirs, strict=True):
+                packages.materialize(files, dest)
+            outcome = run_worker(attempt, job)
+            final = seal(spec, outcome)
+            write(receipt, final)
+        except BaseException as exc:
+            write(attempt / "status.json", {"status":"environment_fault", "reason":str(exc)})
+            raise
+        write(attempt / "status.json", {"status":outcome["status"], "receipt":final["sha256"]})
+        return final

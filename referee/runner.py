@@ -1,0 +1,142 @@
+"""One persistent bot process per seat. Production uses an immutable Docker image ID."""
+import json
+import os
+import selectors
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+IMAGE_TAG = "cr-benchmark-bot:s0"
+LIMITS = {"memory_mb": 768, "cpus": 1, "pids": 48, "start_s": 30,
+          "step_s": 2, "match_s": 600, "reply_bytes": 8192, "stderr_bytes": 65536}
+
+
+class BotFault(Exception):
+    def __init__(self, code, seat):
+        super().__init__(code)
+        self.code, self.seat = code, seat
+
+
+def docker(*args, **kwargs):
+    return subprocess.run(["docker", *args], timeout=30, check=True,
+                          capture_output=True, **kwargs).stdout
+
+
+def image_id(tag):
+    return docker("image", "inspect", "--format", "{{.Id}}", tag).decode().strip()
+
+
+def remove_container(name):
+    # Removal is idempotent after an interrupted attempt.
+    result = subprocess.run(["docker", "rm", "-f", name], timeout=30, capture_output=True)
+    if result.returncode and b"No such container" not in result.stderr:
+        raise RuntimeError("unable to remove seat container")
+
+
+class Seat:
+    def __init__(self, seat, package, entrypoint, image, name):
+        self.seat, self.package, self.entrypoint = seat, package, entrypoint
+        self.image, self.name = image, name
+        self.diagnostics = bytearray()
+        self.proc = self.selector = None
+        self.created = False
+
+    def __enter__(self):
+        env = None
+        if self.image:
+            docker("create", "--interactive", "--name", self.name, "--network", "none",
+                   "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                   "--user", "65534:65534", "--pids-limit", str(LIMITS["pids"]),
+                   "--memory", f'{LIMITS["memory_mb"]}m', "--memory-swap", f'{LIMITS["memory_mb"]}m',
+                   "--cpus", str(LIMITS["cpus"]), "--log-driver", "none", "--ulimit", "nofile=64:64",
+                   "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m", "--ipc", "none",
+                   "--mount", f"type=bind,src={self.package},dst=/bot,readonly",
+                   "--workdir", "/bot", self.image, "python3", "-Bu", self.entrypoint)
+            self.created = True
+            cmd = ["docker", "start", "--attach", "--interactive", self.name]
+        else:
+            env = {"PATH": os.defpath, "PYTHONPATH": str(ROOT / "workspace/sdk"),
+                   "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "LANG": "C.UTF-8"}
+            cmd = [sys.executable, "-Bu", self.entrypoint]
+        try:
+            self.proc = subprocess.Popen(cmd, cwd=self.package, env=env, stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+            self.selector = selectors.DefaultSelector()
+            for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+                os.set_blocking(stream.fileno(), False)
+            self.selector.register(self.proc.stdout, selectors.EVENT_READ, "reply")
+            self.selector.register(self.proc.stderr, selectors.EVENT_READ, "log")
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+        return self
+
+    def exited(self):
+        if self.image:
+            state = json.loads(docker("inspect", "--format", "{{json .State}}", self.name))
+            if state.get("OOMKilled"):
+                return BotFault("out_of_memory", self.seat)
+            if state.get("Error") or not state.get("StartedAt", "").strip("0-:TZ."):
+                raise RuntimeError("container startup failed")
+        return BotFault("process_exit", self.seat)
+
+    def exchange(self, request, timeout, timeout_code, *, encoded=None):
+        deadline = time.monotonic() + timeout
+        if encoded is None:
+            encoded = json.dumps(request, separators=(",", ":"), allow_nan=False).encode() + b"\n"
+        data = memoryview(encoded)
+        self.selector.register(self.proc.stdin, selectors.EVENT_WRITE, "send")
+        reply = bytearray()
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise BotFault(timeout_code, self.seat)
+            for key, _ in self.selector.select(left):
+                if key.data == "send":
+                    try:
+                        n = os.write(key.fd, data[:4096])
+                    except BrokenPipeError:
+                        raise self.exited()
+                    data = data[n:]
+                    if not data:
+                        self.selector.unregister(key.fd)
+                    continue
+                chunk = os.read(key.fd, 8192)
+                if key.data == "log":
+                    if not chunk:
+                        self.selector.unregister(key.fd)
+                    self.diagnostics.extend(chunk)
+                    if len(self.diagnostics) > LIMITS["stderr_bytes"]:
+                        raise BotFault("stderr_limit", self.seat)
+                    continue
+                if not chunk:
+                    raise self.exited()
+                reply.extend(chunk)
+                if len(reply) > LIMITS["reply_bytes"]:
+                    raise BotFault("output_limit", self.seat)
+                if b"\n" in reply:
+                    if data or reply.find(b"\n") != len(reply) - 1:
+                        raise BotFault("unsolicited_output", self.seat)
+                    try:
+                        value = json.loads(reply.decode("utf-8"))
+                    except (ValueError, RecursionError):
+                        raise BotFault("invalid_json", self.seat) from None
+                    if not isinstance(value, dict):
+                        raise BotFault("invalid_message", self.seat)
+                    return value
+
+    def __exit__(self, *_):
+        try:
+            if self.created:
+                remove_container(self.name)
+        finally:
+            if self.proc:
+                self.proc.kill()
+                self.proc.wait()
+                for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+                    stream.close()
+            if self.selector:
+                self.selector.close()

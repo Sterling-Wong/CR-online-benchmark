@@ -1,0 +1,71 @@
+name: S0 submission
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+
+env:
+  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+
+jobs:
+  preflight:
+    if: github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect PR Git blobs
+        run: |
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR"
+
+  evaluate:
+    needs: preflight
+    runs-on: [self-hosted, linux, cr-benchmark]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record and evaluate the submitted version
+        run: |
+          : "${CR_BENCH_RUNTIME:?configure a persistent match directory outside the checkout}"
+          : "${CR_ARENA_CRFORGE_RUNTIME:?configure the pinned engine installation}"
+          : "${CR_BENCH_PYTHON:?configure the referee Python executable}"
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          docker build --platform linux/amd64 -t cr-benchmark-bot:s0 .
+          "$CR_BENCH_PYTHON" -B -m referee.submission --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"
+      - id: page
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        if: ${{ !cancelled() && hashFiles('results/s0-preview/index.html') != '' }}
+        with:
+          path: results/s0-preview
+    outputs:
+      artifact: ${{ steps.page.outputs.artifact_id }}
+
+  publish:
+    needs: evaluate
+    if: ${{ !cancelled() && needs.evaluate.outputs.artifact != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish verified results
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

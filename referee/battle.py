@@ -1,0 +1,95 @@
+"""Run one attempt in a supervised process."""
+import hashlib
+import json
+import os
+import signal
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+from . import records
+from .protocol import PROTOCOL, ProtocolError, SeatProtocol, validate_action
+from .runner import BotFault, LIMITS, Seat
+
+
+def run(job, folder):
+    from engine.match import Game, GameIllegalAction
+
+    spec = job["spec"]
+    transcript = hashlib.sha256()
+    seats = []
+    states = [SeatProtocol(i) for i in range(2)]
+    stats = [dict(steps=0, bytes=0, max_bytes=0, decision_ns=0, max_decision_ns=0,
+                  projection_ns=0, json_encode_ns=0) for _ in range(2)]
+    try:
+        with ExitStack() as stack:
+            timings = stack.enter_context((folder / "decisions.jsonl").open("w"))
+            for i, version in enumerate(spec["bots"]):
+                bot = Seat(i, Path(job["packages"][i]), version["entrypoint"], job["image"],
+                           job["containers"][i])
+                seats.append(stack.enter_context(bot))
+                hello = bot.exchange({"type":"start", "seat":i, "protocol":PROTOCOL},
+                                     LIMITS["start_s"], "startup_timeout")
+                if hello != {"type":"ready", "protocol":PROTOCOL}:
+                    raise BotFault("invalid_handshake", i)
+            game = stack.enter_context(Game(*spec["deck_ids"], seed=spec["seed"]))
+            while game.result() is None:
+                actions = []
+                for i, raw in enumerate(game.views()):
+                    started = time.perf_counter_ns()
+                    obs = states[i].observation(raw)
+                    request = {"protocol": PROTOCOL, "type": "observe", "observation": obs}
+                    projected = time.perf_counter_ns()
+                    wire = json.dumps(request, separators=(",", ":"), allow_nan=False).encode() + b"\n"
+                    transcript.update(wire)
+                    nbytes = len(wire)
+                    encoded = time.perf_counter_ns()
+                    reply = seats[i].exchange(request, LIMITS["step_s"], "decision_timeout", encoded=wire)
+                    elapsed = time.perf_counter_ns() - encoded
+                    s = stats[i]
+                    s["steps"] += 1
+                    s["bytes"] += nbytes
+                    s["max_bytes"] = max(s["max_bytes"], nbytes)
+                    s["decision_ns"] += elapsed
+                    s["max_decision_ns"] = max(s["max_decision_ns"], elapsed)
+                    s["projection_ns"] += projected - started
+                    s["json_encode_ns"] += encoded - projected
+                    timings.write(json.dumps([i, obs["tick"], nbytes, projected - started,
+                                              encoded - projected, elapsed]) + "\n")
+                    if (set(reply) != {"type", "protocol", "action"} or
+                            reply.get("type") != "action" or reply.get("protocol") != PROTOCOL):
+                        raise BotFault("invalid_message", i)
+                    try:
+                        actions.append(validate_action(reply.get("action"), obs))
+                    except ProtocolError as exc:
+                        raise BotFault(exc.code, i) from exc
+                try:
+                    receipts = game.step(*actions)
+                    transcript.update(records.canonical([actions, receipts]) + b"\n")
+                except GameIllegalAction as exc:
+                    raise BotFault("illegal_action", exc.owner) from exc
+            result = game.result()
+            if not result.get("complete", True):
+                raise RuntimeError("engine stopped before a terminal outcome")
+        records.write(folder / "engine-result.json", result)
+        public_result = {key: result[key] for key in ("complete", "winner", "tick", "crowns", "finish")}
+        return {"status":"completed", "result":public_result, "metrics":stats,
+                "transcript_sha256":transcript.hexdigest()}
+    except BotFault as exc:
+        return {"status":"bot_fault", "fault":{"code":exc.code, "seat":exc.seat}, "metrics":stats}
+    finally:
+        for bot in seats:
+            if bot.diagnostics:
+                (folder / f"seat-{bot.seat}.log").write_bytes(bot.diagnostics[:LIMITS["stderr_bytes"]])
+
+
+def main():
+    folder = Path(sys.argv[1])
+    signal.alarm(LIMITS["match_s"] + 30)
+    job = json.loads((folder / "job.json").read_bytes())
+    records.write(folder / "outcome.json", run(job, folder))
+
+
+if __name__ == "__main__":
+    main()

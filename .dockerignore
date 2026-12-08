@@ -1,0 +1,7 @@
+*
+!requirements-bot.lock
+!workspace
+workspace/*
+!workspace/sdk
+!workspace/sdk/**
+**/__pycache__/
