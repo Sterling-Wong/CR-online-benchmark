@@ -66,6 +66,21 @@ class PackageTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
+    def test_preflight_rejection_is_visible_without_running_code(self):
+        from referee.submission import evaluate_pr
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp) / "runtime"
+            public = Path(tmp) / "public"
+            head = "1" * 40
+            result = evaluate_pr("2" * 40, head, "Alice", 4, rejected=True,
+                                 runtime=runtime, public=public)
+            self.assertIsNone(result)
+            version, = json.loads((public / "versions.json").read_bytes())
+            self.assertEqual((version["commit"], version["status"]), (head, "failed"))
+            self.assertIn(head, (public / "index.html").read_text())
+            self.assertFalse((runtime / "matches").exists())
+
+
     def test_atomic_write_syncs_replaced_file_and_parent(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "receipt.json"
@@ -116,6 +131,22 @@ class LedgerTests(unittest.TestCase):
                 if failed_worker:
                     state = json.loads((attempt / "status.json").read_bytes())
                     self.assertEqual(state["reason"], "engine failed")
+
+    def test_identical_matches_in_separate_runtime_dirs_have_unique_containers(self):
+        outcome = {"status":"completed", "result":{"winner":1, "tick":200}, "metrics":[]}
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch("engine.runtime.runtime_identity", return_value={}),
+              patch("referee.evaluate.image_id", return_value="test-image"),
+              patch("referee.evaluate.run_worker", return_value=outcome),
+              patch("referee.evaluate.remove_container")):
+            args = ([(fixture(), {}), (fixture(), {})], ["p01", "p02"], 3)
+            runtime = Path(tmp)
+            first = evaluate(*args, runtime=runtime / "first")
+            second = evaluate(*args, runtime=runtime / "second")
+            self.assertEqual(first["match_id"], second["match_id"])
+            names = [name for path in runtime.glob("*/matches/*/attempt-00001/job.json")
+                     for name in json.loads(path.read_bytes())["containers"]]
+            self.assertEqual(len(set(names)), 4)
 
     def test_restart_dedup_and_tampering(self):
         outcome = {"status":"completed", "result":{"winner":1, "tick":200}, "metrics":[]}

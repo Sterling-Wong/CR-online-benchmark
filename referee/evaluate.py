@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 from . import packages
 from .records import ROOT, RUNTIME, digest, lock, read_receipt, seal, write
@@ -96,8 +97,9 @@ def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RU
         attempt = folder / f"attempt-{len(attempts) + 1:05}"
         attempt.mkdir()
         dirs = [attempt / "a", attempt / "b"]
+        container_prefix = f"crbench-{uuid4().hex}"
         job = {"spec":spec, "image":image, "packages":[str(p) for p in dirs],
-               "containers":[f"crbench-{mid[:32]}-{len(attempts) + 1}-{s}" for s in ("a", "b")]}
+               "containers":[f"{container_prefix}-{s}" for s in ("a", "b")]}
         write(attempt / "job.json", job)
         path = attempt / "status.json"
         state = {"status":"running", "started":int(time.time())}

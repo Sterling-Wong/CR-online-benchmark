@@ -15,6 +15,7 @@ from referee.runner import IMAGE_TAG
 def main():
     output = RUNTIME / "pr-trial"
     runtime, public = output / "runtime", output / "site"
+    versions_expected = set()
     env = {**os.environ, "GIT_AUTHOR_DATE":"2026-12-01T00:00:00Z",
            "GIT_COMMITTER_DATE":"2026-12-01T00:00:00Z"}
     with TemporaryDirectory() as tmp, chdir(tmp):
@@ -32,6 +33,7 @@ def main():
             git("add", "submissions/" + slug)
             git("commit", "-qm", "add " + template)
             head = git("rev-parse", "HEAD")
+            versions_expected.add(head)
             result = evaluate_pr(base, head, "fixture", number, runtime=runtime, public=public, image=IMAGE_TAG)
             if result["status"] != "completed":
                 raise RuntimeError(result.get("fault"))
@@ -40,7 +42,8 @@ def main():
                 raise RuntimeError("duplicate finalization")
             print(template, head, result["match_id"], result["result"])
     versions = json.loads((public / "versions.json").read_bytes())
-    assert len(versions) == 2 and all(v["status"] == "completed" for v in versions)
+    completed = {v["commit"] for v in versions if v["status"] == "completed"}
+    assert versions_expected <= completed
     print(public / "index.html")
 
 
