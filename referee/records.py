@@ -24,17 +24,19 @@ def digest(obj):
     return hashlib.sha256(canonical(obj)).hexdigest()
 
 
-def atomic(path, data):
+def atomic(path, data, *, public=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        if public:
+            os.fchmod(tmp.fileno(), 0o644)
         tmp.write(data)
         tmp.flush()
         os.fsync(tmp.fileno())
     os.replace(tmp.name, path)
 
 
-def write(path, obj):
-    atomic(path, canonical(obj) + b"\n")
+def write(path, obj, *, public=False):
+    atomic(path, canonical(obj) + b"\n", public=public)
 
 
 @contextmanager
@@ -99,7 +101,7 @@ def publish(runtime, output):
                     record[k] = "'" + record[k]
             writer.writerow(record)
             mid = receipt["match_id"]
-            write(output / "receipts" / (mid + ".json"), receipt)
+            write(output / "receipts" / (mid + ".json"), receipt, public=True)
             cells = [html.escape(str(v)) for v in (record["a"], record["b"], record["status"],
                      "平局" if r and r["winner"] is None else {0:"A", 1:"B"}.get(r.get("winner"), "—"))]
             rows.append(f'<tr><td><a href="receipts/{mid}.json">{mid[:12]}</a></td>' +
@@ -113,10 +115,10 @@ def publish(runtime, output):
                 r["match_id"] == mid for r in receipts) else "—"
             version_rows.append(f"<tr>{cells}<td>{link}</td></tr>")
         template = (ROOT / "site/template.html").read_text()
-        atomic(output / "matches.csv", buf.getvalue().encode())
-        write(output / "versions.json", jobs)
+        atomic(output / "matches.csv", buf.getvalue().encode(), public=True)
+        write(output / "versions.json", jobs, public=True)
         atomic(output / "index.html", template.replace("<!--versions-->", "".join(version_rows))
-               .replace("<!--matches-->", "".join(rows)).encode())
+               .replace("<!--matches-->", "".join(rows)).encode(), public=True)
 
 
 if __name__ == "__main__":

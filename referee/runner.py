@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE_TAG = "cr-benchmark-bot:s0"
 LIMITS = {"memory_mb": 768, "cpus": 1, "pids": 48, "start_s": 30,
-          "step_s": 2, "match_s": 600, "reply_bytes": 8192, "stderr_bytes": 65536}
+          "step_s": 2, "seat_s": 240, "match_s": 600, "reply_bytes": 8192, "stderr_bytes": 65536}
 
 
 class BotFault(Exception):

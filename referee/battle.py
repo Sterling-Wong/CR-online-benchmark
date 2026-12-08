@@ -1,4 +1,5 @@
 """Run one attempt in a supervised process."""
+import ctypes
 import hashlib
 import json
 import os
@@ -52,6 +53,8 @@ def run(job, folder):
                     s["bytes"] += nbytes
                     s["max_bytes"] = max(s["max_bytes"], nbytes)
                     s["decision_ns"] += elapsed
+                    if s["decision_ns"] > LIMITS["seat_s"] * 1_000_000_000:
+                        raise BotFault("seat_time_limit", i)
                     s["max_decision_ns"] = max(s["max_decision_ns"], elapsed)
                     s["projection_ns"] += projected - started
                     s["json_encode_ns"] += encoded - projected
@@ -86,6 +89,12 @@ def run(job, folder):
 
 def main():
     folder = Path(sys.argv[1])
+    parent = int(sys.argv[2])
+    # If the supervisor dies, stop the JVM worker; the next owner removes stale containers.
+    if ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "cannot subscribe to parent death")
+    if os.getppid() != parent:
+        raise RuntimeError("supervisor exited before startup")
     signal.alarm(LIMITS["match_s"] + 30)
     job = json.loads((folder / "job.json").read_bytes())
     records.write(folder / "outcome.json", run(job, folder))

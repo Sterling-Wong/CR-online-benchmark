@@ -25,7 +25,7 @@ def source_hash():
 
 def run_worker(attempt, job):
     with (attempt / "referee.log").open("wb") as log:
-        child = subprocess.Popen([sys.executable, "-B", "-m", "referee.battle", str(attempt)],
+        child = subprocess.Popen([sys.executable, "-B", "-m", "referee.battle", str(attempt), str(os.getpid())],
                                  cwd=ROOT, start_new_session=True, stdout=log, stderr=log)
         try:
             child.wait(timeout=LIMITS["match_s"])

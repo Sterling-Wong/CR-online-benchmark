@@ -8,20 +8,20 @@ from .evaluate import evaluate
 from .records import ROOT, RUNTIME, lock, publish, write
 
 
-def evaluate_pr(base, head, author, pr):
+def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None):
     if not packages.HEX.fullmatch(head) or not pr > 0:
         raise ValueError("invalid PR identity")
     version_id = f"pr-{pr}-{head}"
-    path = RUNTIME / "versions" / (version_id + ".json")
-    public = ROOT / "results/s0-preview"
+    path = runtime / "versions" / (version_id + ".json")
+    public = public or ROOT / "results/s0-preview"
     state = {"pr":pr, "commit":head, "author":author, "slug":""}
 
     def update(status, **fields):
         state.update(status=status, **fields)
         write(path, state)
-        publish(RUNTIME, public)
+        publish(runtime, public)
 
-    with lock(RUNTIME / "jobs" / version_id):
+    with lock(runtime / "jobs" / version_id):
         try:
             update("queued")
             update("checking")
@@ -31,7 +31,7 @@ def evaluate_pr(base, head, author, pr):
             origin = {"pr":pr, "commit":head, "author":author, "slug":version["slug"]}
             opponent = packages.directory(ROOT / "bots/mid")
             receipt = evaluate([(files, origin), (opponent, {})], ["p01", "p02"], 1,
-                               on_start=lambda mid: update("evaluating", match_id=mid))
+                               runtime=runtime, on_start=lambda mid: update("evaluating", match_id=mid))
             update(receipt["status"] if receipt["status"] == "completed" else "failed",
                    match_id=receipt["match_id"])
             return receipt

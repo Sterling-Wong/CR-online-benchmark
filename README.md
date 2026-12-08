@@ -1,0 +1,49 @@
+# CR Online Benchmark
+
+用 CRForge 对弈、调试皇室战争 BOT，并按投稿版本查看结果。S0 预览提供 20 套卡组、Python SDK、三套手写对手、ONNX 起步模板和 B128 接口。
+
+## 第一次运行
+
+在 Linux x86-64 或 WSL2 安装 Git、Python 3.12（含 venv）、JDK 21 和 Docker Engine。从仓库根目录运行以下命令。首次构建需要联网下载 Gradle 依赖和游戏数据，磁盘中已有版本一致的数据表时可直接复用。引擎构建命令、资源来源、指纹与离线选项见 [engine/README.md](engine/README.md)。
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r engine/requirements.txt
+python -m engine.build --assets cdn
+docker build --platform linux/amd64 -t cr-benchmark-bot:s0 .
+python workspace/play.py
+```
+
+最后一条命令默认用 weak 对 mid，打印胜方（0 为 A、1 为 B、null 为平局）、皇冠、结束 tick、镜像 ID 和双方版本。相同输入重跑会读取已有回执。结果页写入 `results/s0-preview/index.html`，逐局数据为同目录下的 `matches.csv` 和 `receipts/`。
+
+## 写一个 BOT
+
+```bash
+cp -r workspace/templates/rule submissions/alice__first
+python workspace/check.py submissions/alice__first
+python workspace/play.py --bot-a submissions/alice__first --bot-b bots/strong --deck-a p04 --deck-b p04 --seed 42
+```
+
+将 alice 换成自己的 GitHub 登录名。在 `bot.py` 的决策函数里读取手牌、实体、事件和合法落点，返回等待、出牌或技能动作。写网络 BOT 可复制 `workspace/templates/onnx`，其中带可运行的微型 ONNX 模型。正式 B128 需要与源权重摘要匹配的发布包，导出、校验与当前验证状态见 [B128 说明](bots/moonlight_b128/README.md)。
+
+投稿前运行 `python workspace/check.py submissions/alice__first --smoke` 完成一局隔离体检，再按规则提交公开 PR。[规则与包格式](RULES.md) · [进程协议和样例](PROTOCOL.md)
+
+## 部署评测机
+
+1. 在 GitHub 建立本项目的公开仓库，保护默认分支，启用 Actions 和 GitHub Pages（Source 选 GitHub Actions）。
+2. 在专用 Linux 机器安装 Docker、JDK 和裁判 Python 环境，按上面的步骤构建引擎。注册一个带 `cr-benchmark` 标签的 self-hosted runner，配置为一台机器一个 runner。
+3. 为 runner 服务设置 `JAVA_HOME`、`CR_BENCH_PYTHON`（裁判 Python 的绝对路径）、`CR_BENCH_RUNTIME`（持久目录）和 `CR_ARENA_CRFORGE_RUNTIME`（已构建引擎的目录）。后三项的目标均应位于 Actions checkout 之外，令服务账号可读引擎、可写运行目录、可调用 Docker。
+4. 投稿 PR 打开、更新或重开时，受信任的 base commit 从 Git 读取此次提交的 blob 并预检。专用 runner 按同一 commit 重验、分席运行并生成结果。Pages 发布任务使用独立权限。若评测中断，可在 GitHub 重跑相同工作流。
+
+单机也可以从已取得 base/head Git 对象的可信 checkout 运行 `python -m referee.submission --pr 1 --author alice --base <完整SHA> --head <完整SHA>`。每场以卡组、种子、实现、运行资产、资源限制和双方版本生成 ID，用文件锁协调并发，用原子替换保存正式回执。尝试记录和受限日志在 `$CR_BENCH_RUNTIME/matches/<ID>/attempt-*/`。步骤耗时文件 `decisions.jsonl` 每行依次记录席位、tick、消息字节、视图投影耗时、JSON 编码耗时和应答往返耗时（纳秒）。迁移评测机时备份整个持久目录。可随时运行 `python -m referee.records` 从校验通过的回执重新生成页面。
+
+## 验证
+
+```bash
+python -B -m unittest discover -s tests -v
+CR_TEST_DOCKER=1 python -B -m unittest tests.test_referee -v
+python -B -m tests.pr_trial
+```
+
+最后一项在临时 Git 仓库创建两份投稿，使用实际 Docker 和 CRForge 对弈，并验证同一版本补跑只有一份正式回执。结果在 `.runtime/pr-trial/site/`。协议、牌组、分档和模型实验的实测范围见 [阶段 1 验收记录](tests/STAGE1.md)。
