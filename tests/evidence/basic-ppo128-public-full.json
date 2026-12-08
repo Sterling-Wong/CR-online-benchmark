@@ -22,9 +22,30 @@
   "seed": 20261129,
   "seat": 0,
   "fixed": {
-    "steps": 102,
-    "agree": 102,
-    "first_difference": null,
+    "steps": 342,
+    "agree": 320,
+    "first_difference": {
+      "tick": 685,
+      "public": {
+        "kind": "play_card",
+        "hand_slot": 3,
+        "target_grid": [
+          3,
+          14
+        ]
+      },
+      "full": {
+        "kind": "wait"
+      },
+      "advanced_by": [
+        {
+          "kind": "wait"
+        },
+        {
+          "kind": "wait"
+        }
+      ]
+    },
     "decisions": [
       {
         "tick": 90,
@@ -1789,30 +1810,4318 @@
             "kind": "wait"
           }
         ]
+      },
+      {
+        "tick": 600,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 605,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 610,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 615,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 620,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 625,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 630,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 635,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 640,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 645,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 650,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 655,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 660,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 665,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 670,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 675,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 680,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              3,
+              17
+            ]
+          }
+        ]
+      },
+      {
+        "tick": 685,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 3,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 690,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 695,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 3,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 700,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 705,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 710,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 715,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 720,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 725,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 730,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 735,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 740,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            7,
+            8
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              8,
+              9
+            ]
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 745,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "play_card",
+            "hand_slot": 1,
+            "target_grid": [
+              3,
+              13
+            ]
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 750,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 755,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 760,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 765,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 770,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "activate_ability",
+            "source_entity": 59,
+            "ability_id": "MiniPekkHeroAbility"
+          }
+        ]
+      },
+      {
+        "tick": 775,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 780,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 785,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 790,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 795,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 800,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 805,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 810,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 815,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 820,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 825,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 830,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 835,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 840,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 845,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              6,
+              9
+            ]
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 850,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 855,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 860,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 865,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 870,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 875,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 880,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 885,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 890,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 895,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 900,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 905,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 910,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 915,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 920,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 925,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 930,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 935,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 940,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 945,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 950,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 955,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 960,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 965,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 970,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              3,
+              20
+            ]
+          }
+        ]
+      },
+      {
+        "tick": 975,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 980,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 985,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 990,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 995,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1000,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1005,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1010,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1015,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1020,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1025,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1030,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1035,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1040,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1045,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1050,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1055,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1060,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1065,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1070,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1075,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1080,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1085,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1090,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1095,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1100,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1105,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1110,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1115,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1120,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1125,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1130,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1135,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1140,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1145,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1150,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1155,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1160,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              3,
+              14
+            ]
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1165,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1170,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1175,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1180,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              3,
+              17
+            ]
+          }
+        ]
+      },
+      {
+        "tick": 1185,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1190,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1195,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1200,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1205,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1210,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1215,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1220,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1225,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1230,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1235,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1240,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1245,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1250,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1255,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1260,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1265,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            3,
+            11
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1270,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            3,
+            12
+          ]
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            3,
+            11
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1275,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            4,
+            12
+          ]
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            3,
+            11
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1280,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1285,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1290,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            3,
+            11
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1295,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 3,
+          "target_grid": [
+            3,
+            8
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "play_card",
+            "hand_slot": 2,
+            "target_grid": [
+              3,
+              8
+            ]
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1300,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1305,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1310,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1315,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1320,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1325,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1330,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1335,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1340,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1345,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1350,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1355,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1360,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1365,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1370,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1375,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1380,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1385,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1390,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1395,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1400,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1405,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1410,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1415,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1420,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1425,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1430,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1435,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1440,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1445,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1450,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1455,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1460,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1465,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1470,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1475,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1480,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            5,
+            5
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1485,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            5,
+            5
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1490,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            5,
+            5
+          ]
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            5,
+            5
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1495,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1500,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            7,
+            3
+          ]
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            5,
+            5
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1505,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1510,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1515,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            5,
+            4
+          ]
+        },
+        "full": {
+          "kind": "play_card",
+          "hand_slot": 0,
+          "target_grid": [
+            6,
+            4
+          ]
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1520,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 3,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "play_card",
+            "hand_slot": 2,
+            "target_grid": [
+              8,
+              9
+            ]
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1525,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1530,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1535,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1540,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1545,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1550,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1555,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1560,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1565,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1570,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1575,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "play_card",
+            "hand_slot": 2,
+            "target_grid": [
+              6,
+              2
+            ]
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1580,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1585,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1590,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1595,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1600,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1605,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1610,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1615,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1620,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1625,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1630,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "play_card",
+            "hand_slot": 2,
+            "target_grid": [
+              14,
+              27
+            ]
+          }
+        ]
+      },
+      {
+        "tick": 1635,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1640,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1645,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1650,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1655,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1660,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1665,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1670,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1675,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1680,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1685,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1690,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1695,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1700,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1705,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1710,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1715,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1720,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1725,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1730,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1735,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1740,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1745,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "play_card",
+            "hand_slot": 2,
+            "target_grid": [
+              3,
+              22
+            ]
+          }
+        ]
+      },
+      {
+        "tick": 1750,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1755,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1760,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1765,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1770,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1775,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1780,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1785,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1790,
+        "public": {
+          "kind": "wait"
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
+      },
+      {
+        "tick": 1795,
+        "public": {
+          "kind": "play_card",
+          "hand_slot": 2,
+          "target_grid": [
+            3,
+            14
+          ]
+        },
+        "full": {
+          "kind": "wait"
+        },
+        "advanced_by": [
+          {
+            "kind": "wait"
+          },
+          {
+            "kind": "wait"
+          }
+        ]
       }
     ],
     "public_gaps": {
-      "clock.next_rate_ms": 120,
-      "clock.chef": 120,
-      "own.cycle_suffix": 120,
-      "engine.native_unit_detail": 120
+      "clock.next_rate_ms": 360,
+      "clock.chef": 360,
+      "own.cycle_suffix": 360,
+      "engine.native_unit_detail": 360
     },
     "public_unknown_ids": [],
     "full_unavailable": {
-      "objects.daggers": 102,
-      "objects.immune": 102,
-      "objects.invisible_again_s": 102,
-      "objects.dash_hop": 102,
-      "objects.special_cooldown_s": 102,
-      "objects.return_shot": 102,
-      "objects.timer_s": 72,
-      "objects.jump_s": 72,
-      "objects.charge": 72,
-      "objects.pushed_s": 72,
-      "objects.aim_dy": 72,
-      "objects.aim_dx": 72,
-      "objects.height_z": 22,
-      "objects.native_data_global_id": 22
+      "objects.return_shot": 342,
+      "objects.daggers": 342,
+      "objects.dash_hop": 342,
+      "objects.immune": 342,
+      "objects.special_cooldown_s": 342,
+      "objects.invisible_again_s": 342,
+      "objects.charge": 291,
+      "objects.aim_dx": 291,
+      "objects.pushed_s": 291,
+      "objects.aim_dy": 291,
+      "objects.timer_s": 291,
+      "objects.jump_s": 291,
+      "objects.height_z": 48,
+      "objects.native_data_global_id": 53,
+      "objects.since_ability_s": 46,
+      "objects.ability_uses": 46,
+      "objects.ability_used": 46,
+      "objects.ability_phase": 46,
+      "objects.attack_stage": 86,
+      "chef.public_tower_identity": 70
     }
   },
   "sparring": {
