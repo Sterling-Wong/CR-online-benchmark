@@ -10,6 +10,21 @@
       "bytes": 15737422
     }
   },
+  "static_files": {
+    "vocab.json": {
+      "sha256": "19f921a514bcdb003760fae307f6e38ad680a78eb6e671ca768b356b714a03aa",
+      "bytes": 18279
+    },
+    "features.npz": {
+      "sha256": "de0d1778c74a4fdabfbcf8330bb505a1f99bdddc37e28ed0d9cf856210e072fd",
+      "bytes": 12502
+    },
+    "card_costs.json": {
+      "sha256": "cc4df8d71b7331585471d7d74d06b4770032353f960bbf3cd900906354bb5448",
+      "bytes": 1971
+    }
+  },
+  "source_binding_sha256": "e85b8e1bf6bd8659e58718ecc8465a8573f79f94164196679e7f46e91319f4f2",
   "seed": 20261129,
   "decks": [
     "p01",
@@ -46,8 +61,8 @@
   "torch": "2.8.0+cpu",
   "onnxruntime": "1.22.1",
   "ort_decision_ms": {
-    "p50": 20.500442,
-    "p95": 31.5271856,
-    "max": 67.837872
+    "p50": 20.136688,
+    "p95": 34.59480255,
+    "max": 70.555182
   }
 }

@@ -41,9 +41,11 @@ python bots/moonlight_ppo_basic_128/export.py \
   --moonlight /path/to/MoonlightCR \
   --checkpoint /path/to/PPO_BASIC_128.pt \
   --output bots/moonlight_ppo_basic_128/model
-mkdir -p .runtime
-tar -czf .runtime/moonlight-ppo-basic-128-onnx-cpu.tar.gz -C bots/moonlight_ppo_basic_128 model
-sha256sum .runtime/moonlight-ppo-basic-128-onnx-cpu.tar.gz /path/to/PPO_BASIC_128.pt
+mkdir -p .runtime/ppo-basic-128
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+  -C bots/moonlight_ppo_basic_128 -cf - model | gzip -n \
+  > .runtime/ppo-basic-128/moonlight-ppo-basic-128-onnx-cpu.tar.gz
+sha256sum .runtime/ppo-basic-128/moonlight-ppo-basic-128-onnx-cpu.tar.gz /path/to/PPO_BASIC_128.pt
 ```
 
 原始 `PPO_BASIC_128.pt` 和 ONNX 压缩包分别发布。源权重用于追溯与等价性验证，在线运行包使用 ONNX 导出产物。独立评测项目只在维护导出和 Full Fair V3 对照时使用 MoonlightCR 工作区。导出器通过 MoonlightCR 严格验证权重输入绑定，并将运行产物写入全新的目录。
@@ -78,16 +80,20 @@ python bots/moonlight_ppo_basic_128/compare_views.py \
 验证使用锁定的 PPO Basic 128 源权重，SHA-256 为 `8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c`。导出模型为 93.3 MiB。
 
 - 固定 CRForge `p01/p02`、种子 `20261129`、第 0 席。120 个公开决策边界覆盖开局、97 步带实体和 17 步可用技能窗。PyTorch 与 ORT 的 138 组落点掩码及 120 步解码均一致。
-- 逐元素判定使用绝对与相对误差各 `2e-4`。动作种类、手牌、落点、h、c 的最大绝对误差分别约为 `1.29e-5`、`4.43e-5`、`2.38e-3`、`5.51e-5`、`1.34e-4`，均满足该阈值。ORT 决策 p50 为 20.5 ms，p95 为 31.5 ms。
-- 同一组固定局面的 102 步中，PUBLIC 与 Full Fair V3 一致 88 步。首差在 tick 115，PUBLIC 出第 0 槽至 `[2, 14]`，Full Fair V3 等待。
+- 逐元素判定使用绝对与相对误差各 `2e-4`。动作种类、手牌、落点、h、c 的最大绝对误差分别约为 `1.29e-5`、`4.43e-5`、`2.38e-3`、`5.51e-5`、`1.34e-4`，均满足该阈值。ORT 决策 p50 为 20.1 ms，p95 为 34.6 ms。
+- 同一组固定局面的 102 步中，PUBLIC 与 Full Fair V3 的决策一致。固定局面对照和后续陪练使用同一权重及动作采样设置。
 
 - 同一牌组和种子的六场陪练全部获得有效终局。每档每条路径一场，均由 Basic PPO128 获胜。
 
 | 陪练 | PUBLIC 终局 tick / 决策 p50 | Full Fair V3 终局 tick / 决策 p50 |
 | --- | ---: | ---: |
-| 弱 | 1888 / 20.2 ms | 1501 / 22.1 ms |
-| 中 | 3291 / 21.9 ms | 3192 / 21.8 ms |
-| 强 | 1703 / 21.5 ms | 1304 / 27.2 ms |
+| 弱 | 1888 / 21.2 ms | 1501 / 22.9 ms |
+| 中 | 3291 / 20.7 ms | 3192 / 21.6 ms |
+| 强 | 2436 / 20.4 ms | 2081 / 21.2 ms |
+
+正式 ONNX 包经项目 Docker CPU 镜像和公开协议对阵弱档，以 3 比 1 在 tick 1888 取得有效终局。裁判记录 378 步应答，平均往返 23.7 ms，最大 77.0 ms。回执摘要为 `e603682a37d07484f98843682e6aba9b381273d933b8b12def362b396b6199cd`。
+
+本次本地压缩包 `moonlight-ppo-basic-128-onnx-cpu.tar.gz` 的 SHA-256 为 `f8614087df5dfbfe8337e7b64ba31da371333fcaaf81909321e4959bd86cfe95`。
 
 导出和推理 API 参考 PyTorch 与 ONNX Runtime 官方文档。
 

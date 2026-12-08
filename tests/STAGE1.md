@@ -8,7 +8,7 @@
 | 本地与隔离回归 | 独立 checkout 用自己的 Python venv、Java 21 和已核验的引擎运行。在 p01 对 p02、种子 1 的弱对中整局，两侧的公开报文、动作和引擎动作回执合并摘要均为 `508d8ff359955e7d7ad0e578d9cfba03eaaddc85db102faef50121a468ce9d1b`，第 2512 tick 结束，A 对 B 皇冠 0–3。 |
 | 公开协议 | 1,442 条真实消息往返，检查 3,322,368 个合法落点位、稳定实体 ID、未知血量和迟到的公开事件。独立复跑报文摘要一致。 |
 | 手写 BOT | 32 场同卡组换席对照，中对弱 13 胜，强对中 11 胜。另用 30 场让每档 BOT 分别用遍 Top 20，全部完赛。 |
-| 网络接口 | 已随仓库提供 1,666 个词表 ID、卡牌及效果矩阵和费用表，均按冻结输入合同校验。Basic PPO128 权重通过 120 步 PyTorch/ORT 对照和 20 套卡组完赛检查。双观测对照 102 步中 88 步动作一致，两条路径对三档陪练共 6/6 完赛。 |
+| 网络接口 | 已随仓库提供 1,666 个词表 ID、卡牌及效果矩阵和费用表，均按冻结输入合同校验。Basic PPO128 权重通过 120 步 PyTorch/ORT 对照和 20 套卡组完赛检查。使用正式模型入口复跑，双观测对照 102 步动作均一致，两条路径对三档陪练共 6/6 完赛。 |
 | 投稿与页面 | 临时 Git 仓库中的手写和 ONNX 投稿分别通过作者、路径、完整提交和内容摘要预检。两个独立容器共同对局，均以 1–3 结束，分别在 tick 3188 和 2703。两个版本都能在页面定位到唯一回执，重复评测读取同一摘要。 |
 | 隔离和恢复 | 确认每席以 UID 65534 运行，投稿目录只读，容器仅有回环接口。死循环、非法 JSON、内存超限得到 `decision_timeout`、`invalid_json`、`out_of_memory` 回执。对已开始决策的裁判主管进程发送 SIGKILL，复跑将第一次尝试标为 interrupted，第二次完赛，第三次直接取回同一份正式回执。 |
 
@@ -35,4 +35,4 @@ python -B -m tests.preview_validation --only protocol
 
 ## 线上发布
 
-公开项目位于 [Sterling-Wong/CR-online-benchmark](https://github.com/Sterling-Wong/CR-online-benchmark)。模型发布包、公开投稿与线上评测结果分别验收。
+公开项目位于 [Sterling-Wong/CR-online-benchmark](https://github.com/Sterling-Wong/CR-online-benchmark)。默认分支为 `main`。已验证匿名 Git 客户端可获取项目。PPO_BASIC_128 通过 Docker PUBLIC 整局验收，对弱档在 tick 1888 以 3–1 获胜。本地准备好的 ONNX 压缩包 SHA-256 为 `f8614087df5dfbfe8337e7b64ba31da371333fcaaf81909321e4959bd86cfe95`。

@@ -1,6 +1,6 @@
 {
   "checkpoint": {
-    "policy": "development-checkpoint",
+    "policy": "moonlight-ppo-basic-128",
     "name": "PPO_BASIC_128.pt",
     "sha256": "8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c",
     "bytes": 293603982
@@ -23,34 +23,8 @@
   "seat": 0,
   "fixed": {
     "steps": 102,
-    "agree": 88,
-    "first_difference": {
-      "tick": 115,
-      "public": {
-        "kind": "play_card",
-        "hand_slot": 0,
-        "target_grid": [
-          2,
-          14
-        ]
-      },
-      "full": {
-        "kind": "wait"
-      },
-      "advanced_by": [
-        {
-          "kind": "wait"
-        },
-        {
-          "kind": "play_card",
-          "hand_slot": 1,
-          "target_grid": [
-            3,
-            9
-          ]
-        }
-      ]
-    },
+    "agree": 102,
+    "first_difference": null,
     "decisions": [
       {
         "tick": 90,
@@ -63,14 +37,19 @@
         "advanced_by": [
           {
             "kind": "play_card",
-            "hand_slot": 3,
+            "hand_slot": 1,
             "target_grid": [
               3,
-              14
+              13
             ]
           },
           {
-            "kind": "wait"
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              3,
+              17
+            ]
           }
         ]
       },
@@ -145,12 +124,7 @@
       {
         "tick": 115,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            2,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -160,24 +134,14 @@
             "kind": "wait"
           },
           {
-            "kind": "play_card",
-            "hand_slot": 1,
-            "target_grid": [
-              3,
-              9
-            ]
+            "kind": "wait"
           }
         ]
       },
       {
         "tick": 120,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -187,24 +151,14 @@
             "kind": "wait"
           },
           {
-            "kind": "play_card",
-            "hand_slot": 3,
-            "target_grid": [
-              3,
-              11
-            ]
+            "kind": "wait"
           }
         ]
       },
       {
         "tick": 125,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -221,12 +175,7 @@
       {
         "tick": 130,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -294,12 +243,7 @@
       {
         "tick": 150,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -333,12 +277,7 @@
       {
         "tick": 160,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -348,12 +287,7 @@
             "kind": "wait"
           },
           {
-            "kind": "play_card",
-            "hand_slot": 3,
-            "target_grid": [
-              3,
-              18
-            ]
+            "kind": "wait"
           }
         ]
       },
@@ -377,12 +311,7 @@
       {
         "tick": 170,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -399,12 +328,7 @@
       {
         "tick": 175,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -421,12 +345,7 @@
       {
         "tick": 180,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -443,24 +362,14 @@
       {
         "tick": 185,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            3,
-            14
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
         },
         "advanced_by": [
           {
-            "kind": "play_card",
-            "hand_slot": 3,
-            "target_grid": [
-              3,
-              20
-            ]
+            "kind": "wait"
           },
           {
             "kind": "wait"
@@ -783,7 +692,12 @@
         },
         "advanced_by": [
           {
-            "kind": "wait"
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              1,
+              14
+            ]
           },
           {
             "kind": "wait"
@@ -803,12 +717,7 @@
             "kind": "wait"
           },
           {
-            "kind": "play_card",
-            "hand_slot": 1,
-            "target_grid": [
-              1,
-              25
-            ]
+            "kind": "wait"
           }
         ]
       },
@@ -1097,7 +1006,12 @@
             "kind": "wait"
           },
           {
-            "kind": "wait"
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              2,
+              20
+            ]
           }
         ]
       },
@@ -1182,7 +1096,12 @@
             "kind": "wait"
           },
           {
-            "kind": "wait"
+            "kind": "play_card",
+            "hand_slot": 0,
+            "target_grid": [
+              3,
+              22
+            ]
           }
         ]
       },
@@ -1298,7 +1217,12 @@
         },
         "advanced_by": [
           {
-            "kind": "wait"
+            "kind": "play_card",
+            "hand_slot": 1,
+            "target_grid": [
+              3,
+              21
+            ]
           },
           {
             "kind": "wait"
@@ -1383,12 +1307,7 @@
         },
         "advanced_by": [
           {
-            "kind": "play_card",
-            "hand_slot": 0,
-            "target_grid": [
-              1,
-              12
-            ]
+            "kind": "wait"
           },
           {
             "kind": "wait"
@@ -1500,24 +1419,14 @@
       {
         "tick": 490,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            1,
-            11
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
         },
         "advanced_by": [
           {
-            "kind": "play_card",
-            "hand_slot": 0,
-            "target_grid": [
-              2,
-              11
-            ]
+            "kind": "wait"
           },
           {
             "kind": "wait"
@@ -1612,12 +1521,7 @@
       {
         "tick": 520,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            0,
-            13
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -1634,12 +1538,7 @@
       {
         "tick": 525,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            0,
-            12
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -1656,12 +1555,7 @@
       {
         "tick": 530,
         "public": {
-          "kind": "play_card",
-          "hand_slot": 0,
-          "target_grid": [
-            0,
-            12
-          ]
+          "kind": "wait"
         },
         "full": {
           "kind": "wait"
@@ -1875,12 +1769,7 @@
             "kind": "wait"
           },
           {
-            "kind": "play_card",
-            "hand_slot": 1,
-            "target_grid": [
-              2,
-              18
-            ]
+            "kind": "wait"
           }
         ]
       },
@@ -1911,19 +1800,19 @@
     "public_unknown_ids": [],
     "full_unavailable": {
       "objects.daggers": 102,
-      "objects.return_shot": 102,
-      "objects.invisible_again_s": 102,
       "objects.immune": 102,
-      "objects.special_cooldown_s": 102,
+      "objects.invisible_again_s": 102,
       "objects.dash_hop": 102,
-      "objects.aim_dx": 97,
-      "objects.jump_s": 97,
-      "objects.aim_dy": 97,
-      "objects.timer_s": 97,
-      "objects.pushed_s": 97,
-      "objects.charge": 82,
-      "objects.native_data_global_id": 4,
-      "objects.height_z": 4
+      "objects.special_cooldown_s": 102,
+      "objects.return_shot": 102,
+      "objects.timer_s": 72,
+      "objects.jump_s": 72,
+      "objects.charge": 72,
+      "objects.pushed_s": 72,
+      "objects.aim_dy": 72,
+      "objects.aim_dx": 72,
+      "objects.height_z": 22,
+      "objects.native_data_global_id": 22
     }
   },
   "sparring": {
@@ -1935,9 +1824,9 @@
         "tick": 1888,
         "decisions": 360,
         "decision_ms": {
-          "p50": 20.1562595,
-          "p95": 30.480791800000027,
-          "max": 95.00357
+          "p50": 21.195874,
+          "p95": 34.41071445000001,
+          "max": 132.468562
         },
         "public_gaps": {
           "clock.next_rate_ms": 378,
@@ -1954,9 +1843,9 @@
         "tick": 1501,
         "decisions": 283,
         "decision_ms": {
-          "p50": 22.133757,
-          "p95": 25.368510399999995,
-          "max": 69.020722
+          "p50": 22.942837,
+          "p95": 29.39793199999997,
+          "max": 74.857435
         },
         "public_gaps": {
           "clock.next_rate_ms": 301,
@@ -1967,22 +1856,22 @@
         "public_unknown_ids": [],
         "full_unavailable": {
           "objects.daggers": 283,
-          "objects.return_shot": 283,
-          "objects.invisible_again_s": 283,
           "objects.immune": 283,
-          "objects.special_cooldown_s": 283,
+          "objects.invisible_again_s": 283,
           "objects.dash_hop": 283,
-          "objects.aim_dx": 272,
-          "objects.charge": 272,
-          "objects.aim_dy": 272,
-          "objects.jump_s": 272,
+          "objects.special_cooldown_s": 283,
+          "objects.return_shot": 283,
           "objects.timer_s": 272,
+          "objects.jump_s": 272,
+          "objects.charge": 272,
           "objects.pushed_s": 272,
-          "objects.ability_phase": 93,
-          "objects.ability_used": 93,
+          "objects.aim_dy": 272,
+          "objects.aim_dx": 272,
           "objects.since_ability_s": 93,
-          "objects.ability_uses": 93,
           "objects.attack_stage": 93,
+          "objects.ability_used": 93,
+          "objects.ability_phase": 93,
+          "objects.ability_uses": 93,
           "chef.public_tower_identity": 89,
           "objects.native_data_global_id": 22,
           "objects.height_z": 22
@@ -1997,9 +1886,9 @@
         "tick": 3291,
         "decisions": 641,
         "decision_ms": {
-          "p50": 21.869347,
-          "p95": 49.983789,
-          "max": 141.849722
+          "p50": 20.680285,
+          "p95": 34.329098,
+          "max": 81.22829
         },
         "public_gaps": {
           "clock.next_rate_ms": 659,
@@ -2016,9 +1905,9 @@
         "tick": 3192,
         "decisions": 621,
         "decision_ms": {
-          "p50": 21.849412,
-          "p95": 27.523952,
-          "max": 96.567583
+          "p50": 21.621146,
+          "p95": 26.76823,
+          "max": 101.084203
         },
         "public_gaps": {
           "clock.next_rate_ms": 639,
@@ -2029,23 +1918,23 @@
         "public_unknown_ids": [],
         "full_unavailable": {
           "objects.daggers": 621,
-          "objects.return_shot": 621,
-          "objects.invisible_again_s": 621,
           "objects.immune": 621,
-          "objects.special_cooldown_s": 621,
+          "objects.invisible_again_s": 621,
           "objects.dash_hop": 621,
-          "objects.aim_dx": 539,
-          "objects.charge": 524,
-          "objects.aim_dy": 539,
-          "objects.jump_s": 539,
+          "objects.special_cooldown_s": 621,
+          "objects.return_shot": 621,
           "objects.timer_s": 532,
+          "objects.jump_s": 539,
+          "objects.charge": 524,
           "objects.pushed_s": 539,
-          "objects.ability_phase": 248,
-          "objects.ability_used": 248,
+          "objects.aim_dy": 539,
+          "objects.aim_dx": 539,
           "objects.since_ability_s": 248,
+          "objects.ability_used": 248,
+          "objects.ability_phase": 248,
           "objects.ability_uses": 248,
-          "objects.native_data_global_id": 71,
           "objects.height_z": 69,
+          "objects.native_data_global_id": 71,
           "chef.public_tower_identity": 426,
           "objects.attack_stage": 226
         }
@@ -2056,18 +1945,18 @@
         "complete": true,
         "winner": 0,
         "result": "win",
-        "tick": 1703,
-        "decisions": 323,
+        "tick": 2436,
+        "decisions": 470,
         "decision_ms": {
-          "p50": 21.517162,
-          "p95": 33.1740742,
-          "max": 72.062661
+          "p50": 20.38593,
+          "p95": 25.123795799999993,
+          "max": 68.98618
         },
         "public_gaps": {
-          "clock.next_rate_ms": 341,
-          "clock.chef": 341,
-          "own.cycle_suffix": 341,
-          "engine.native_unit_detail": 341
+          "clock.next_rate_ms": 488,
+          "clock.chef": 488,
+          "own.cycle_suffix": 488,
+          "engine.native_unit_detail": 488
         },
         "public_unknown_ids": []
       },
@@ -2075,41 +1964,41 @@
         "complete": true,
         "winner": 0,
         "result": "win",
-        "tick": 1304,
-        "decisions": 243,
+        "tick": 2081,
+        "decisions": 399,
         "decision_ms": {
-          "p50": 27.20372,
-          "p95": 46.73996999999998,
-          "max": 162.596896
+          "p50": 21.157296,
+          "p95": 25.61100879999999,
+          "max": 85.842818
         },
         "public_gaps": {
-          "clock.next_rate_ms": 261,
-          "clock.chef": 261,
-          "own.cycle_suffix": 261,
-          "engine.native_unit_detail": 261
+          "clock.next_rate_ms": 417,
+          "clock.chef": 417,
+          "own.cycle_suffix": 417,
+          "engine.native_unit_detail": 417
         },
         "public_unknown_ids": [],
         "full_unavailable": {
-          "objects.daggers": 243,
-          "objects.return_shot": 243,
-          "objects.invisible_again_s": 243,
-          "objects.immune": 243,
-          "objects.special_cooldown_s": 243,
-          "objects.dash_hop": 243,
-          "objects.aim_dx": 233,
-          "objects.charge": 233,
-          "objects.aim_dy": 233,
-          "objects.jump_s": 233,
-          "objects.timer_s": 233,
-          "objects.pushed_s": 233,
-          "objects.ability_phase": 162,
-          "objects.ability_used": 162,
-          "objects.since_ability_s": 162,
-          "objects.attack_stage": 162,
-          "objects.ability_uses": 162,
-          "objects.native_data_global_id": 26,
-          "objects.height_z": 26,
-          "chef.public_tower_identity": 46
+          "objects.daggers": 399,
+          "objects.immune": 399,
+          "objects.invisible_again_s": 399,
+          "objects.dash_hop": 399,
+          "objects.special_cooldown_s": 399,
+          "objects.return_shot": 399,
+          "objects.timer_s": 394,
+          "objects.jump_s": 394,
+          "objects.charge": 394,
+          "objects.pushed_s": 394,
+          "objects.aim_dy": 394,
+          "objects.aim_dx": 394,
+          "objects.since_ability_s": 177,
+          "objects.attack_stage": 169,
+          "objects.ability_used": 177,
+          "objects.ability_phase": 177,
+          "objects.ability_uses": 177,
+          "objects.native_data_global_id": 11,
+          "objects.height_z": 8,
+          "chef.public_tower_identity": 241
         }
       }
     }
