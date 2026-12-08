@@ -1,0 +1,88 @@
+# Moonlight B128
+
+B128 对应 MoonlightCR Dual Critic B 的 `PPO_B_128.pt`。输入张量沿用 `moonlightcr-full-fair-v3`，参赛入口收到与手写 BOT 相同的精简 `observation.v1`。运行依赖 Python 3.12、NumPy 2.2.6、ONNX Runtime 1.22.1 CPU 和参赛 SDK。
+
+正式源权重的 SHA-256 见 [model_lock.json](model_lock.json)。当前开发环境能读取同构的 Moonlight Basic PPO128 权重。正式 B128 原件记录在 MoonlightCR 的云端实验目录，当前可用材料中缺少该文件。源权重的发布包和模型许可仍待确认。开发验证包保留自己的来源摘要和 `development-checkpoint` 标记。正式入口要求 B128 原件摘要。
+
+## 使用发布包
+
+将对应 B128 版本的运行包解压到本目录下的 `model/`。包含以下文件。
+
+| 文件 | 用途 |
+| --- | --- |
+| `manifest.json` | 源权重、输入契约、导出器和每个产物的字节数与 SHA-256 |
+| `heads.onnx` | 公开特征到动作类型、手牌、牌面记忆和下一步 LSTM h/c |
+| `tiles.onnx` | 给定手牌与牌面记忆的落点 logits |
+| `vocab.json` | 训练时的原始 ID 行序，0 为填充，1 为未知 |
+| `features.npz` | 卡牌和效果静态矩阵的可审核副本，模型图内也包含这些特征 |
+| `card_costs.json` | 估计对手已公开卡牌和缺少有效费字段时使用的基础费用 |
+
+入口在启动时核对文件摘要、词表以及静态矩阵。模型发布包准备就绪后，可从仓库根目录运行一局。
+
+```bash
+python workspace/play.py --bot-a bots/moonlight_b128 --bot-b bots/weak
+```
+
+## 从受信任的源权重导出
+
+维护环境使用 PyTorch 2.8.0 CPU、ONNX 1.18.0 和上述推理依赖。准备支持该输入版本且恢复了冻结静态资源的 MoonlightCR 工作区，按其资产清单恢复 `16.635.8-062a11e0` 模型资源。以下命令从 Benchmark 仓库根目录运行。
+
+```bash
+export PYTHONPATH="$PWD:$PWD/workspace/sdk"
+python bots/moonlight_b128/export.py \
+  --moonlight /path/to/MoonlightCR \
+  --checkpoint /path/to/PPO_B_128.pt \
+  --output bots/moonlight_b128/model
+mkdir -p .runtime
+tar -czf .runtime/moonlight-b128-onnx-cpu.tar.gz -C bots/moonlight_b128 model
+sha256sum .runtime/moonlight-b128-onnx-cpu.tar.gz /path/to/PPO_B_128.pt
+```
+
+原始 `PPO_B_128.pt` 和 ONNX 压缩包分别发布。源权重用于追溯与等价性验证，在线运行包使用 ONNX 导出产物。独立评测项目只在维护导出和 Full Fair V3 对照时使用 MoonlightCR 工作区。导出器通过 MoonlightCR 严格验证权重输入绑定，并将运行产物写入全新的目录。
+
+## 公开观测映射
+
+- 实体按存活塔、可见实体、稳定公开 ID 排序，最多保留 128 个。坐标转换到各席自己的模型方向，速度由相同实体的连续观测估算。生命值、部署时间、可见的投射物目标和己方技能关联进入对象特征。攻击/移动计时、效果、护盾上限和国王激活等未给出的量使用零值。
+- 手牌保留实际槽位。用公开费用、卡牌形态和进化状态补充卡牌特征。循环队列写入下一张预览，其余位置使用未知 ID。
+- 公开事件按序更新对方已展示牌和每种牌距上次出现的出牌次数。输入不包含对手未揭示的牌和未展示的在途动作。对手精确圣水、下一次圣水变化时间、塔兵内部计时等不可用数值以零填充。
+- 公开技能窗口映射到两个模型控制器，己方排队的出牌和技能按实际执行 tick 写入。落点结果只取可出手牌的公开位图。第 1 席的位图和落点与世界坐标互相旋转 180 度。
+- 前 90 tick 更新公开观测历史并等待。此后的隐藏状态随决策递推。动作种类、手牌和落点按冻结的席位与 tick 随机流采样。裁判收到的每个决定仍由同一版公开动作窗口校验。
+
+## 验收命令
+
+准备 CRForge 运行时后，在固定轨迹上给 PyTorch 与 ORT 输入相同张量及零初态。校验动作种类、手牌、落点、合法掩码与递归 h/c。在两套观察路径对照时使用同一 ORT 权重及裁判公开动作窗口。Full Fair V3 路径所用的 MoonlightCR checkout 需要包含当前 CRForge PUBLIC 和 FULL_ENCODER 桥接实现。
+
+```bash
+python bots/moonlight_b128/verify.py \
+  --moonlight /path/to/MoonlightCR --checkpoint /path/to/PPO_B_128.pt \
+  --model bots/moonlight_b128/model --output .runtime/b128-equivalence.json \
+  --decks p01 p02 --ticks 600 --require-ability
+
+python bots/moonlight_b128/compare_views.py \
+  --moonlight /path/to/MoonlightCR --model bots/moonlight_b128/model \
+  --output .runtime/b128-views.json --decks p01 p02
+```
+
+双观测报告保留固定输入逐决策结果、首个分歧、公开特征缺口以及弱、中、强陪练的成局与耗时。用 `--fixed-only` 可仅跑同局面对照。用 `--seat 1` 复跑换边。
+
+## 开发验收记录
+
+使用 Basic PPO128（SHA-256 `8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c`）验证导出器、运行入口和 CRForge 对照工具。导出模型为 93.3 MiB。正式 B128 的等价性与实战成绩需用锁定原件运行。
+
+- 固定 CRForge `p01/p02`、种子 `20261129`、第 0 席。120 个公开决策边界覆盖开局、97 步带实体和 27 步可用技能窗。PyTorch 与 ORT 的 138 组落点掩码及 120 步解码均一致。
+- 逐元素判定使用绝对与相对误差各 `2e-4`。动作种类、手牌、落点、h、c 的最大绝对误差分别约为 `1.38e-5`、`1.24e-4`、`1.88e-3`、`5.51e-5`、`1.26e-4`，均满足该阈值。ORT 决策 p50 为 24.6 ms，p95 为 36.9 ms。
+- 同一组固定局面的 102 步中，PUBLIC 与 Full Fair V3 一致 88 步。首差在 tick 115，PUBLIC 出第 0 槽至 `[2, 14]`，Full Fair V3 等待。
+
+- 同一牌组和种子的六场陪练全部获得有效终局。每档每条路径一场，均由 Basic PPO128 获胜。
+
+| 陪练 | PUBLIC 终局 tick / 决策 p50 | Full Fair V3 终局 tick / 决策 p50 |
+| --- | ---: | ---: |
+| 弱 | 1888 / 20.2 ms | 1501 / 22.1 ms |
+| 中 | 3291 / 21.9 ms | 3192 / 21.8 ms |
+| 强 | 1703 / 21.5 ms | 1304 / 27.2 ms |
+
+同构 ONNX 开发包在项目的 Docker CPU 镜像内经公开协议对阵弱档，以 3 比 1 在 tick 1888 取得有效终局。裁判记录 378 步应答，平均往返 39.1 ms，最大 174.2 ms。回执摘要为 `910fb6de3b795633dad2564dc9d03b08222b459981293a47921f4295ca9cb679`。
+
+导出和推理 API 参考 PyTorch 与 ONNX Runtime 官方文档。
+
+[PyTorch ONNX](https://docs.pytorch.org/docs/2.8/onnx.html) · [ONNX Runtime Python API](https://onnxruntime.ai/docs/api/python/api_summary.html)

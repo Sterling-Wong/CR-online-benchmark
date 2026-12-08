@@ -1,0 +1,8 @@
+{
+  "name": "My rule bot",
+  "entrypoint": "bot.py",
+  "method": "handwritten",
+  "code_source": "Your source URL or description",
+  "weights_source": null,
+  "license": "Apache-2.0"
+}

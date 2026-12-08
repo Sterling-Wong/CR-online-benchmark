@@ -1,0 +1,8 @@
+{
+  "name": "mid",
+  "entrypoint": "bot.py",
+  "method": "handwritten",
+  "code_source": "CR Online Benchmark contributors",
+  "weights_source": null,
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Moonlight B128",
+  "entrypoint": "bot.py",
+  "method": "trained",
+  "code_source": "CR Online Benchmark contributors and MoonlightCR",
+  "weights_source": "MoonlightCR Dual Critic B PPO_B_128.pt",
+  "license": "Apache-2.0",
+  "weights_license": null
+}
