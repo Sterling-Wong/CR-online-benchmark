@@ -371,13 +371,16 @@ class GameIllegalAction(ValueError):
 class Game:
     """Play one seeded match with two public-policy seats."""
 
-    def __init__(self, deck_a, deck_b, seed, *, max_ticks=None, decision_ticks=None, episode_id=None):
+    def __init__(self, deck_a, deck_b, seed, *, settings=None, max_ticks=None, decision_ticks=None,
+                 episode_id=None):
         from .season import load_season, opening
 
-        season = load_season()
-        settings = season['settings']
-        deck_a, deck_b = tuple(season['decks'][deck] if isinstance(deck, str) else deck
-                               for deck in (deck_a, deck_b))
+        if settings is None or isinstance(deck_a, str) or isinstance(deck_b, str):
+            season = load_season()
+            if settings is None:
+                settings = season['settings']
+            deck_a, deck_b = (season['decks'][deck] if isinstance(deck, str) else deck
+                              for deck in (deck_a, deck_b))
         if decision_ticks is None:
             decision_ticks = settings['decision_ticks']
         if type(decision_ticks) is not int or not 1 <= decision_ticks <= OBSERVATION_INTERVAL_TICKS:
