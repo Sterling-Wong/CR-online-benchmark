@@ -119,9 +119,14 @@ def pull_request(base, head, author):
 
 def materialize(files, dest):
     dest.mkdir(parents=True, exist_ok=False)
+    dest.chmod(0o755)
     for name, data in files.items():
         path = dest / name
         path.parent.mkdir(parents=True, exist_ok=True)
+        parent = path.parent
+        while parent != dest:
+            parent.chmod(0o755)
+            parent = parent.parent
         path.write_bytes(data)
         path.chmod(0o644)
 

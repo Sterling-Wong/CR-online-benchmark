@@ -33,6 +33,11 @@ def atomic(path, data, *, public=False):
         tmp.flush()
         os.fsync(tmp.fileno())
     os.replace(tmp.name, path)
+    parent = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(parent)
+    finally:
+        os.close(parent)
 
 
 def write(path, obj, *, public=False):

@@ -1,10 +1,11 @@
 import json
 import os
+import stat
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from referee import packages
 from referee.evaluate import evaluate
@@ -24,6 +25,20 @@ class PackageTests(unittest.TestCase):
         for path in ("../bad.py", "pkg/x.so", "pkg/requirements.txt", ".github/x.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 packages.inspect({**fixture(), path:b"x"})
+
+    def test_materialize_with_private_umask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp) / "private"
+            package = private / "package"
+            previous = os.umask(0o077)
+            try:
+                packages.materialize({"nested/code/bot.py":b"pass"}, package)
+            finally:
+                os.umask(previous)
+            self.assertEqual(stat.S_IMODE(private.stat().st_mode), 0o700)
+            for directory in (package, package / "nested", package / "nested/code"):
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE((package / "nested/code/bot.py").stat().st_mode), 0o644)
 
     def test_immutable_pr_and_path_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -51,6 +66,57 @@ class PackageTests(unittest.TestCase):
 
 
 class LedgerTests(unittest.TestCase):
+    def test_atomic_write_syncs_replaced_file_and_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "receipt.json"
+            calls = []
+            fsync = os.fsync
+
+            def record(fd):
+                calls.append((stat.S_ISDIR(os.fstat(fd).st_mode), path.exists()))
+                fsync(fd)
+
+            with patch("referee.records.os.fsync", side_effect=record):
+                write(path, {"status":"completed"})
+            self.assertEqual(calls, [(False, False), (True, True)])
+
+    def test_cleanup_retries_all_seats_and_preserves_worker_outcome(self):
+        outcome = {"status":"completed", "result":{"winner":1, "tick":200}, "metrics":[]}
+        for failed_worker in (False, True):
+            with (self.subTest(failed_worker=failed_worker), tempfile.TemporaryDirectory() as tmp,
+                  patch("engine.runtime.runtime_identity", return_value={}),
+                  patch("referee.evaluate.image_id", return_value="test-image"),
+                  patch("referee.evaluate.run_worker", return_value=outcome) as run,
+                  patch("referee.evaluate.remove_container") as remove):
+                runtime = Path(tmp)
+                args = ([(fixture(), {}), (fixture(), {})], ["p01", "p02"], 3)
+                if failed_worker:
+                    run.side_effect = RuntimeError("engine failed")
+                remove.side_effect = [RuntimeError("first seat unavailable"), None]
+                with self.assertRaisesRegex(
+                    RuntimeError, "engine failed" if failed_worker else "container cleanup pending"
+                ):
+                    evaluate(*args, runtime=runtime)
+                folder, = (runtime / "matches").iterdir()
+                attempt = folder / "attempt-00001"
+                names = json.loads((attempt / "job.json").read_bytes())["containers"]
+                self.assertEqual(remove.call_args_list, [call(name) for name in names])
+                self.assertEqual((folder / "receipt.json").exists(), not failed_worker)
+                pending = json.loads((attempt / "cleanup.json").read_bytes())
+                self.assertEqual(pending["status"], "pending")
+                self.assertEqual(pending["last_errors"], {names[0]:"first seat unavailable"})
+                run.side_effect = remove.side_effect = None
+                remove.reset_mock()
+                receipt = evaluate(*args, runtime=runtime)
+                self.assertEqual(remove.call_args_list[:2], [call(name) for name in names])
+                self.assertEqual(run.call_count, 2 if failed_worker else 1)
+                self.assertEqual(receipt, read_receipt(folder / "receipt.json"))
+                confirmed = json.loads((attempt / "cleanup.json").read_bytes())
+                self.assertEqual(confirmed, {**pending, "status":"complete"})
+                if failed_worker:
+                    state = json.loads((attempt / "status.json").read_bytes())
+                    self.assertEqual(state["reason"], "engine failed")
+
     def test_restart_dedup_and_tampering(self):
         outcome = {"status":"completed", "result":{"winner":1, "tick":200}, "metrics":[]}
         with tempfile.TemporaryDirectory() as tmp, patch("engine.runtime.runtime_identity", return_value={}):

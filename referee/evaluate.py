@@ -23,7 +23,7 @@ def source_hash():
     return digest(files)
 
 
-def run_worker(attempt, job):
+def run_worker(attempt):
     with (attempt / "referee.log").open("wb") as log:
         child = subprocess.Popen([sys.executable, "-B", "-m", "referee.battle", str(attempt), str(os.getpid())],
                                  cwd=ROOT, start_new_session=True, stdout=log, stderr=log)
@@ -35,12 +35,30 @@ def run_worker(attempt, job):
             if child.poll() is None:
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait()
-            if job["image"]:
-                for name in job["containers"]:
-                    remove_container(name)
     if child.returncode:
         raise RuntimeError(f"referee_exit_{child.returncode} (see {attempt.name}/referee.log)")
     return json.loads((attempt / "outcome.json").read_bytes())
+
+
+def cleanup_attempt(attempt, job):
+    """Try every seat and durably record whether the cleanup must be retried."""
+    if not job["image"]:
+        return True
+    path = attempt / "cleanup.json"
+    previous = json.loads(path.read_bytes()) if path.exists() else {}
+    if previous.get("status") == "complete":
+        return True
+    errors = {}
+    for name in job["containers"]:
+        try:
+            remove_container(name)
+        except Exception as exc:
+            errors[name] = str(exc)
+    state = {"status":"pending" if errors else "complete"}
+    if errors or previous.get("last_errors"):
+        state["last_errors"] = errors or previous["last_errors"]
+    write(path, state)
+    return not errors
 
 
 def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RUNTIME,
@@ -59,36 +77,42 @@ def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RU
     folder = runtime / "matches" / mid
     receipt = folder / "receipt.json"
     with lock(folder):
+        attempts = sorted(folder.glob("attempt-*"))
+        pending = []
+        for previous in attempts:
+            status = previous / "status.json"
+            state = json.loads(status.read_bytes()) if status.exists() else {}
+            if state.get("status") in (None, "running"):
+                write(status, {**state, "status":"interrupted"})
+            old = previous / "job.json"
+            if old.exists() and not cleanup_attempt(previous, json.loads(old.read_bytes())):
+                pending.append(previous.name)
+        if pending:
+            raise RuntimeError(f"container cleanup pending for {', '.join(pending)}")
         if receipt.exists():
             return read_receipt(receipt)
         if on_start:
             on_start(mid)
-        attempts = sorted(folder.glob("attempt-*"))
-        for previous in attempts:
-            status = previous / "status.json"
-            if not status.exists() or json.loads(status.read_bytes())["status"] == "running":
-                old = previous / "job.json"
-                if old.exists():
-                    old_job = json.loads(old.read_bytes())
-                    if old_job["image"]:
-                        for name in old_job["containers"]:
-                            remove_container(name)
-                write(status, {"status":"interrupted"})
         attempt = folder / f"attempt-{len(attempts) + 1:05}"
         attempt.mkdir()
         dirs = [attempt / "a", attempt / "b"]
         job = {"spec":spec, "image":image, "packages":[str(p) for p in dirs],
                "containers":[f"crbench-{mid[:32]}-{len(attempts) + 1}-{s}" for s in ("a", "b")]}
         write(attempt / "job.json", job)
-        write(attempt / "status.json", {"status":"running", "started":int(time.time())})
+        path = attempt / "status.json"
+        state = {"status":"running", "started":int(time.time())}
+        write(path, state)
         try:
             for (files, _), dest in zip(inputs, dirs, strict=True):
                 packages.materialize(files, dest)
-            outcome = run_worker(attempt, job)
+            outcome = run_worker(attempt)
             final = seal(spec, outcome)
             write(receipt, final)
         except BaseException as exc:
-            write(attempt / "status.json", {"status":"environment_fault", "reason":str(exc)})
+            write(path, {**state, "status":"environment_fault", "reason":str(exc)})
+            cleanup_attempt(attempt, job)
             raise
-        write(attempt / "status.json", {"status":outcome["status"], "receipt":final["sha256"]})
+        write(path, {**state, "status":outcome["status"], "receipt":final["sha256"]})
+        if not cleanup_attempt(attempt, job):
+            raise RuntimeError(f"container cleanup pending for {attempt.name}")
         return final
