@@ -6,18 +6,26 @@ B128 对应 MoonlightCR Dual Critic B 的 `PPO_B_128.pt`。输入张量沿用 `m
 
 ## 使用发布包
 
-将对应 B128 版本的运行包解压到本目录下的 `model/`。包含以下文件。
+在仓库根目录运行 `tar -xzf moonlight-b128-onnx-cpu.tar.gz -C bots/moonlight_b128`，归档中的 `model/` 将放在 BOT 入口旁。项目 checkout 提供 `assets/` 中的静态资源。运行包与 checkout 的版本应匹配。
 
 | 文件 | 用途 |
 | --- | --- |
-| `manifest.json` | 源权重、输入契约、导出器和每个产物的字节数与 SHA-256 |
-| `heads.onnx` | 公开特征到动作类型、手牌、牌面记忆和下一步 LSTM h/c |
-| `tiles.onnx` | 给定手牌与牌面记忆的落点 logits |
-| `vocab.json` | 训练时的原始 ID 行序，0 为填充，1 为未知 |
-| `features.npz` | 卡牌和效果静态矩阵的可审核副本，模型图内也包含这些特征 |
-| `card_costs.json` | 估计对手已公开卡牌和缺少有效费字段时使用的基础费用 |
+| `model/manifest.json` | 源权重、输入合同、导出器和运行时及静态资源的字节数与 SHA-256 |
+| `model/heads.onnx` | 公开特征到动作类型、手牌、牌面记忆和下一步 LSTM h/c |
+| `model/tiles.onnx` | 给定手牌与牌面记忆的落点 logits |
+| `assets/vocab.json` | 训练时的原始 ID 行序，0 为填充，1 为未知 |
+| `assets/features.npz` | 卡牌和效果静态矩阵的可审核副本，模型图内也包含这些特征 |
+| `assets/card_costs.json` | 估计对手已公开卡牌和缺少有效费字段时使用的基础费用 |
 
-入口在启动时核对文件摘要、词表以及静态矩阵。模型发布包准备就绪后，可从仓库根目录运行一局。
+入口在启动时核对运行包及随 checkout 提供的静态资源摘要。静态资源可独立体检。
+
+```bash
+python bots/moonlight_b128/static_resources.py
+```
+
+词表的 1,666 个 ID 来自 Moonlight Basic PPO128 的冻结权重头。MoonlightCR 将正式 B128 的源权重摘要绑定到同一份历史输入合同 `307425e7fdeec3a2da47a3fce1970b7a23440973b809ac33c6b1d765a77f672f`。使用该词表和 MoonlightCR 的版本化游戏资源编译器，重新生成了 1,668 × 28 的卡牌矩阵和 1,668 × 27 的效果矩阵，含填充和未知 ID 各一行。两份矩阵都通过历史合同的摘要校验。费用表来自 MoonlightCR 跟踪的 `source/common/model-assets/card_costs.json`，也核对了 SHA-256。
+
+模型发布包准备就绪后，可从仓库根目录运行一局。
 
 ```bash
 python workspace/play.py --bot-a bots/moonlight_b128 --bot-b bots/weak
@@ -69,8 +77,8 @@ python bots/moonlight_b128/compare_views.py \
 
 使用 Basic PPO128（SHA-256 `8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c`）验证导出器、运行入口和 CRForge 对照工具。导出模型为 93.3 MiB。正式 B128 的等价性与实战成绩需用锁定原件运行。
 
-- 固定 CRForge `p01/p02`、种子 `20261129`、第 0 席。120 个公开决策边界覆盖开局、97 步带实体和 27 步可用技能窗。PyTorch 与 ORT 的 138 组落点掩码及 120 步解码均一致。
-- 逐元素判定使用绝对与相对误差各 `2e-4`。动作种类、手牌、落点、h、c 的最大绝对误差分别约为 `1.38e-5`、`1.24e-4`、`1.88e-3`、`5.51e-5`、`1.26e-4`，均满足该阈值。ORT 决策 p50 为 24.6 ms，p95 为 36.9 ms。
+- 固定 CRForge `p01/p02`、种子 `20261129`、第 0 席。120 个公开决策边界覆盖开局、97 步带实体和 17 步可用技能窗。PyTorch 与 ORT 的 138 组落点掩码及 120 步解码均一致。
+- 逐元素判定使用绝对与相对误差各 `2e-4`。动作种类、手牌、落点、h、c 的最大绝对误差分别约为 `1.29e-5`、`4.43e-5`、`2.38e-3`、`5.51e-5`、`1.34e-4`，均满足该阈值。ORT 决策 p50 为 20.5 ms，p95 为 31.5 ms。
 - 同一组固定局面的 102 步中，PUBLIC 与 Full Fair V3 一致 88 步。首差在 tick 115，PUBLIC 出第 0 槽至 `[2, 14]`，Full Fair V3 等待。
 
 - 同一牌组和种子的六场陪练全部获得有效终局。每档每条路径一场，均由 Basic PPO128 获胜。

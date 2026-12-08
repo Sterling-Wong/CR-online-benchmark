@@ -2,7 +2,6 @@
 import argparse
 import json
 from pathlib import Path
-import shutil
 import sys
 from tempfile import TemporaryDirectory
 
@@ -12,7 +11,8 @@ import torch
 from torch import nn
 
 from encode import HEADS_INPUTS, OBJECT_KEYS, empty_inputs
-from policy import ASSET_FILES, LOCK, digest
+from policy import MODEL_FILES
+from static_resources import LOCK, STATIC_DIR, STATIC_FILES, digest, file_record, load_static_assets
 
 HEADS_OUTPUTS = ('what', 'which', 'core', 'tokens', 'xy', 'known', 'present', 'next_h', 'next_c')
 MEMORY_KEYS = HEADS_OUTPUTS[2:7]
@@ -87,21 +87,13 @@ def main():
     torch.set_num_interop_threads(1)
     actor, vocab, saved = load_source(args.moonlight.resolve(), args.checkpoint, checkpoint_sha)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    if saved['input_binding'] != LOCK['source_binding']:
+    frozen_vocab, _ = load_static_assets()
+    if saved['input_binding'] != LOCK['source_binding'] or vocab != frozen_vocab:
         raise ValueError('B128 模型的词表与冻结静态资源不符')
-    costs = args.moonlight / 'source/common/model-assets/card_costs.json'
-    if digest(costs) != LOCK['card_costs_sha256']:
-        raise ValueError('B128 使用的卡牌费用清单摘要不符')
     with TemporaryDirectory(prefix='b128-build-', dir=args.output.parent) as temporary:
         staging = Path(temporary) / 'model'
         staging.mkdir()
         export_outputs(actor, staging)
-        (staging / 'vocab.json').write_text(json.dumps(vocab) + '\n', encoding='utf-8')
-        np.savez_compressed(staging / 'features.npz', effects=actor.effect_table.detach().numpy(),
-                            cards=actor.card.table.detach().numpy())
-        shutil.copyfile(costs, staging / 'card_costs.json')
-        files = {name: {'sha256': digest(staging / name), 'bytes': (staging / name).stat().st_size}
-                 for name in ASSET_FILES}
         manifest = {
             'format': LOCK['release_format'],
             'projection': LOCK['projection'],
@@ -111,9 +103,11 @@ def main():
                            'name': args.checkpoint.name, 'sha256': checkpoint_sha,
                            'bytes': args.checkpoint.stat().st_size},
             'source_binding': saved['input_binding'],
+            'source_binding_sha256': LOCK['source_binding_sha256'],
             'hidden_size': actor.lstm.hidden_size,
             'exporter': {'torch': torch.__version__, 'onnx': onnx.__version__, 'numpy': np.__version__},
-            'files': files,
+            'files': {name: file_record(staging / name) for name in MODEL_FILES},
+            'static_files': {name: file_record(STATIC_DIR / name) for name in STATIC_FILES},
         }
         (staging / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         staging.rename(args.output)

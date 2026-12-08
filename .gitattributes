@@ -1,0 +1,3 @@
+# These bytes are part of the model's frozen input contract.
+bots/moonlight_b128/assets/* -text
+bots/moonlight_b128/assets/card_costs.json whitespace=cr-at-eol

@@ -16,7 +16,8 @@ from referee.protocol import SeatProtocol, validate_action
 
 from encode import HEADS_INPUTS, PublicEncoder
 from export import HEADS_OUTPUTS, MEMORY_KEYS, Heads, Tiles, load_source
-from policy import OnnxPolicy, decode, digest
+from policy import OnnxPolicy, decode
+from static_resources import digest
 
 TOLERANCE = {'atol': 2e-4, 'rtol': 2e-4}
 
@@ -123,6 +124,7 @@ def run(args):
         raise ValueError(f'CRForge 轨迹未覆盖指定场景: {coverage}')
     return {
         'checkpoint_sha256': source_sha, 'exported_files': ort.manifest['files'],
+        'static_files': ort.manifest['static_files'], 'source_binding_sha256': ort.manifest['source_binding_sha256'],
         'seed': args.seed, 'decks': args.decks, 'seat': args.seat, 'tick_limit': args.ticks,
         'tolerance': TOLERANCE, 'maximum_absolute_error': errors,
         'coverage': dict(coverage), 'public_feature_gaps': dict(public.gaps),

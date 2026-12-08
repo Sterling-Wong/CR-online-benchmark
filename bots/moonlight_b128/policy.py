@@ -1,5 +1,4 @@
 """Run a frozen CPU policy and decode only advertised actions."""
-from hashlib import file_digest, sha256
 import json
 from pathlib import Path
 
@@ -7,16 +6,9 @@ import numpy as np
 import onnxruntime as ort
 
 from encode import PublicEncoder, WIDTH, HEIGHT
+from static_resources import HERE, LOCK, STATIC_DIR, STATIC_FILES, file_record, load_static_assets
 
-HERE = Path(__file__).resolve().parent
-LOCK = json.loads((HERE / 'model_lock.json').read_text(encoding='utf-8'))
-ASSET_FILES = ('heads.onnx', 'tiles.onnx', 'vocab.json', 'features.npz', 'card_costs.json')
-
-
-def digest(path):
-    with path.open('rb') as stream:
-        return file_digest(stream, 'sha256').hexdigest()
-
+MODEL_FILES = ('heads.onnx', 'tiles.onnx')
 
 def verify_bundle(directory, *, development=False):
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
@@ -25,16 +17,15 @@ def verify_bundle(directory, *, development=False):
               and manifest['projection'] == LOCK['projection']
               and manifest['onnx_opset'] == LOCK['onnx_opset']
               and manifest['source_binding'] == LOCK['source_binding']
-              and manifest['files']['card_costs.json']['sha256'] == LOCK['card_costs_sha256'])
+              and manifest['source_binding_sha256'] == LOCK['source_binding_sha256'])
     if not frozen or (not development and (
             manifest['checkpoint']['sha256'] != LOCK['source_sha256']
             or manifest['checkpoint']['policy'] != LOCK['policy'])):
         raise ValueError('B128 运行包身份与 model_lock.json 不符')
-    for name in ASSET_FILES:
-        resource = directory / name
-        entry = manifest['files'][name]
-        if resource.stat().st_size != entry['bytes'] or digest(resource) != entry['sha256']:
-            raise ValueError(f'B128 资源摘要不符: {name}')
+    for folder, names, field in ((directory, MODEL_FILES, 'files'), (STATIC_DIR, STATIC_FILES, 'static_files')):
+        for name in names:
+            if file_record(folder / name) != manifest[field][name]:
+                raise ValueError(f'B128 资源摘要不符: {name}')
     return manifest
 
 
@@ -42,17 +33,7 @@ class OnnxPolicy:
     def __init__(self, directory, *, development=False):
         directory = Path(directory)
         self.manifest = verify_bundle(directory, development=development)
-        self.vocab = json.loads((directory / 'vocab.json').read_text(encoding='utf-8'))
-        clean_vocab = json.dumps(self.vocab, ensure_ascii=False, separators=(',', ':')).encode()
-        if sha256(clean_vocab).hexdigest() != LOCK['source_binding']['vocab_sha256']:
-            raise ValueError('B128 冻结词表摘要不符')
-        with np.load(directory / 'features.npz', allow_pickle=False) as features:
-            for name, width in (('card', 28), ('effect', 27)):
-                array = features[name + 's']
-                if (array.shape != (len(self.vocab) + 2, width) or array.dtype != np.float32
-                        or sha256(array.tobytes()).hexdigest() != LOCK['source_binding'][name + '_sha256']):
-                    raise ValueError(f'B128 静态特征摘要不符: {name}')
-        self.costs = json.loads((directory / 'card_costs.json').read_text(encoding='utf-8'))
+        self.vocab, self.costs = load_static_assets()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
         options.inter_op_num_threads = 1
