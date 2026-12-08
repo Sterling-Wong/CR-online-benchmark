@@ -8,7 +8,7 @@ from .evaluate import evaluate
 from .records import ROOT, RUNTIME, lock, publish, write
 
 
-def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None):
+def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=None):
     if not packages.HEX.fullmatch(head) or not pr > 0:
         raise ValueError("invalid PR identity")
     version_id = f"pr-{pr}-{head}"
@@ -30,8 +30,12 @@ def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None):
             # The PR number and verified author are bound to the match, including retries.
             origin = {"pr":pr, "commit":head, "author":author, "slug":version["slug"]}
             opponent = packages.directory(ROOT / "bots/mid")
+            if image is None:
+                image = (ROOT / "seasons/s0-preview/bot-image.txt").read_text().strip()
+                if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+                    raise ValueError("expected the official immutable Docker image ID")
             receipt = evaluate([(files, origin), (opponent, {})], ["p01", "p02"], 1,
-                               runtime=runtime, on_start=lambda mid: update("evaluating", match_id=mid))
+                               runtime=runtime, image=image, on_start=lambda mid: update("evaluating", match_id=mid))
             update(receipt["status"] if receipt["status"] == "completed" else "failed",
                    match_id=receipt["match_id"])
             return receipt

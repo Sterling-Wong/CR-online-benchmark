@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from referee.records import ROOT, RUNTIME
 from referee.submission import evaluate_pr
+from referee.runner import IMAGE_TAG
 
 
 def main():
@@ -31,10 +32,10 @@ def main():
             git("add", "submissions/" + slug)
             git("commit", "-qm", "add " + template)
             head = git("rev-parse", "HEAD")
-            result = evaluate_pr(base, head, "fixture", number, runtime=runtime, public=public)
+            result = evaluate_pr(base, head, "fixture", number, runtime=runtime, public=public, image=IMAGE_TAG)
             if result["status"] != "completed":
                 raise RuntimeError(result.get("fault"))
-            retry = evaluate_pr(base, head, "fixture", number, runtime=runtime, public=public)
+            retry = evaluate_pr(base, head, "fixture", number, runtime=runtime, public=public, image=IMAGE_TAG)
             if retry["sha256"] != result["sha256"]:
                 raise RuntimeError("duplicate finalization")
             print(template, head, result["match_id"], result["result"])

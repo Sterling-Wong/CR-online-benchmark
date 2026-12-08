@@ -45,7 +45,6 @@ jobs:
           : "${CR_BENCH_PYTHON:?configure the referee Python executable}"
           git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
-          docker build --platform linux/amd64 -t cr-benchmark-bot:s0 .
           "$CR_BENCH_PYTHON" -B -m referee.submission --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"
       - id: page
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
