@@ -1,0 +1,11 @@
+{
+  "public_trace_sha256": "7aed699728a0e12e998be5354ea9b4fb6816169706e01beebcb9a1d81c442d67",
+  "terminal": {
+    "tick": 6133,
+    "winner": 1,
+    "crowns": [
+      0,
+      1
+    ]
+  }
+}

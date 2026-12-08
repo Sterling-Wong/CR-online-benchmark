@@ -1,0 +1,53 @@
+{
+  "time": 0,
+  "rndSeed": 0,
+  "srq": [],
+  "evt": [],
+  "cmd": [],
+  "srs": [],
+  "endTick": 12000,
+  "battle": {
+    "location": 15000209,
+    "avatar1": {
+      "name": "Side 1",
+      "accountID.hi": 0,
+      "accountID.lo": 2,
+      "arena": 54000163,
+      "npc": false
+    },
+    "te": -1,
+    "trail": -1,
+    "stp": 0,
+    "tps": 1,
+    "gmt": 13,
+    "t2s": 0,
+    "lvlcap": 16,
+    "hbd": [
+      {
+        "kt": 16
+      },
+      {
+        "kt": 16
+      }
+    ],
+    "arena": 54000163,
+    "seb": false,
+    "rkd": {
+      "d": 22,
+      "t": 47
+    },
+    "hm": false,
+    "avatar0": {
+      "name": "Side 0",
+      "accountID.hi": 0,
+      "accountID.lo": 1,
+      "arena": 54000163,
+      "npc": false
+    },
+    "cardlvlmin": 0,
+    "gamemode": 72000464,
+    "rrb": false,
+    "t1s": 0,
+    "plt": 1
+  }
+}

@@ -1,0 +1,89 @@
+"""Fixed-input and seat visibility regressions against the real CRForge runtime."""
+
+import hashlib
+import json
+from pathlib import Path
+import unittest
+
+from engine.match import Game, GameIllegalAction
+from engine.runtime import DATA_VERSION, distribution_path
+from engine.season import load_season
+
+
+WAIT = {'kind': 'wait'}
+FIXTURE_STEP = {
+    100: (
+        {'kind': 'play_card', 'hand_slot': 1, 'target_grid': [6, 11]},
+        {'kind': 'play_card', 'hand_slot': 2, 'target_grid': [11, 20]},
+    ),
+    125: (WAIT, {'kind': 'activate_ability', 'source_entity': 6, 'ability_id': 'Knight_hero_Ability'}),
+}
+
+
+def fixed_replay():
+    digest = hashlib.sha256()
+    with Game('p03', 'p19', 160635801, episode_id='fixed-seed') as game:
+        while game.result() is None:
+            left, right = game.views()
+            if left['tick'] <= 450:
+                payload = json.dumps((left, right), sort_keys=True, separators=(',', ':'), allow_nan=False)
+                digest.update(payload.encode('utf-8') + b'\n')
+            game.step(*FIXTURE_STEP.get(left['tick'], (WAIT, WAIT)))
+        result = game.result()
+    return digest.hexdigest(), result
+
+
+@unittest.skipUnless((distribution_path() / 'build.json').is_file(), 'Build the pinned CRForge runtime first')
+class CRForgeRegression(unittest.TestCase):
+    def test_two_sides_and_short_tick_limit(self):
+        with Game('p01', 'p02', 42, max_ticks=12) as game:
+            left, right = game.views()
+            self.assertEqual((left['version'], right['version']), ('observation.v1', 'observation.v1'))
+            self.assertEqual([len(view['towers']) for view in (left, right)], [6, 6])
+            self.assertEqual([tower['position'] for tower in left['towers']],
+                             [tower['position'] for tower in right['towers']])
+            self.assertNotIn('hand', left['players'][1])
+            self.assertNotIn('deck', right['players'][0])
+            with self.assertRaises(GameIllegalAction) as fault:
+                game.step(WAIT, {'kind': 'play_card', 'hand_slot': True, 'target_grid': [0, 0]})
+            self.assertEqual(fault.exception.owner, 1)
+            self.assertEqual(game.views()[0]['tick'], 0)
+            for _ in range(3):
+                game.step(WAIT, WAIT)
+            self.assertEqual(game.result()['tick'], 12)
+            self.assertEqual(game.result()['finish'], 'tick_limit')
+            self.assertFalse(game.result()['complete'])
+
+    def test_top_twenty_openings(self):
+        season = load_season()
+        panel = list(season['decks'])
+        self.assertEqual(panel, [f'p{rank:02d}' for rank in range(1, 21)])
+        for deck_a, deck_b in zip(panel, panel[::-1], strict=True):
+            with self.subTest(deck_a=deck_a, deck_b=deck_b), Game(deck_a, deck_b, 42, max_ticks=5) as game:
+                for seat, view in enumerate(game.views()):
+                    own = view['players'][seat]
+                    entries = season['decks'][(deck_a, deck_b)[seat]]['sp']
+                    self.assertEqual(own['deck'], tuple(card['d'] for card in entries))
+                    self.assertTrue(all(tower['tower_troop_id'] == 159000000 for tower in view['towers']
+                                        if tower['tower_kind'] != 'king'))
+                    self.assertEqual({state['card_id'] for state in own['evolution_runtime_states']},
+                                     {card['d'] for card in entries if card.get('el') == 1})
+                game.step(WAIT, WAIT)
+
+    def test_fixed_sequence_public_views_actions_and_terminal(self):
+        trace_sha256, result = fixed_replay()
+        self.assertEqual(result['content_version'], DATA_VERSION)
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['finish'], 'terminal')
+        self.assertEqual([(item['kind'], item['owner'], item['due'], item['status'])
+                          for item in result['command_attempts']],
+                         [('play_card', 0, 120, 'executed'),
+                          ('play_card', 1, 120, 'executed'),
+                          ('activate_ability', 1, 145, 'executed')])
+        expected = json.loads(Path(__file__).with_name('crforge-regression.json').read_bytes())
+        self.assertEqual(trace_sha256, expected['public_trace_sha256'])
+        self.assertEqual({key: result[key] for key in ('tick', 'winner', 'crowns')}, expected['terminal'])
+
+
+if __name__ == '__main__':
+    unittest.main()

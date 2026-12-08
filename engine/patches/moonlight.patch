@@ -1,0 +1,694 @@
+--- a/core/src/main/java/org/crforge/core/battle/unit/PlayerCommands.java
++++ b/core/src/main/java/org/crforge/core/battle/unit/PlayerCommands.java
+@@ -20,6 +20,7 @@
+ import org.crforge.core.battle.match.Hand;
+ import org.crforge.core.battle.match.LadderMatch;
+ import org.crforge.core.battle.match.MatchCard;
++import org.crforge.core.battle.match.MatchSide;
+ import org.crforge.core.battle.match.MirrorItem;
+ import org.crforge.core.battle.match.VariantItem;
+ import org.crforge.core.fidelity.Fidelity;
+@@ -297,6 +298,18 @@
+    *     Standard1v1Battle#checkGiving}); nothing is given
+    */
+   public Giving playCard(int side, int slot, int level, int x, int y, String name) {
++    return playCard(side, slot, level, x, y, name, 0, false);
++  }
++
++  /**
++   * Gives a play using a caller's fractional elixir forecast for the admission check only.
++   * For an ordinary troop the caller can keep the requested point for the run's placement search
++   * after this giving has checked that there is a landing point. Neither option modifies elixir
++   * or the promise, and the command is queued once.
++   */
++  public Giving playCard(
++      int side, int slot, int level, int x, int y, String name, int credit, boolean retainPoint) {
++    checkArgument(credit >= 0 && credit < MatchSide.SCALE, "invalid fractional elixir credit");
+     checkNameNew(name);
+     if (beyondOwnEdge(side, y)) {
+       // The screen cancels the drop before its search and before the client's try: nothing is
+@@ -305,7 +318,7 @@
+       return new Giving(
+           Refusal.NO_TILE, SCREEN, givenTick, givenTick + Standard1v1Battle.PLAY_DELAY_TICKS, 0);
+     }
+-    Tried tried = tryCard(side, slot, level, name);
++    Tried tried = tryCard(side, slot, level, name, credit, false);
+     if (tried.refused() != null) {
+       return tried.refused();
+     }
+@@ -331,6 +344,10 @@
+         MapCheck.check(battle.getWorld().getTileMap(), tried.searchCard(), px, py) == MapCheck.OK,
+         () -> name + ": the map check refuses the tile the search found");
+     MatchCard card = battle.getMatch().side(side).deck().get(tried.deckIndex());
++    if (retainPoint && tried.kind() == Kind.CARD) {
++      px = x;
++      py = y;
++    }
+     switch (tried.kind()) {
+       case MIRROR -> battle.playMirror(givenTick, runTick, card.name(), level, side, px, py, name);
+       case VARIANT ->
+@@ -647,8 +664,29 @@
+     return side == 0 ? y < 0 : y >= battle.getWorld().getTileMap().heightUnits();
+   }
+
++  /** Card and geometry selected by the client, sampled without sending a command. */
++  public record CardPreview(int cost, List<DeployCard> cards, boolean free) {}
++
++  public CardPreview previewCard(int side, int slot, int level) {
++    Tried tried = tryCard(side, slot, level, "a preview of slot " + slot, 0, true);
++    if (tried.refused() != null) {
++      return null;
++    }
++    List<DeployCard> cards =
++        tried.itemCard() == null
++            ? List.of(tried.searchCard())
++            : List.of(tried.searchCard(), tried.itemCard());
++    // A variant's selection can change with elixir. A Mirror can change with the last play.
++    boolean free = tried.kind() == Kind.CARD && !isPending(side, tried.deckIndex());
++    return new CardPreview(tried.cost(), cards, free);
++  }
++
+   /** The client's try of a play, but for its point. */
+   private Tried tryCard(int side, int slot, int level, String name) {
++    return tryCard(side, slot, level, name, 0, false);
++  }
++
++  private Tried tryCard(int side, int slot, int level, String name, int credit, boolean preview) {
+     checkArgument(slot >= 0 && slot < Hand.SLOTS, () -> "no hand slot " + slot);
+     LadderMatch match = battle.getMatch();
+     int tick = battle.getBattle().getTick();
+@@ -658,7 +696,7 @@
+     if (deckIndex == Hand.EMPTY) {
+       return refused(Refusal.NOT_IN_HAND, LadderMatch.NOT_IN_HAND, givenTick, runTick, 0);
+     }
+-    if (isPending(side, deckIndex)) {
++    if (!preview && isPending(side, deckIndex)) {
+       return refused(Refusal.CARD_PENDING, SCREEN, givenTick, runTick, 0);
+     }
+     // The gates before the elixir: the match decided, the king dead, the card in the hand, the
+@@ -676,7 +714,7 @@
+     int option = -1;
+     if (card.mirror()) {
+       kind = Kind.MIRROR;
+-      MirrorItem item = mirrorItem(side, deckIndex, level, name);
++      MirrorItem item = mirrorSelection(side, deckIndex, level, name).item();
+       cost = item.cost();
+       // The screen's search is handed the Mirror, which it places as the king's last card, or
+       // finds no tile for with none; the item the client builds may repeat a waiting play instead.
+@@ -694,9 +732,9 @@
+       }
+     } else if (card.variant() != null) {
+       kind = Kind.VARIANT;
+-      option = match.pickOption(side, card.name(), promised[0]);
++      option = match.pickOption(side, card.name(), promised[0], credit);
+       if (promised[1] > 0
+-          && match.pickOption(side, card.name(), promised[0] + promised[1]) != option) {
++          && match.pickOption(side, card.name(), promised[0] + promised[1], credit) != option) {
+         throw new UnsupportedOperationException(
+             name
+                 + ": a variant card's option that the expiry of a refused play's promise decides,"
+@@ -713,14 +751,15 @@
+       searchCard =
+           item.field() != 0 ? records().card(item.spell().name()) : records().card(card.name());
+     }
+-    boolean covered = covers(side, cost, promised[0]);
+-    if (promised[1] > 0 && covers(side, cost, promised[0] + promised[1]) != covered) {
++    boolean covered = covers(side, cost, promised[0], credit);
++    if (!preview && promised[1] > 0
++        && covers(side, cost, promised[0] + promised[1], credit) != covered) {
+       throw new UnsupportedOperationException(
+           name
+               + ": a play whose elixir check the expiry of a refused play's promise decides, at a"
+               + " tick not traced, is not modelled");
+     }
+-    if (!covered) {
++    if (!preview && !covered) {
+       return refused(
+           Refusal.NOT_ENOUGH_ELIXIR, LadderMatch.NOT_ENOUGH_ELIXIR, givenTick, runTick, cost);
+     }
+@@ -732,9 +771,28 @@
+     // refused now, with the run's own checks: nothing is promised or queued, and no later step
+     // halts on it. So is a Mirror and another play of its side given in this tick, which this
+     // object's lists do not count as the client does.
+-    battle.checkGiving(givenTick, side, deckIndex, name);
++    if (!preview) {
++      battle.checkGiving(givenTick, side, deckIndex, name);
++    }
+     return new Tried(null, deckIndex, kind, cost, searchCard, option, itemCard);
+   }
++
++  /** The owning player's Mirror choice, including the selected root and cast rows. */
++  public record MirrorPreview(String root, String cast, int form, int cost) {}
++
++  public MirrorPreview previewMirror(int side, int slot, int level) {
++    int index = battle.getMatch().side(side).getHand().slots()[slot];
++    if (index == Hand.EMPTY || !battle.getMatch().side(side).deck().get(index).mirror()) {
++      return null;
++    }
++    MirrorSelection selected = mirrorSelection(side, index, level, "a preview of Mirror");
++    MirrorItem item = selected.item();
++    return item.repeats() == null
++        ? null
++        : new MirrorPreview(selected.root().name(), item.repeats().name(), item.repeats().form(), item.cost());
++  }
++
++  private record MirrorSelection(MatchCard root, MirrorItem item) {}
+
+   /**
+    * The item a Mirror's play carries as its client builds it at the giving: from the last play of
+@@ -742,7 +800,7 @@
+    * the king's copy of the last card. A waiting deck card's play is repeated with the item its side
+    * builds for it now, a refused one with the item it ran with.
+    */
+-  private MirrorItem mirrorItem(int side, int deckIndex, int level, String name) {
++  private MirrorSelection mirrorSelection(int side, int deckIndex, int level, String name) {
+     LadderMatch match = battle.getMatch();
+     Given source = null;
+     Standing sourceStanding = Standing.RELEASED;
+@@ -756,7 +814,7 @@
+       }
+     }
+     if (source == null) {
+-      return match.mirrorItem(side, deckIndex, level);
++      return new MirrorSelection(match.side(side).lastPlayedCopy(), match.mirrorItem(side, deckIndex, level));
+     }
+     if (sourceStanding == Standing.DROPPING) {
+       throw new UnsupportedOperationException(
+@@ -774,7 +832,8 @@
+         sourceStanding == Standing.WAITING
+             ? match.item(side, source.deckIndex())
+             : playNamed(source.name()).evolution();
+-    return match.mirrorItemOf(side, deckIndex, level, repeated);
++    return new MirrorSelection(
++        match.side(side).deck().get(repeated.index()), match.mirrorItemOf(side, deckIndex, level, repeated));
+   }
+
+   /**
+@@ -822,8 +881,9 @@
+   }
+
+   /** Whether the king's whole elixir less what is set aside, never below 0, covers a cost. */
+-  private boolean covers(int side, int cost, int setAside) {
+-    return Math.max(battle.getMatch().side(side).wholeElixir() - setAside, 0) >= cost;
++  private boolean covers(int side, int cost, int setAside, int credit) {
++    int elixir = battle.getMatch().side(side).getElixir() + credit;
++    return Math.max(elixir / MatchSide.SCALE - setAside, 0) >= cost;
+   }
+
+   /**
+--- a/core/src/main/java/org/crforge/core/battle/unit/CharacterEntity.java
++++ b/core/src/main/java/org/crforge/core/battle/unit/CharacterEntity.java
+@@ -2739,6 +2739,28 @@
+     targetQueue.add(new int[] {target.getId(), priority});
+   }
+
++  /** Extra character clocks read by the MoonlightCR checkpoint adapter. */
++  public record MoonlightClocks(
++      int chargeProgress, Integer spawnTimerMs, int jumpRemainingMs, Boolean immune, int[] aim) {}
++
++  public MoonlightClocks moonlightClocks(boolean full, boolean tunnelling) {
++    UnitData data = getData();
++    int charge = data.chargeRange() > 0 ? chargeProgress() : -1;
++    if (!full) {
++      return new MoonlightClocks(charge, null, -1, null, null);
++    }
++    Integer spawn = data.spawnCharacter() != null && data.spawnIntervalMs() + data.spawnPauseTimeMs() > 0
++        ? spawnTimer
++        : null;
++    MovementState motion = heightSamples();
++    int jump = data.dashConstantTimeMs() > 0 && motion != null ? Math.max(0, motion.getDashTimeMs()) : -1;
++    int[] aim = tunnelling && motion != null
++        ? new int[] {motion.getExplicitX(), motion.getExplicitY()}
++        : null;
++    Boolean immune = data.dashImmuneToDamageTimeMs() > 0 ? dodgingDamage() : null;
++    return new MoonlightClocks(charge, spawn, jump, immune, aim);
++  }
++
+   /** A character's jump samples are its movement component's, while it has one. */
+   @Override
+   MovementState heightSamples() {
+--- a/core/src/main/java/org/crforge/core/battle/match/LadderMatch.java
++++ b/core/src/main/java/org/crforge/core/battle/match/LadderMatch.java
+@@ -1223,9 +1223,14 @@
+    * @return the option's index
+    */
+   public int pickOption(int side, String card, int promised) {
++    return pickOption(side, card, promised, 0);
++  }
++
++  /** The variant picked by the client with a fractional elixir forecast. */
++  public int pickOption(int side, String card, int promised, int credit) {
+     SpellVariant variant = sides.get(side).deck().get(deckIndex(side, card)).variant();
+     checkArgument(variant != null, () -> card + " is not a variant card");
+-    int free = sides.get(side).getElixir() - promised * MatchSide.SCALE;
++    int free = sides.get(side).getElixir() + credit - promised * MatchSide.SCALE;
+     return variant.pick(free, timeline.getFullBarMs(), maxMana);
+   }
+
+--- a/core/src/main/java/org/crforge/core/battle/replay/ReplayScenario.java
++++ b/core/src/main/java/org/crforge/core/battle/replay/ReplayScenario.java
+@@ -148,6 +148,10 @@
+    */
+   static final Map<String, String> LADDER_HEADER =
+       Map.of("gmt", "1", "lvlcap", "0", "trail", "170000000");
++
++  /** MoonlightCR's captured Grand Challenge header, on the 16.635.8 Challenge row. */
++  private static final Map<String, String> MOONLIGHT_CHALLENGE_HEADER =
++      Map.of("gmt", "13", "lvlcap", "11", "trail", "-1");
+
+   /** The Path of Legends header: game mode type 13, level cap 16, trail -1. */
+   private static final Map<String, String> PATH_OF_LEGENDS_HEADER =
+@@ -1063,11 +1067,24 @@
+             + LadderMatch.GAME_MODE
+             + " or a mode played as it: "
+             + String.join(", ", PLAYED_AS_LADDER.keySet())
+-            + ", each pinning gmt, lvlcap and trail to its own values, or under an event "
++            + ", or Challenge, each pinning gmt, lvlcap and trail to its own values, or under an event "
+             + String.join(", ", new TreeSet<>(PLAYED_UNDER_AN_EVENT.keySet()))
+             + ", each pinning tps to its own value");
+     if (mode.name().equals(LadderMatch.GAME_MODE)) {
+       return LADDER_HEADER;
++    }
++    if (mode.name().equals("Challenge")) {
++      // Both rows use Collection decks and the Default timeline. The only battle difference in
++      // the pinned Challenge row is Friendly level adjustment. Its other differences select
++      // matchmaking or change the client's display.
++      Set<String> outside = new TreeSet<>(OUTSIDE_THE_MATCH);
++      outside.addAll(Set.of("TID", "Icon", "ShowTrophies", "AllowBotPractice"));
++      sameAsLadder(mode, outside, battle);
++      if (!FRIENDLY.equals(mode.string(CARD_LEVEL_ADJUSTMENT))) {
++        refuse("Challenge without Friendly level adjustment", "battle.gamemode=" + battle.get("gamemode"));
++      }
++      friendlyLevel = friendlyLevel();
++      return MOONLIGHT_CHALLENGE_HEADER;
+     }
+     Map<String, String> header = PLAYED_AS_LADDER.get(mode.name());
+     if (header != null) {
+--- a/env/src/main/java/org/crforge/env/LadderEnv.java
++++ b/env/src/main/java/org/crforge/env/LadderEnv.java
+@@ -45,6 +45,7 @@
+ import org.crforge.core.battle.replay.ReplayScenario;
+ import org.crforge.core.battle.replay.ScenarioPlan;
+ import org.crforge.core.battle.replay.ScenarioWriter;
++import org.crforge.core.battle.spawn.SpawnHost;
+ import org.crforge.core.battle.unit.AbilityCommand;
+ import org.crforge.core.battle.unit.AbilityData;
+ import org.crforge.core.battle.unit.AreaEffectEntity;
+@@ -57,6 +58,7 @@
+ import org.crforge.core.battle.unit.TowerEntity;
+ import org.crforge.core.battle.unit.UnitData;
+ import org.crforge.core.battle.unit.WorldEntity;
++import org.crforge.core.battle.unit.WorldObserver;
+ import org.crforge.core.pathfinding.EntityFlags;
+ import org.crforge.core.pathfinding.GridEntity;
+ import org.crforge.core.pathfinding.GridEntityState;
+@@ -270,12 +272,21 @@
+      * @return whether a play's cost was left out, its card not shown yet
+      */
+     boolean count(ElixirCount count, int maxElixir) {
++      return count(count, maxElixir, Map.of());
++    }
++
++    boolean count(ElixirCount count, int maxElixir, Map<Integer, Integer> observedCosts) {
+       boolean left = false;
+       for (SeenPlay play : plays) {
+         if (play.cardShown) {
+           count.play(play.cost, play.productionStopMs);
+         } else {
+-          left = true;
++          Integer observed = observedCosts.get(play.tick);
++          if (observed == null) {
++            left = true;
++          } else {
++            count.play(observed, 0);
++          }
+         }
+       }
+       count.spend(spend);
+@@ -1085,6 +1096,29 @@
+     return elixirCounts[side].count.elixir();
+   }
+
++  /** Recounts the public ledger with a cost independently revealed to this seat. */
++  public int moonlightOpponentElixir(int seat, int[] ticks, int[] costs) {
++    if (ticks.length != costs.length) {
++      throw new IllegalArgumentException("each tick needs a cost");
++    }
++    EnemyElixir ledger = elixirCounts[1 - seat];
++    if (ledger.before == null || ticks.length == 0) {
++      return ledger.count.elixir();
++    }
++    Map<Integer, Integer> observed = new HashMap<>();
++    for (int n = 0; n < ticks.length; n++) {
++      if (costs[n] < 0 || costs[n] > maxElixir) {
++        throw new IllegalArgumentException("invalid observed play cost");
++      }
++      observed.put(ticks[n], costs[n]);
++    }
++    ElixirCount projected = ledger.before.copy();
++    for (CountedTick counted : ledger.since) {
++      counted.count(projected, maxElixir, observed);
++    }
++    return projected.elixir();
++  }
++
+   /** Whether the match is over. */
+   boolean over() {
+     return battle.getMode().isOver();
+@@ -1760,6 +1794,11 @@
+    * @throws UnsupportedOperationException for a giving the battle core does not model
+    */
+   PlayerCommands.Giving givePlay(int side, int slot, int x, int y, String name) {
++    return givePlay(side, slot, x, y, name, 0, false);
++  }
++
++  private PlayerCommands.Giving givePlay(
++      int side, int slot, int x, int y, String name, int credit, boolean retainPoint) {
+     MatchSide own = match.side(side);
+     int deckIndex = own.getHand().slots()[slot];
+     PlayerCommands.Giving giving;
+@@ -1771,7 +1810,9 @@
+               deckIndex == Hand.EMPTY ? config.level() : level(side, deckIndex),
+               x,
+               y,
+-              name);
++              name,
++              credit,
++              retainPoint);
+     } catch (UnsupportedOperationException e) {
+       throw e;
+     } catch (RuntimeException | AssertionError | StackOverflowError e) {
+@@ -1782,6 +1823,254 @@
+           name, side, own.deck().get(deckIndex).name(), giving.x(), giving.y(), giving.runTick());
+     }
+     return giving;
++  }
++
++  public static int moonlightApiVersion() {
++    return 2;
++  }
++
++  public int moonlightFirstSide() {
++    return episodeStep % 2;
++  }
++
++  /** Gives one stock action and returns its immediate refusal. */
++  public int moonlightApply(int side, int action) {
++    apply(side, action);
++    return lastRefusal[side];
++  }
++
++  /** Gives one play at world coordinates, using the same waiting ledger as stock actions. */
++  public int moonlightPlay(int side, int slot, int x, int y, int credit, boolean retainPoint) {
++    String name = "cmd" + (standard.getCommands().size() + withdrawn);
++    try {
++      return givePlay(side, slot, x, y, name, credit, retainPoint).code();
++    } catch (UnsupportedOperationException e) {
++      return Schema.REFUSAL_NOT_MODELLED;
++    }
++  }
++
++  /** Gets live entities only for ids already selected from the caller's seat export. */
++  public BattleEntity[] moonlightEntities(int[] ids) {
++    Map<Integer, BattleEntity> live = new HashMap<>();
++    for (BattleEntity entity : battle.getHolder().entities()) {
++      live.put(entity.getId(), entity);
++    }
++    BattleEntity[] result = new BattleEntity[ids.length];
++    for (int i = 0; i < ids.length; i++) {
++      result[i] = live.get(ids[i]);
++    }
++    return result;
++  }
++
++  private final Map<Integer, Integer> moonlightParents = new HashMap<>();
++  private final Map<Integer, CharacterEntity> moonlightUnassignedParents = new HashMap<>();
++
++  /** Records declared same-side child spawns in Java, including a parent that later dies. */
++  public void moonlightObserveSpawns() {
++    moonlightParents.clear();
++    moonlightUnassignedParents.clear();
++    standard.getWorld().addObserver(new WorldObserver() {
++      @Override
++      public boolean wantsChampionViews() {
++        return false;
++      }
++
++      @Override
++      public void characterSpawned(
++          int tick, SpawnHost source, CharacterEntity child, int x, int y) {
++        if (!(source instanceof CharacterEntity parent) || parent.side() != child.side()
++            || child.getId() <= 0) {
++          return;
++        }
++        UnitData data = parent.getData();
++        String name = child.getData().name();
++        if (name.equals(data.spawnCharacter()) || name.equals(data.spawnCharacter2())
++            || name.equals(data.spawnCharacter3()) || name.equals(data.deathSpawnCharacter())
++            || name.equals(data.deathSpawnCharacter2())) {
++          if (parent.getId() > 0) {
++            moonlightParents.put(child.getId(), parent.getId());
++          } else {
++            moonlightUnassignedParents.put(child.getId(), parent);
++          }
++        }
++      }
++    });
++  }
++
++  public int[] moonlightParentIds(int[] ids) {
++    int[] result = new int[ids.length];
++    for (int i = 0; i < ids.length; i++) {
++      int child = ids[i];
++      Integer parent = moonlightParents.get(child);
++      if (parent == null) {
++        CharacterEntity unassigned = moonlightUnassignedParents.get(child);
++        if (unassigned != null && unassigned.getId() > 0) {
++          parent = unassigned.getId();
++          moonlightParents.put(child, parent);
++          moonlightUnassignedParents.remove(child);
++        }
++      }
++      if (parent != null) {
++        result[i] = parent;
++      }
++    }
++    return result;
++  }
++
++  /** Evolution deployment counts paired with the owning cards' actual requirements. */
++  public int[] moonlightEvolutionRequirements(int seat) {
++    MatchSide own = match.side(seat);
++    int[] result = new int[own.deck().size()];
++    for (int i = 0; i < result.length; i++) {
++      if ((own.slotFlags(i) & MatchSide.EVOLUTION_SLOT) != 0) {
++        result[i] = own.deck().get(i).formRow(MatchCard.EVO_FORM).darkElixirCost();
++      }
++    }
++    return result;
++  }
++
++  /** Resolves the current card form when its cost can differ from the deck row's cost. */
++  public int[] moonlightHandCosts(int seat) {
++    MatchSide own = match.side(seat);
++    int[] hand = own.getHand().slots();
++    int[] costs = new int[hand.length];
++    for (int slot = 0; slot < hand.length; slot++) {
++      int index = hand[slot];
++      if (index == Hand.EMPTY) {
++        continue;
++      }
++      MatchCard card = own.deck().get(index);
++      costs[slot] = card.cost();
++      if (card.mirror() || card.variant() != null || own.slotFlags(index) != 0) {
++        PlayerCommands.CardPreview preview = moonlightCardPreview(seat, slot);
++        if (preview != null) {
++          costs[slot] = preview.cost();
++        }
++      }
++    }
++    return costs;
++  }
++
++  public PlayerCommands.MirrorPreview moonlightMirror(int seat, int slot) {
++    try {
++      return commands.previewMirror(seat, slot, slotLevel(seat, slot));
++    } catch (UnsupportedOperationException e) {
++      return null;
++    }
++  }
++
++  private PlayerCommands.CardPreview moonlightCardPreview(int seat, int slot) {
++    try {
++      return commands.previewCard(seat, slot, slotLevel(seat, slot));
++    } catch (UnsupportedOperationException e) {
++      // The stock mask treats an unmodelled play as unavailable.
++      return null;
++    }
++  }
++
++  public record MoonlightPlacement(boolean[] cells, boolean free) {}
++
++  public MoonlightPlacement moonlightPlacement(int seat, int slot) {
++    PlayerCommands.CardPreview preview = moonlightCardPreview(seat, slot);
++    if (preview == null) {
++      return null;
++    }
++    seeField(seat);
++    return new MoonlightPlacement(landingTiles(seat, preview.cards()), preview.free());
++  }
++
++  public record MoonlightRequests(int[] slots, boolean[] bridge, boolean[] buildings) {}
++
++  /** Native ordinary-troop requests on non-tower buildings and outer bridge edges. */
++  public MoonlightRequests moonlightRequests(int seat) {
++    MatchSide own = match.side(seat);
++    int[] hand = own.getHand().slots();
++    int[] slots = new int[hand.length];
++    int count = 0;
++    DeployCard card = null;
++    for (int slot = 0; slot < hand.length; slot++) {
++      int index = hand[slot];
++      if (index == Hand.EMPTY || own.slotFlags(index) != 0) {
++        continue;
++      }
++      MatchCard entry = own.deck().get(index);
++      if (entry.mirror() || entry.variant() != null) {
++        continue;
++      }
++      DeployCard candidate = standard.getWorld().getRecords().card(entry.name());
++      if (moonlightOrdinaryTroop(candidate)) {
++        slots[count++] = slot;
++        if (card == null) {
++          card = candidate;
++        }
++      }
++    }
++    if (card == null) {
++      return null;
++    }
++    TileMap map = standard.getWorld().getTileMap();
++    List<MaskEntity> visible = standard.placementEntities(unit -> SeatView.sees(seat, unit));
++    List<MaskEntity> withoutBuildings = new ArrayList<>();
++    for (MaskEntity entity : visible) {
++      if (!(entity.alive() && entity.building() && !entity.summoner() && !entity.summonerTower())) {
++        withoutBuildings.add(entity);
++      }
++    }
++    boolean[] territory = PlacementSearch.mask(map, card, seat, visible);
++    boolean[] stock = PlacementSearch.landingTiles(map, card, territory);
++    boolean[] buildings = new boolean[stock.length];
++    if (visible.size() != withoutBuildings.size()) {
++      boolean[] clear = PlacementSearch.landingTiles(
++          map, card, PlacementSearch.mask(map, card, seat, withoutBuildings));
++      for (int i = 0; i < stock.length; i++) {
++        buildings[i] = clear[i] && !stock[i];
++      }
++    }
++    boolean[] bridge = new boolean[stock.length];
++    int width = map.width() / 2;
++    for (int tile : moonlightBridgeEdges(map)) {
++      int inside = tile + (tile % width < width / 2 ? 1 : -1);
++      bridge[tile] = !buildings[tile] && !stock[tile] && stock[inside] && territory[tile];
++    }
++    return new MoonlightRequests(Arrays.copyOf(slots, count), bridge, buildings);
++  }
++
++  private static boolean moonlightOrdinaryTroop(DeployCard card) {
++    UnitData unit = card.placementUnit();
++    return unit != null && !unit.building() && !card.spellAsDeploy()
++        && !card.canDeployOnEnemySide() && !card.canPlaceOnBuildings() && !card.canPlaceOnWater()
++        && !card.fullLaneDeploy() && card.deployWTileMargin() == 0
++        && card.deployStartY() == 0 && card.deployEndY() == 0;
++  }
++
++  private TileMap moonlightBridgeMap;
++  private int[] moonlightBridgeEdges;
++
++  private int[] moonlightBridgeEdges(TileMap map) {
++    if (moonlightBridgeMap != map) {
++      int width = map.width() / 2;
++      int height = map.height() / 2;
++      int[] edges = new int[width * height];
++      int count = 0;
++      for (int row = 0; row < height; row++) {
++        for (int col = 0; col < width; col++) {
++          boolean water = false;
++          boolean road = false;
++          for (int y = row * 2; y < row * 2 + 2; y++) {
++            for (int x = col * 2; x < col * 2 + 2; x++) {
++              water |= map.isWater(x, y);
++              road |= map.roadId(x, y) != 0;
++            }
++          }
++          if (water && road) {
++            edges[count++] = row * width + col;
++          }
++        }
++      }
++      moonlightBridgeEdges = Arrays.copyOf(edges, count);
++      moonlightBridgeMap = map;
++    }
++    return moonlightBridgeEdges;
+   }
+
+   /**
+--- a/env/src/main/java/org/crforge/env/VectorEnv.java
++++ b/env/src/main/java/org/crforge/env/VectorEnv.java
+@@ -670,6 +670,56 @@
+     }
+     run(this::stepEnv);
+     countFaults();
++  }
++
++  /** Steps only the named active slots, keeping the other environments and buffers untouched. */
++  public void moonlightStep(int[] indices) {
++    checkMoonlightSlots(indices);
++    run(indices.length, i -> stepEnv(indices[i]));
++    countFaults();
++  }
++
++  /**
++   * Advances a command-free window of waiting ticks without returning through the Python bridge
++   * after every tick. The caller must read no intermediate frames or command receipts.
++   */
++  public void moonlightIdleStep(int[] indices, int ticks) {
++    if (ticks < 1) {
++      throw new IllegalArgumentException("idle ticks must be positive");
++    }
++    checkMoonlightSlots(indices);
++    for (int index : indices) {
++      if (actionInts.get(2 * index) != Schema.WAIT || actionInts.get(2 * index + 1) != Schema.WAIT) {
++        throw new IllegalArgumentException("idle stepping requires two waits in environment " + index);
++      }
++    }
++    run(indices.length, i -> {
++      int index = indices[i];
++      for (int t = 0; t < ticks; t++) {
++        stepEnv(index);
++        if (dones.get(index) != 0
++            || envs[index] instanceof LadderEnv ladder && ladder.battle().getMatch().isEnded()) {
++          break;
++        }
++      }
++    });
++    countFaults();
++  }
++
++  private void checkMoonlightSlots(int[] indices) {
++    if (!started) {
++      throw new IllegalStateException("reset before the first step");
++    }
++    boolean[] selected = new boolean[envs.length];
++    for (int index : indices) {
++      if (index < 0 || index >= envs.length || selected[index]) {
++        throw new IllegalArgumentException("invalid or duplicate environment " + index);
++      }
++      if (!autoreset && dones.get(index) != 0) {
++        throw new IllegalStateException("environment " + index + " is done: reset it before stepping");
++      }
++      selected[index] = true;
++    }
+   }
+
+   /** Draws each look ahead's fresh random state, or null to keep the battle's own. */

@@ -1,0 +1,8 @@
+Code in this directory incorporates MoonlightCR's CRForge Java bridge and
+public seat adapter, including its action and observation contract code.
+Source snapshot: MoonlightCR 7c42d69498900c67472d3611cf233ca2c03e1e15.
+Relevant source paths: core/environment/crforge/, core/environment/views.py,
+core/rules/, core/catalog/resource_compiler/projectile_catalog.py, and
+core/interpreter/core/object_details.py. The original license is reproduced
+in LICENSE. CRForge is fetched at the commit listed in assets.lock.json and
+carries its own LICENSE and NOTICE.
