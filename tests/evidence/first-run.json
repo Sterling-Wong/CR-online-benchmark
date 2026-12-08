@@ -1,0 +1,25 @@
+{
+  "seconds": 384.75,
+  "stages": {
+    "clone": 0.06,
+    "venv": 0.04,
+    "dependencies": 22.7,
+    "engine": 301.38,
+    "image": 52.26,
+    "play": 8.31
+  },
+  "git": "94ebaa78c803f23d1e104e4f1f871e00f6a69835",
+  "match_id": "cad8008200453e531143cb16a42ec7bc2b7331472bc0960ff6be6dc82b870361",
+  "result": {
+    "complete": true,
+    "crowns": [
+      0,
+      3
+    ],
+    "finish": "terminal",
+    "tick": 2512,
+    "winner": 1
+  },
+  "image": "sha256:db12cd3393f80181a8386dbf8b0fb24ebdac269d081304f0a8d3f58e561132ba",
+  "transcript_sha256": "508d8ff359955e7d7ad0e578d9cfba03eaaddc85db102faef50121a468ce9d1b"
+}
