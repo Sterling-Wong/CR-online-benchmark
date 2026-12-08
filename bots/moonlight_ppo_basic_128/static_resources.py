@@ -28,19 +28,19 @@ def file_record(path):
 def load_static_assets(directory=STATIC_DIR):
     binding = LOCK['source_binding']
     if canonical_digest(binding) != LOCK['source_binding_sha256']:
-        raise ValueError('B128 输入合同摘要不符')
+        raise ValueError('PPO Basic 128 输入合同摘要不符')
     vocabulary = json.loads((directory / 'vocab.json').read_bytes())
     if canonical_digest(vocabulary) != binding['vocab_sha256']:
-        raise ValueError('B128 冻结词表摘要不符')
+        raise ValueError('PPO Basic 128 冻结词表摘要不符')
     with np.load(directory / 'features.npz', allow_pickle=False) as features:
         for name, width in (('card', 28), ('effect', 27)):
             array = features[name + 's']
             if (array.shape != (len(vocabulary) + 2, width) or array.dtype != np.float32
                     or hashlib.sha256(array.tobytes()).hexdigest() != binding[name + '_sha256']):
-                raise ValueError(f'B128 静态特征摘要不符: {name}')
+                raise ValueError(f'PPO Basic 128 静态特征摘要不符: {name}')
     costs_path = directory / 'card_costs.json'
     if digest(costs_path) != LOCK['card_costs_sha256']:
-        raise ValueError('B128 卡牌费用清单摘要不符')
+        raise ValueError('PPO Basic 128 卡牌费用清单摘要不符')
     return vocabulary, json.loads(costs_path.read_bytes())
 
 

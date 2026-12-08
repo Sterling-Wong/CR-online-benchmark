@@ -1,10 +1,10 @@
 {
-  "policy": "moonlight-dual-b128",
-  "source_filename": "PPO_B_128.pt",
-  "source_sha256": "321f44b8ca41c1162616b4ed2050c4894e9498e4994bf1fb170e9f83fad7863c",
+  "policy": "moonlight-ppo-basic-128",
+  "source_filename": "PPO_BASIC_128.pt",
+  "source_sha256": "8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c",
   "input_version": "moonlightcr-full-fair-v3",
-  "projection": "public-b128.v1",
-  "release_format": "cr-benchmark-b128.v1",
+  "projection": "public-ppo-basic-128.v1",
+  "release_format": "cr-benchmark-ppo-basic-128.v1",
   "onnx_opset": 17,
   "source_binding": {
     "schema": "moonlight-input-contract.v1",

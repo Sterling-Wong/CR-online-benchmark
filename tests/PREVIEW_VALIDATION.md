@@ -37,6 +37,6 @@
 
 运行 `python -m tests.preview_validation --only coverage --workers 5`。将 20 套配置牌组两两分组，三档 BOT 轮流在每组的两套牌中出场，共 30 场。本地独立 BOT 进程通过同一 PUBLIC 协议完成全部 30 场，弱、中、强均使用过完整的 20 套配置牌组。
 
-## 开发模型的 Top 20 接口覆盖
+## PPO_BASIC_128 的 Top 20 接口覆盖
 
-使用 Basic PPO128 开发检查点（源权重 SHA-256 为 `8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c`）导出的 ONNX 包验证适配器。通过 `python -m tests.preview_validation --only network --network-package <开发包目录> --workers 4`，开发模型分别使用 20 套牌对弱档陪练试跑并交替座位。20 场全部完赛，开发模型赢下 20 场。本地四场并发的 9,654 次进程决策平均 36.22 ms，最大 318.2 ms，包含进程通信及调度。正式 B128 需要取得锁定检查点后用相同入口验收。
+使用 PPO_BASIC_128 检查点（源权重 SHA-256 为 `8c70ea90e5a70f369515db5b59d6d39fba518d53837dccfa9cf2650819e86e7c`）导出的 ONNX 包验证适配器。通过 `python -m tests.preview_validation --only network --network-package <开发包目录> --workers 4`，该模型分别使用 20 套牌对弱档陪练试跑并交替座位。20 场全部完赛，该模型赢下 20 场。本地四场并发的 9,654 次进程决策平均 36.22 ms，最大 318.2 ms，包含进程通信及调度。

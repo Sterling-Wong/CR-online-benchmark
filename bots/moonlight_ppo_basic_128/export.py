@@ -1,4 +1,4 @@
-"""Build a portable, versioned B128 CPU inference bundle from a trusted checkpoint."""
+"""Build a portable, versioned PPO Basic 128 CPU inference bundle from a trusted checkpoint."""
 import argparse
 import json
 from pathlib import Path
@@ -44,7 +44,7 @@ def load_source(moonlight, checkpoint, checkpoint_sha):
 
     actor, vocab, saved = load_actor(checkpoint, mmap=True, load_tower=False, expected_sha256=checkpoint_sha)
     if actor.input_version != LOCK['input_version']:
-        raise ValueError('B128 ONNX 导出要求冻结的 Full Fair V3 输入')
+        raise ValueError('PPO Basic 128 ONNX 导出要求冻结的 Full Fair V3 输入')
     return actor.to('cpu').eval(), list(vocab.index), saved
 
 
@@ -73,24 +73,22 @@ def export_outputs(actor, staging):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--moonlight', type=Path, required=True, help='准备好 Full Fair V3 冻结资源的 MoonlightCR checkout')
-    parser.add_argument('--checkpoint', type=Path, required=True, help='本机受信任的原始 PPO_B_128.pt')
+    parser.add_argument('--checkpoint', type=Path, required=True, help='本机受信任的原始 PPO_BASIC_128.pt')
     parser.add_argument('--output', type=Path, required=True, help='输出目录，必须尚不存在')
-    parser.add_argument('--development-checkpoint', action='store_true', help='使用同构权重验证工具，标记为开发包')
     args = parser.parse_args()
     if args.output.exists():
         parser.error('输出目录已存在')
     checkpoint_sha = digest(args.checkpoint)
-    is_b128 = checkpoint_sha == LOCK['source_sha256']
-    if not is_b128 and not args.development_checkpoint:
-        parser.error(f'B128 原始权重摘要不符，实际为 {checkpoint_sha}')
+    if checkpoint_sha != LOCK['source_sha256']:
+        parser.error(f'PPO Basic 128 原始权重摘要不符，实际为 {checkpoint_sha}')
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     actor, vocab, saved = load_source(args.moonlight.resolve(), args.checkpoint, checkpoint_sha)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     frozen_vocab, _ = load_static_assets()
     if saved['input_binding'] != LOCK['source_binding'] or vocab != frozen_vocab:
-        raise ValueError('B128 模型的词表与冻结静态资源不符')
-    with TemporaryDirectory(prefix='b128-build-', dir=args.output.parent) as temporary:
+        raise ValueError('PPO Basic 128 模型的词表与冻结静态资源不符')
+    with TemporaryDirectory(prefix='ppo-basic-128-build-', dir=args.output.parent) as temporary:
         staging = Path(temporary) / 'model'
         staging.mkdir()
         export_outputs(actor, staging)
@@ -99,7 +97,7 @@ def main():
             'projection': LOCK['projection'],
             'input_version': LOCK['input_version'],
             'onnx_opset': LOCK['onnx_opset'],
-            'checkpoint': {'policy': LOCK['policy'] if is_b128 else 'development-checkpoint',
+            'checkpoint': {'policy': LOCK['policy'],
                            'name': args.checkpoint.name, 'sha256': checkpoint_sha,
                            'bytes': args.checkpoint.stat().st_size},
             'source_binding': saved['input_binding'],

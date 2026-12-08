@@ -1,6 +1,6 @@
 # S0 阶段 1 验收
 
-本机已跑通从 Git 投稿快照到独立 CRForge 对局、故障回执和静态结果页的流程。正式 B128 权重与公网发布仍待接入。
+本机已跑通从 Git 投稿快照到独立 CRForge 对局、故障回执和静态结果页的流程。S0 网络基线采用 MoonlightCR 的 PPO_BASIC_128。
 
 | 验收项 | 实测结果 |
 | --- | --- |
@@ -8,13 +8,13 @@
 | 本地与隔离回归 | 独立 checkout 用自己的 Python venv、Java 21 和已核验的引擎运行。在 p01 对 p02、种子 1 的弱对中整局，两侧的公开报文、动作和引擎动作回执合并摘要均为 `508d8ff359955e7d7ad0e578d9cfba03eaaddc85db102faef50121a468ce9d1b`，第 2512 tick 结束，A 对 B 皇冠 0–3。 |
 | 公开协议 | 1,442 条真实消息往返，检查 3,322,368 个合法落点位、稳定实体 ID、未知血量和迟到的公开事件。独立复跑报文摘要一致。 |
 | 手写 BOT | 32 场同卡组换席对照，中对弱 13 胜，强对中 11 胜。另用 30 场让每档 BOT 分别用遍 Top 20，全部完赛。 |
-| 网络接口 | 已随仓库提供 1,666 个词表 ID、卡牌及效果矩阵和费用表，均按冻结输入合同校验。同构 Basic PPO128 开发权重通过 120 步 PyTorch/ORT 对照和 20 套卡组完赛检查。双观测对照 102 步中 88 步动作一致，两条路径对三档陪练共 6/6 完赛。 |
+| 网络接口 | 已随仓库提供 1,666 个词表 ID、卡牌及效果矩阵和费用表，均按冻结输入合同校验。Basic PPO128 权重通过 120 步 PyTorch/ORT 对照和 20 套卡组完赛检查。双观测对照 102 步中 88 步动作一致，两条路径对三档陪练共 6/6 完赛。 |
 | 投稿与页面 | 临时 Git 仓库中的手写和 ONNX 投稿分别通过作者、路径、完整提交和内容摘要预检。两个独立容器共同对局，均以 1–3 结束，分别在 tick 3188 和 2703。两个版本都能在页面定位到唯一回执，重复评测读取同一摘要。 |
 | 隔离和恢复 | 确认每席以 UID 65534 运行，投稿目录只读，容器仅有回环接口。死循环、非法 JSON、内存超限得到 `decision_timeout`、`invalid_json`、`out_of_memory` 回执。对已开始决策的裁判主管进程发送 SIGKILL，复跑将第一次尝试标为 interrupted，第二次完赛，第三次直接取回同一份正式回执。 |
 
-协议计时、分牌组强度与模型实验可在对应记录查看。[PUBLIC 和手写试跑](PREVIEW_VALIDATION.md) · [网络适配、误差与对照](../bots/moonlight_b128/README.md) · [引擎构建与回归](../engine/README.md)
+协议计时、分牌组强度与模型实验可在对应记录查看。[PUBLIC 和手写试跑](PREVIEW_VALIDATION.md) · [网络适配、误差与对照](../bots/moonlight_ppo_basic_128/README.md) · [引擎构建与回归](../engine/README.md)
 
-开发权重的原始记录保留了误差、覆盖范围、逐步动作和陪练结果。[同张量等价性](evidence/basic-ppo128-equivalence.json) · [双观测与陪练](evidence/basic-ppo128-public-full.json)
+该权重的原始记录保留了误差、覆盖范围、逐步动作和陪练结果。[同张量等价性](evidence/basic-ppo128-equivalence.json) · [双观测与陪练](evidence/basic-ppo128-public-full.json)
 
 ## 首次安装计时
 
@@ -33,7 +33,6 @@ python -B -m tests.preview_validation --only protocol
 
 在本机目标 checkout 中，已缓存的裁判可使用 `JAVA_HOME="$PWD/.runtime/jdk" .venv/bin/python workspace/play.py` 启动。首次安装按根 README 的公开依赖步骤操作。
 
-## 待外部资源验收
+## 线上发布
 
-- 正式 Dual Critic B128 对应 `PPO_B_128.pt`，SHA-256 为 `321f44b8ca41c1162616b4ed2050c4894e9498e4994bf1fb170e9f83fad7863c`。本机和原仓库 Releases 中均未取得该文件。取得原件后，需按 B128 说明生成发布包、执行等价性与双观测对照，并将源权重、许可和产物摘要一同发布。
-- 公网验收需要目标 GitHub 仓库、专用 runner 和 GitHub Pages 发布权限。手写与 ONNX 的两份投稿已本地演练，正式公开 PR、在线状态及结果 URL 待部署后核验。
+公开项目位于 [Sterling-Wong/CR-online-benchmark](https://github.com/Sterling-Wong/CR-online-benchmark)。模型发布包、公开投稿与线上评测结果分别验收。

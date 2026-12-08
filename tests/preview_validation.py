@@ -152,7 +152,7 @@ def main():
     parser.add_argument('--workers', default=2, type=int)
     parser.add_argument('--decks', nargs='+', default=('p01', 'p02'), help='deck IDs to mirror and swap seats')
 
-    parser.add_argument('--network-package', type=Path, default=ROOT / 'bots/moonlight_b128')
+    parser.add_argument('--network-package', type=Path, default=ROOT / 'bots/moonlight_ppo_basic_128')
     args = parser.parse_args()
     config = load_season()
     validation = {}

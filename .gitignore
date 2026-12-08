@@ -6,3 +6,4 @@ __pycache__/
 /results/s0-preview/
 /site/dist/
 .omx/
+/bots/moonlight_ppo_basic_128/model/

@@ -76,7 +76,7 @@ def run_game(runtime_parts, model, config, decks, seed, seat, trainer, drive, ti
     latencies = {kind: [] for kind in states}
     decisions = []
     fixed = drive == 'fixed'
-    with TemporaryDirectory(prefix='b128-views-') as directory:
+    with TemporaryDirectory(prefix='ppo-basic-128-views-') as directory:
         match = match_type(payload, directory, seed=seed, ticks=ticks, timings=Counter(),
                            observation_requests={0: requests.PUBLIC, 1: requests.PUBLIC})
         with match.open(started=perf_counter()):
@@ -134,7 +134,7 @@ def run_game(runtime_parts, model, config, decks, seed, seat, trainer, drive, ti
 
 
 def run(args):
-    model = OnnxPolicy(args.model, development=args.development_checkpoint)
+    model = OnnxPolicy(args.model)
     moonlight_runtime = runtime(args.moonlight)
     config = load_season()
     strong = import_module('bots.strong.bot').decide
@@ -160,7 +160,6 @@ def main():
     parser.add_argument('--moonlight', required=True, type=Path)
     parser.add_argument('--model', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--development-checkpoint', action='store_true')
     parser.add_argument('--fixed-only', action='store_true')
     parser.add_argument('--decks', default=('p01', 'p02'), choices=config['decks'], nargs=2)
     parser.add_argument('--seed', default=config['seeds'][0], type=int)

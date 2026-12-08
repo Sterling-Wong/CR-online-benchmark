@@ -6,10 +6,10 @@ import unittest
 
 import numpy as np
 
-from bots.moonlight_b128.static_resources import STATIC_DIR, load_static_assets
+from bots.moonlight_ppo_basic_128.static_resources import STATIC_DIR, load_static_assets
 
 
-class B128StaticAssetTest(unittest.TestCase):
+class PpoBasic128StaticAssetTest(unittest.TestCase):
     def test_frozen_assets(self):
         vocab, costs = load_static_assets()
         self.assertEqual(len(vocab), 1666)

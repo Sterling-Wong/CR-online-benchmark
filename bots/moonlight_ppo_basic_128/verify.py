@@ -68,7 +68,7 @@ def opening_action(obs):
 def run(args):
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
-    ort = OnnxPolicy(args.model, development=args.development_checkpoint)
+    ort = OnnxPolicy(args.model)
     source_sha = digest(args.checkpoint)
     if source_sha != ort.manifest['checkpoint']['sha256']:
         raise ValueError('验收权重与 ONNX 导出来源摘要不符')
@@ -140,7 +140,6 @@ def main():
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--development-checkpoint', action='store_true')
     parser.add_argument('--require-ability', action='store_true')
     season = load_season()
     parser.add_argument('--decks', nargs=2, choices=season['decks'], default=('p01', 'p02'))

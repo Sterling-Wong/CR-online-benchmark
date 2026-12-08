@@ -10,7 +10,7 @@ from static_resources import HERE, LOCK, STATIC_DIR, STATIC_FILES, file_record, 
 
 MODEL_FILES = ('heads.onnx', 'tiles.onnx')
 
-def verify_bundle(directory, *, development=False):
+def verify_bundle(directory):
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
     frozen = (manifest['format'] == LOCK['release_format']
               and manifest['input_version'] == LOCK['input_version']
@@ -18,21 +18,20 @@ def verify_bundle(directory, *, development=False):
               and manifest['onnx_opset'] == LOCK['onnx_opset']
               and manifest['source_binding'] == LOCK['source_binding']
               and manifest['source_binding_sha256'] == LOCK['source_binding_sha256'])
-    if not frozen or (not development and (
-            manifest['checkpoint']['sha256'] != LOCK['source_sha256']
-            or manifest['checkpoint']['policy'] != LOCK['policy'])):
-        raise ValueError('B128 运行包身份与 model_lock.json 不符')
+    if (not frozen or manifest['checkpoint']['sha256'] != LOCK['source_sha256']
+            or manifest['checkpoint']['policy'] != LOCK['policy']):
+        raise ValueError('PPO Basic 128 运行包身份与 model_lock.json 不符')
     for folder, names, field in ((directory, MODEL_FILES, 'files'), (STATIC_DIR, STATIC_FILES, 'static_files')):
         for name in names:
             if file_record(folder / name) != manifest[field][name]:
-                raise ValueError(f'B128 资源摘要不符: {name}')
+                raise ValueError(f'PPO Basic 128 资源摘要不符: {name}')
     return manifest
 
 
 class OnnxPolicy:
-    def __init__(self, directory, *, development=False):
+    def __init__(self, directory):
         directory = Path(directory)
-        self.manifest = verify_bundle(directory, development=development)
+        self.manifest = verify_bundle(directory)
         self.vocab, self.costs = load_static_assets()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
@@ -95,7 +94,7 @@ def decode(policy, heads, inputs, obs, bindings):
         scores = policy.tile_logits(heads, inputs['legal'], slot)
         row, col = divmod(int((scores + random.gumbel(size=scores.shape)).argmax()), WIDTH)
         if not np.isfinite(scores[row * WIDTH + col]) or not inputs['legal'][slot, row, col]:
-            raise ValueError('B128 未选出合法落点')
+            raise ValueError('PPO Basic 128 未选出合法落点')
         if obs['owner']:
             col, row = WIDTH - 1 - col, HEIGHT - 1 - row
         return {'kind': 'play_card', 'hand_slot': slot, 'target_grid': [col, row]}
@@ -105,7 +104,7 @@ def decode(policy, heads, inputs, obs, bindings):
         source = ability['source_entity']
         if source in sources and bindings.get(source) == kind - 2:
             return {'kind': 'activate_ability', 'source_entity': source, 'ability_id': ability['ability_id']}
-    raise ValueError('B128 未选出有效技能控制器')
+    raise ValueError('PPO Basic 128 未选出有效技能控制器')
 
 
 class Seat:

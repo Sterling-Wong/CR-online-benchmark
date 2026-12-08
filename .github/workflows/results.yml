@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   snapshot:
-    if: github.ref_name == github.event.repository.default_branch
+    if: github.ref_name == github.event.repository.default_branch && vars.CR_BENCH_RUNNER_ENABLED == 'true'
     runs-on: [self-hosted, linux, cr-benchmark]
     timeout-minutes: 10
     steps:

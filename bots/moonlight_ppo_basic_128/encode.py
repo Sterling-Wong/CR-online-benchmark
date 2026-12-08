@@ -1,4 +1,4 @@
-"""Project the compact PUBLIC observation into the frozen B128 tensor layout."""
+"""Project the compact PUBLIC observation into the frozen PPO Basic 128 tensor layout."""
 import math
 from collections import Counter
 
@@ -70,10 +70,10 @@ class PublicEncoder:
 
     def encode(self, obs):
         if obs['version'] != 'observation.v1' or obs['owner'] != self.owner:
-            raise ValueError('观察版本或席位与 B128 输入不符')
+            raise ValueError('观察版本或席位与 PPO Basic 128 输入不符')
         tick = obs['tick']
         if self.tick is not None and tick <= self.tick:
-            raise ValueError('B128 要求按 tick 递增接收观察')
+            raise ValueError('PPO Basic 128 要求按 tick 递增接收观察')
         own, opponent = obs['players'][self.owner], obs['players'][1 - self.owner]
         mask = obs['action_mask']
         objects = self.objects(obs)

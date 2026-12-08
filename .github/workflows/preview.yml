@@ -30,7 +30,7 @@ jobs:
 
   evaluate:
     needs: preflight
-    if: ${{ !cancelled() && needs.preflight.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.preflight.result != 'skipped' && vars.CR_BENCH_RUNNER_ENABLED == 'true' }}
     runs-on: [self-hosted, linux, cr-benchmark]
     timeout-minutes: 20
     steps:
