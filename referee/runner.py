@@ -31,9 +31,16 @@ def image_id(tag):
 
 def remove_container(name):
     # Removal is idempotent after an interrupted attempt.
-    result = subprocess.run(["docker", "rm", "-f", name], timeout=30, capture_output=True)
-    if result.returncode and b"No such container" not in result.stderr:
-        raise RuntimeError("unable to remove seat container")
+    for delay in (0, 0.1, 0.4):
+        if delay:
+            time.sleep(delay)
+        result = subprocess.run(["docker", "rm", "-f", name], timeout=30, capture_output=True)
+        if result.returncode == 0 or b"No such container" in result.stderr:
+            return
+        if b"is already in progress" not in result.stderr:
+            break
+    detail = result.stderr.decode(errors="replace").strip()
+    raise RuntimeError(f"unable to remove seat container: {detail}")
 
 
 class Seat:

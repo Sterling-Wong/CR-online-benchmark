@@ -10,7 +10,7 @@ from unittest.mock import call, patch
 from referee import packages
 from referee.evaluate import evaluate
 from referee.records import ROOT, digest, publish, read_receipt, write
-from referee.runner import BotFault, IMAGE_TAG, Seat, image_id
+from referee.runner import BotFault, IMAGE_TAG, Seat, image_id, remove_container
 
 
 def fixture(script="pass"):
@@ -172,6 +172,19 @@ class LedgerTests(unittest.TestCase):
             write(folder / "receipt.json", {**first, "status":"other"})
             with self.assertRaises(ValueError):
                 read_receipt(folder / "receipt.json")
+
+
+class ContainerCleanupTests(unittest.TestCase):
+    def test_retry_is_limited_to_a_removal_already_in_progress(self):
+        pending = subprocess.CompletedProcess([], 1, b"", b"removal of container seat is already in progress")
+        missing = subprocess.CompletedProcess([], 1, b"", b"No such container: seat")
+        denied = subprocess.CompletedProcess([], 1, b"", b"permission denied")
+        with patch("referee.runner.subprocess.run", side_effect=[pending, missing, denied]) as docker:
+            remove_container("seat")
+            self.assertEqual(docker.call_count, 2)
+            with self.assertRaisesRegex(RuntimeError, "permission denied"):
+                remove_container("seat")
+            self.assertEqual(docker.call_count, 3)
 
 
 @unittest.skipUnless(os.getenv("CR_TEST_DOCKER") == "1", "set CR_TEST_DOCKER=1 for container acceptance")
