@@ -1,13 +1,13 @@
 """Evaluate an immutable PR head with the trusted referee and publish version status."""
 import argparse
 import json
-import re
 import subprocess
 import time
 
 from . import packages
 from .deckbuild import S0, S2
 from .evaluate import evaluate
+from .runner import official_image
 from .records import ROOT, RUNTIME, lock, publish, write
 
 
@@ -51,9 +51,7 @@ def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=N
             packages.check_name(trial["opponent"])
             opponent = packages.directory(ROOT / "bots" / trial["opponent"])
             if image is None:
-                image = (ROOT / "seasons/s0-preview/bot-image.txt").read_text().strip()
-                if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
-                    raise ValueError("expected the official immutable Docker image ID")
+                image = official_image()
             receipt = evaluate([(files, origin), (opponent, {"official": trial["opponent"]})],
                                [trial["deck_a"], trial["deck_b"]], trial["seed"],
                                runtime=runtime, image=image, season=state["season"],

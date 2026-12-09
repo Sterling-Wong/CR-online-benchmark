@@ -1,6 +1,7 @@
 """One persistent bot process per seat. Production uses an immutable Docker image ID."""
 import json
 import os
+import re
 import selectors
 import signal
 import subprocess
@@ -27,6 +28,23 @@ def docker(*args, **kwargs):
 
 def image_id(tag):
     return docker("image", "inspect", "--format", "{{.Id}}", tag).decode().strip()
+
+
+def official_image():
+    """Resolve the same frozen S0 image in Docker's OCI and classic image stores."""
+    season = ROOT / "seasons/s0-preview"
+    manifest = (season / "bot-image.txt").read_text().strip()
+    config = (season / "bot-image-config.txt").read_text().strip()
+    for expected in (manifest, config):
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", expected):
+            raise ValueError("expected a frozen Docker image digest")
+    try:
+        installed = image_id(manifest)
+    except subprocess.CalledProcessError:
+        installed = image_id(config)
+    if installed not in (manifest, config):
+        raise ValueError("installed Docker image differs from the S0 lock")
+    return installed
 
 
 def remove_container(name):

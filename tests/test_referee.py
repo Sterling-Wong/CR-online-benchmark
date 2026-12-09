@@ -174,6 +174,19 @@ class LedgerTests(unittest.TestCase):
                 read_receipt(folder / "receipt.json")
 
 
+class OfficialImageTests(unittest.TestCase):
+    def test_classic_store_uses_frozen_config(self):
+        from referee.runner import ROOT, official_image
+        config = (ROOT / "seasons/s0-preview/bot-image-config.txt").read_text().strip()
+        missing_manifest = subprocess.CalledProcessError(1, "docker inspect")
+        with patch("referee.runner.image_id", side_effect=[missing_manifest, config]) as inspect:
+            self.assertEqual(official_image(), config)
+            self.assertEqual(inspect.call_args.args, (config,))
+        with patch("referee.runner.image_id", return_value="sha256:" + "0" * 64):
+            with self.assertRaises(ValueError):
+                official_image()
+
+
 class ContainerCleanupTests(unittest.TestCase):
     def test_retry_is_limited_to_a_removal_already_in_progress(self):
         pending = subprocess.CompletedProcess([], 1, b"", b"removal of container seat is already in progress")

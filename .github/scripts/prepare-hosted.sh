@@ -10,9 +10,8 @@ read -r checksum filename < "$RUNNER_TEMP/SHA256SUMS"
 actual=$(sha256sum "$archive")
 test "${actual%% *}" = "$checksum"
 docker load --input "$archive"
-expected=$(cat seasons/s0-preview/bot-image.txt)
-test "$(docker image inspect --format '{{.Id}}' "$expected")" = "$expected"
-docker tag "$expected" cr-benchmark-bot:s0
+installed=$(python3.12 -Bc 'from referee.runner import official_image; print(official_image())')
+docker tag "$installed" cr-benchmark-bot:s0
 
 export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 is required}"
 export CR_ARENA_CRFORGE_RUNTIME="$RUNNER_TEMP/crforge"
