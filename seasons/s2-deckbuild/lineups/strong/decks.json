@@ -1,0 +1,75 @@
+{
+  "schema": "cr.lineup.v1",
+  "decks": [
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "baby-dragon-ev1",
+        "balloon",
+        "barbarians",
+        "fireball",
+        "lava-hound",
+        "mega-minion-hero",
+        "tombstone",
+        "zap-ev1"
+      ],
+      "tower": 159000000
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "royal-recruits-ev1",
+        "golden-knight",
+        "goblin-cage-ev1",
+        "royal-hogs",
+        "arrows",
+        "barbarian-barrel",
+        "flying-machine",
+        "zappies"
+      ],
+      "tower": 159000001
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "pekka-ev1",
+        "royal-ghost-ev1",
+        "magic-archer-hero",
+        "ram-rider",
+        "bandit",
+        "mother-witch",
+        "giant-snowball",
+        "lightning"
+      ],
+      "tower": 159000002
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "miner",
+        "wall-breakers-ev1",
+        "bats-ev1",
+        "valkyrie-hero",
+        "bomb-tower",
+        "poison",
+        "the-log",
+        "spear-goblins"
+      ],
+      "tower": 159000004
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "elixir-golem",
+        "battle-healer",
+        "electro-dragon-ev1",
+        "wizard-ev1",
+        "monk",
+        "skeleton-dragons",
+        "rage",
+        "tornado"
+      ],
+      "tower": 159000000
+    }
+  ]
+}

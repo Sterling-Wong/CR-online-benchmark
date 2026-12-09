@@ -96,11 +96,16 @@ class AnchorTests(unittest.TestCase):
                              for inputs, *_ in jobs)
             self.assertEqual(counts, {("mid", "strong"): 600, ("mid", "weak"): 600,
                                       ("strong", "weak"): 600})
-            return [{"status": "completed", "result": {"winner": None},
-                     "spec": {"bots": [bot for _, bot in inputs]}} for inputs, *_ in jobs]
+            return [{"status": "completed", "result": {"winner": None}, "sha256": f"{index:064x}",
+                     "metrics": [{"timeouts": 0, "decision_percentiles_ns": {"p95": 1000}}] * 2,
+                     "spec": {"bots": [bot for _, bot in inputs], "deck_ids": decks}}
+                    for index, (inputs, decks, *_) in enumerate(jobs)]
 
         with (TemporaryDirectory() as tmp, patch.object(anchors, "load_anchors", return_value=config),
-              patch.object(anchors, "evaluate_many", side_effect=play)):
+              patch.object(anchors, "evaluate_many", side_effect=play),
+              patch.object(anchors.calibration_audit, "release_metrics", return_value={"environment": {"referee_sha256": "test"}}),
+              patch.object(anchors, "source_hash", return_value="test"),
+              patch.object(anchors.calibration_audit, "release_checks", return_value={"failed_checks": []})):
             output = Path(tmp) / "anchors.json"
             ratings = anchors.calibrate(output)
             frozen = json.loads(output.read_bytes())
@@ -112,6 +117,24 @@ class AnchorTests(unittest.TestCase):
 
 
 class RoundTests(unittest.TestCase):
+    def test_trusted_local_calibration_can_build_in_the_pinned_image(self):
+        inputs = [(packages.directory(ROOT / "bots" / tier), {"official": tier}) for tier in ("weak", "mid")]
+        jobs = [(inputs, ["p01", "p02"], 123)]
+        with (TemporaryDirectory() as folder,
+              patch("engine.runtime.runtime_identity", return_value={}),
+              patch("referee.evaluate.compile_bot") as build,
+              patch("referee.evaluate.compiler_identity", return_value="pinned-image") as identify,
+              patch("referee.evaluate.remove_container") as remove,
+              patch("referee.evaluate.run_worker", return_value={
+                  "status": "completed", "result": {"winner": 0, "tick": 10}})):
+            result, = evaluate_many(jobs, local=True, container_compiler=True, runtime=Path(folder))
+        self.assertFalse(identify.call_args.kwargs["local"])
+        self.assertEqual([c.kwargs["local"] for c in build.call_args_list], [False, False])
+        self.assertEqual(remove.call_count, 2)
+        self.assertEqual(result["spec"]["compiler"], "pinned-image")
+        self.assertEqual(result["spec"]["runtime"], "local")
+        self.assertIn("jdk_release_sha256", result["spec"]["local_runtime"])
+
     def test_concurrency_compiles_each_package_once_and_reuses_receipts(self):
         inputs = [(packages.directory(ROOT / "bots" / tier), {}) for tier in ("weak", "mid")]
         jobs = [(inputs, ["p01", "p02"], i) for i in range(4)]

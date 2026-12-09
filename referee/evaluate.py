@@ -1,7 +1,9 @@
 """Freeze inputs, serialize retries per match, and finalize verified receipts."""
 import hashlib
+from importlib import metadata
 import json
 import os
+import platform
 import shutil
 import signal
 import subprocess
@@ -21,13 +23,13 @@ from .replay import finalize_replay
 from .runner import IMAGE_TAG, LIMITS, image_id, limits_for, remove_container
 
 
-def source_hash():
+def source_hash(root=ROOT):
     files = {}
     for dirname in ("engine", "referee", "workspace/sdk", "workspace/cpp"):
-        for p in sorted((ROOT / dirname).rglob("*")):
+        for p in sorted((root / dirname).rglob("*")):
             if p.is_file() and not any(x.startswith(".") or x == "__pycache__"
-                                       for x in p.relative_to(ROOT).parts):
-                files[str(p.relative_to(ROOT))] = hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for x in p.relative_to(root).parts):
+                files[str(p.relative_to(root))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return digest(files)
 
 
@@ -50,14 +52,15 @@ def run_worker(attempt):
 
 def cleanup_attempt(attempt, job):
     """Try every seat and durably record whether the cleanup must be retried."""
-    if not job["image"]:
+    if not job["image"] and not job.get("isolated_build"):
         return True
     path = attempt / "cleanup.json"
     previous = json.loads(path.read_bytes()) if path.exists() else {}
     if previous.get("status") == "complete":
         return True
     errors = {}
-    names = job["containers"] + list(job.get("build_containers", {}).values())
+    seat_containers = job["containers"] if job["image"] else []
+    names = seat_containers + list(job.get("build_containers", {}).values())
     for name in names:
         try:
             remove_container(name)
@@ -75,6 +78,20 @@ def _version(entry):
     return {**packages.inspect(files, allow_legacy="pr" not in origin), **origin}
 
 
+def _local_runtime():
+    libraries = {}
+    for name in ("numpy", "onnxruntime", "JPype1"):
+        try:
+            libraries[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            pass
+    home = os.environ.get("JAVA_HOME")
+    jdk = Path(home) / "release" if home else None
+    return {"python": platform.python_version(), "system": platform.system(), "kernel": platform.release(),
+            "architecture": platform.machine(), "libraries": libraries,
+            "jdk_release_sha256": hashlib.sha256(jdk.read_bytes()).hexdigest() if jdk and jdk.is_file() else None}
+
+
 def _environment(local, image):
     from engine.runtime import distribution_path, runtime_identity
 
@@ -82,17 +99,19 @@ def _environment(local, image):
                 (ROOT / "engine/assets.lock.json").read_bytes()),
             "image": None if local else image_id(image),
             "engine_build": runtime_identity(distribution_path()),
-            "runtime": "local" if local else "docker", "limits": LIMITS}
+            "runtime": "local" if local else "docker", "limits": LIMITS,
+            **({"local_runtime": _local_runtime()} if local else {})}
 
 
 class RoundPackages:
     """Reuse each validated package and code build within this evaluator process."""
 
-    def __init__(self, folder, environment, compiler, entries):
+    def __init__(self, folder, environment, compiler, entries, *, container_compiler=False):
         # Docker binds each individual package dir. The parent can stay private.
         self.folder = folder
         self.environment = environment
         self.compiler = compiler
+        self.local_compiler = environment["image"] is None and not container_compiler
         self.compiler_fingerprint = None
         self.versions = {key: _version(entry) for key, entry in entries.items()}
         keys = {version["sha256"] for version in self.versions.values()}
@@ -104,7 +123,10 @@ class RoundPackages:
             track = version.get("track")
             key = version["sha256"]
             index = str(seat)
-            if self.environment["image"] is None and track != "code":
+            # Official anchor packages are trusted and use fresh bot processes every game.
+            # Reuse their immutable ONNX files just as container rounds do.
+            official = "official" in version and "pr" not in version
+            if self.environment["image"] is None and track != "code" and not official:
                 packages.materialize(files, Path(job["packages"][seat]))
                 continue
             with self.locks[key]:
@@ -120,10 +142,12 @@ class RoundPackages:
                         log = self.folder / (key + ".log")
                         name = f'{job["containers"][seat]}-build'
                         job["build_containers"][index] = name
+                        if not self.local_compiler and self.environment["image"] is None:
+                            job["isolated_build"] = True
                         write(job_path, job)
                         try:
                             compile_bot(source, path / "bot", compiler=self.compiler,
-                                        local=self.environment["image"] is None, name=name, diagnostics=log)
+                                        local=self.local_compiler, name=name, diagnostics=log)
                         except BuildFault as exc:
                             error = exc.code
                     self.artifacts[key] = path, error, log
@@ -199,7 +223,10 @@ def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RU
             outcome = run_worker(attempt)
             if competition and competition.get("phase") in ("pr", "full"):
                 from .diagnostics import ranked_metrics
-                ranked_metrics(outcome, attempt, competition["challenger_seat"])
+                # Both sides of an official calibration are published as benchmark anchors.
+                seats = range(2) if all("official" in bot for bot in versions) else (competition["challenger_seat"],)
+                for seat in seats:
+                    ranked_metrics(outcome, attempt, seat)
             final = seal(spec, outcome)
             finalize_replay(attempt, folder, final)
             write(receipt, final)
@@ -214,7 +241,7 @@ def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RU
 
 
 
-def evaluate_many(jobs, *, workers=2, **kwargs):
+def evaluate_many(jobs, *, workers=2, container_compiler=False, **kwargs):
     """Evaluate jobs in parallel with one C++ compilation per package per round.
 
     Jobs are (inputs, deck_ids, seed) or add a fourth dict with per-match
@@ -232,9 +259,9 @@ def evaluate_many(jobs, *, workers=2, **kwargs):
         raise ValueError("prebuilt candidates require Docker isolation")
     environment = _environment(local, kwargs.get("image", IMAGE_TAG))
     with tempfile.TemporaryDirectory(prefix="crbench-round-") as folder:
-        prepared = RoundPackages(Path(folder), environment, None, entries)
+        prepared = RoundPackages(Path(folder), environment, None, entries, container_compiler=container_compiler)
         if any(v.get("track") == "code" for v in prepared.versions.values()):
-            prepared.compiler = compiler_identity(local=local, image=kwargs.get("compiler_image", COMPILER_TAG))
+            prepared.compiler = compiler_identity(local=prepared.local_compiler, image=kwargs.get("compiler_image", COMPILER_TAG))
 
         if bundle:
             if prepared.compiler:
