@@ -1,0 +1,8 @@
+{
+  "name": "Hosted trial",
+  "entrypoint": "bot.py",
+  "method": "handwritten",
+  "code_source": "Derived from the CR Online Benchmark rule template at b03ed5c4ad4eab94dc2e46501651dbb2dcceb920 (Apache-2.0).",
+  "weights_source": null,
+  "license": "Apache-2.0"
+}
