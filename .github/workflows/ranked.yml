@@ -65,6 +65,12 @@ jobs:
           name: plan-${{ github.run_id }}
           path: ${{ runner.temp }}/plan.json
           overwrite: true
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/crforge
+          key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
+      - name: Prepare verified CRForge for all shards
+        run: bash .github/scripts/prepare-crforge.sh
       - name: Compile the approved candidate once for all shards
         run: |
           if [[ $(jq -r .version.track "$RUNNER_TEMP/plan.json") == code ]]; then

@@ -26,10 +26,7 @@ export CR_ARENA_CRFORGE_RUNTIME="$RUNNER_TEMP/crforge"
 venv="$RUNNER_TEMP/referee-venv"
 python3.12 -m venv "$venv"
 "$venv/bin/python" -m pip install -r engine/requirements.txt
-if [[ ! -f "$CR_ARENA_CRFORGE_RUNTIME/build.json" ]]; then
-  "$venv/bin/python" -B -m engine.build --assets cdn
-fi
-"$venv/bin/python" -B -c 'from engine.runtime import distribution_path, runtime_identity; runtime_identity(distribution_path())'
+bash .github/scripts/prepare-crforge.sh
 {
   echo "JAVA_HOME=$JAVA_HOME"
   echo "CR_ARENA_CRFORGE_RUNTIME=$CR_ARENA_CRFORGE_RUNTIME"

@@ -9,10 +9,11 @@ env:
   RUNTIME_RELEASE: cr-hosted-runtime-v1
 jobs:
   preflight:
-    if: github.event.pull_request.base.ref == 'main' && !(github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'automation/benchmark-standings')
+    if: github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-24.04
     outputs:
       validation: ${{ steps.inspect.outcome }}
+      submission: ${{ steps.classify.outputs.submission }}
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -28,13 +29,26 @@ jobs:
         run: |
           git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+      - name: Identify internal maintenance PRs
+        id: classify
+        env:
+          INTERNAL: ${{ github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) || github.event.pull_request.user.login == 'github-actions[bot]') }}
+        run: |
+          paths="$RUNNER_TEMP/changed-paths"
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$paths"
+          if [[ $INTERNAL == true ]] && ! grep -Eq '^submissions/(s[12]/)?[^/]+__[^/]+/' "$paths"; then
+            echo 'submission=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'submission=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Validate one submission
+        if: steps.classify.outputs.submission == 'true'
         id: inspect
         run: |
           python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR"
   approved:
     needs: preflight
-    if: github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' && vars.CR_BENCH_RUNNER_ENABLED == 'true'
+    if: needs.preflight.outputs.submission == 'true' && github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' && vars.CR_BENCH_RUNNER_ENABLED == 'true'
     uses: ./.github/workflows/ranked.yml
     with:
       stage: preview
