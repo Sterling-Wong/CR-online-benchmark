@@ -34,9 +34,9 @@ def main():
         git("-C", "fork", "push", "-q", "../upstream", "HEAD:refs/heads/main")
         git("clone", "-q", "-b", "main", "upstream", "trusted")
         for number, (label, template, season) in enumerate(
-                (("broken", "bots/cpp_baseline", S1), ("code", "bots/cpp_baseline", S1),
+                (("broken", "bots/weak", S1), ("code", "bots/weak", S1),
                  ("model", "workspace/templates/onnx", S1),
-                 ("deck", "bots/cpp_baseline", S2)), 1):
+                 ("deck", "bots/strong", S2)), 1):
             git("-C", "fork", "switch", "-q", "-c", label, base)
             slug = "fixture__" + label
             folder = Path("fork/submissions") / slug

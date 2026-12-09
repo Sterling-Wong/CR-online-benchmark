@@ -71,7 +71,7 @@ sha256sum .runtime/ppo-basic-128/moonlight-ppo-basic-128-onnx-cpu.tar.gz /path/t
 
 ## 验收命令
 
-准备 CRForge 运行时后，在固定轨迹上给 PyTorch 与 ORT 输入相同张量及零初态。校验动作种类、手牌、落点、合法掩码与递归 h/c。在两套观察路径对照时使用同一 ORT 权重及裁判公开动作窗口。Full Fair V3 路径所用的 MoonlightCR checkout 需要包含当前 CRForge PUBLIC 和 FULL_ENCODER 桥接实现。
+准备 CRForge 运行时和仓库 README 中的 C++ 编译与 BOT 运行镜像后，在固定轨迹上给 PyTorch 与 ORT 输入相同张量及零初态。校验动作种类、手牌、落点、合法掩码与递归 h/c。在两套观察路径对照时使用同一 ORT 权重及裁判公开动作窗口。Full Fair V3 路径所用的 MoonlightCR checkout 需要包含当前 CRForge PUBLIC 和 FULL_ENCODER 桥接实现。
 
 ```bash
 python bots/moonlight_ppo_basic_128/verify.py \
@@ -83,6 +83,8 @@ python bots/moonlight_ppo_basic_128/compare_views.py \
   --moonlight /path/to/MoonlightCR --model bots/moonlight_ppo_basic_128/model \
   --output .runtime/ppo-basic-128-views.json --decks p01 p02
 ```
+
+可信本地训练环境可加 `--local`，通过宿主 GCC C++20 和静态标准库编译并运行官方基准。
 
 双观测报告保留固定输入逐决策结果、首个分歧、公开特征缺口以及弱、中、强陪练的成局与耗时。用 `--fixed-only` 可仅跑同局面对照。用 `--seat 1` 复跑换边。
 

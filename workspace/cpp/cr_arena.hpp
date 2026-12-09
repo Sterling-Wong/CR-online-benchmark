@@ -2,6 +2,7 @@
 #define CR_BENCHMARK_ARENA_HPP
 
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -29,7 +30,8 @@ public:
     using Value = std::variant<std::monostate, bool, Id, double, std::string, Array, Object>;
 
     Json() = default;
-    explicit Json(Value value) : value_(std::move(value)) {}
+    template<class T> requires std::convertible_to<T, Value>
+    explicit Json(T&& value) : value_(std::forward<T>(value)) {}
 
     static Json parse(std::string_view text);
     const Json& get(std::string_view key) const;

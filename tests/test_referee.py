@@ -27,11 +27,15 @@ class PackageTests(unittest.TestCase):
                 packages.inspect({**fixture(), path:b"x"})
 
     def test_track_rules_and_legacy_boundary(self):
-        code = packages.directory(ROOT / "bots/cpp_baseline")
+        code = packages.directory(ROOT / "bots/weak")
         model = packages.directory(ROOT / "workspace/templates/onnx")
-        self.assertEqual(packages.inspect(code)["track"], "code")
+        for tier in ("weak", "mid", "strong"):
+            with self.subTest(tier=tier):
+                version = packages.inspect(packages.directory(ROOT / "bots" / tier))
+                self.assertEqual((version["name"], version["track"], version["entrypoint"]),
+                                 (tier, "code", "bot.cpp"))
         self.assertEqual(packages.inspect(model)["track"], "model")
-        legacy = packages.directory(ROOT / "bots/mid")
+        legacy = packages.directory(ROOT / "workspace/templates/rule")
         self.assertNotIn("track", packages.inspect(legacy, allow_legacy=True))
         with self.assertRaisesRegex(ValueError, "track"):
             packages.inspect(legacy)

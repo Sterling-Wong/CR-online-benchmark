@@ -3,7 +3,7 @@
   "deck_b": "p02",
   "seed": 1,
   "opponents": {
-    "code": "bots/cpp_baseline",
+    "code": "bots/mid",
     "model": "workspace/templates/onnx"
   }
 }

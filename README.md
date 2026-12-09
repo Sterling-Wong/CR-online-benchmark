@@ -19,10 +19,11 @@
 
 | 官方 BOT | 目录 | 说明 |
 | --- | --- | --- |
-| C++ 基线 | [`bots/cpp_baseline/`](bots/cpp_baseline/) | 手写赛道试跑陪练 |
+| C++ · weak | [bots/weak](bots/weak/) | 间隔出牌，沿左路推进，适合首次联调 |
+| C++ · mid | [bots/mid](bots/mid/) | 防守入侵单位，进攻较弱的敌塔。手写赛道默认陪练 |
+| C++ · strong | [bots/strong](bots/strong/) | 评估两路压力、法术覆盖和友军支援，选择落点 |
 | ONNX 示例 | [`workspace/templates/onnx/`](workspace/templates/onnx/) | 模型赛道试跑陪练与投稿模板 |
 | `PPO_BASIC_128` | [`bots/moonlight_ppo_basic_128/`](bots/moonlight_ppo_basic_128/) | 神经网络基线（[独立下载 CPU ONNX 推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)） |
-| `weak` / `mid` / `strong` | [`bots/weak/`](bots/weak/) · [`bots/mid/`](bots/mid/) · [`bots/strong/`](bots/strong/) | 历史 Python 规则基线，可用于本地比较 |
 
 ---
 
@@ -52,10 +53,10 @@ python -m pip install -r engine/requirements.txt
 python -m engine.build --assets cdn
 docker build --platform linux/amd64 -t cr-benchmark-bot:s1 .
 docker build --platform linux/amd64 -f Dockerfile.compiler -t cr-benchmark-compiler:s1 .
-python workspace/play.py --bot-a bots/cpp_baseline --bot-b bots/cpp_baseline
+python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 ```
 
-最后一条命令用官方 C++ 基线在双方席位试跑，输出胜方（`0` 为 A 席、`1` 为 B 席、`null` 为平局）、皇冠数、终局 tick 与回执摘要。结果保存在 `results/s1-preview/`，相同输入重跑会直接复用已有回执。只试跑模型赛道时只需 BOT 镜像，双方可指定 `workspace/templates/onnx`。
+最后一条命令让 weak 在 A 席对阵 B 席的 mid，输出胜方（`0` 为 A 席、`1` 为 B 席、`null` 为平局）、皇冠数、终局 tick 与回执摘要。结果保存在 `results/s1-preview/`，相同输入重跑会直接复用已有回执。只试跑模型赛道时只需 BOT 镜像，双方可指定 `workspace/templates/onnx`。
 
 ### 3. 写自己的 BOT
 
@@ -64,7 +65,7 @@ python workspace/play.py --bot-a bots/cpp_baseline --bot-b bots/cpp_baseline
 ```bash
 mkdir -p submissions/alice__first
 cp workspace/cpp/template.cpp submissions/alice__first/bot.cpp
-cp bots/cpp_baseline/meta.json submissions/alice__first/meta.json
+cp bots/weak/meta.json submissions/alice__first/meta.json
 python workspace/cpp/build.py submissions/alice__first --output /tmp/alice-first
 python workspace/check.py submissions/alice__first --author alice --smoke
 ```
@@ -117,7 +118,7 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 | [`engine/`](engine/README.md) | CRForge 锁定提交、Java 桥接补丁、资产清单与公开视野投影 |
 | [`referee/`](referee/) | 可信裁判：进程协议驱动、Docker 隔离运行器、PR 预检、回执与发布脚本 |
 | [`seasons/`](seasons/) | 赛季配置、S1 20 套牌池与 [卡牌速查](seasons/s1-preview/CARDS.md)、[S2 自组牌规则](seasons/s2-deckbuild/README.md) |
-| [`bots/`](bots/) | 官方 C++ 基线、PPO 模型和历史 Python 规则 BOT |
+| [`bots/`](bots/) | weak、mid、strong 三档 C++ 基线及 PPO 模型 |
 | [`workspace/`](workspace/) | C++ 与 Python SDK、手写与 ONNX 模板、`play.py`、`check.py` 与 `training.py` |
 | [`submissions/`](submissions/README.md) | 社区公开投稿目录（外部 PR 唯一允许改动的目录） |
 | [`site/`](site/) | 静态结果门户模板与独立 2D 回放播放器（`viewer.html`） |

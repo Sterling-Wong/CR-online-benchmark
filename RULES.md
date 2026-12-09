@@ -21,7 +21,7 @@ S1 使用平台发牌。默认对局使用 p01 对 p02，种子为 1，手动试
 
 ## 公开投稿
 
-每个 PR 只改 `submissions/<GitHub登录名>__<作品标识>/` 下的一份作品。手写赛道用 [C++ 模板](workspace/cpp/template.cpp) 和 [官方 C++ 基线元数据](bots/cpp_baseline/meta.json) 起步，模型赛道沿用 [ONNX 模板](workspace/templates/onnx)。
+每个 PR 只改 `submissions/<GitHub登录名>__<作品标识>/` 下的一份作品。手写赛道用 [C++ 模板](workspace/cpp/template.cpp) 和 [官方 C++ 基线元数据](bots/weak/meta.json) 起步，模型赛道沿用 [ONNX 模板](workspace/templates/onnx)。
 
 | `meta.json` 字段 | 用途 |
 | --- | --- |

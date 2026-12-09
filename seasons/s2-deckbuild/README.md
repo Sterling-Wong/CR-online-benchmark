@@ -7,7 +7,7 @@
 ```bash
 mkdir -p submissions/alice__deckbot
 cp workspace/cpp/template.cpp submissions/alice__deckbot/bot.cpp
-cp bots/cpp_baseline/meta.json submissions/alice__deckbot/meta.json
+cp bots/weak/meta.json submissions/alice__deckbot/meta.json
 cp seasons/s2-deckbuild/example-deck.json submissions/alice__deckbot/deck.json
 python workspace/check.py submissions/alice__deckbot --author alice --smoke
 ```

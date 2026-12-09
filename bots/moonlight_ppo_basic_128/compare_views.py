@@ -1,7 +1,7 @@
 """Compare the two CRForge observation paths using one frozen ORT CPU model."""
 import argparse
 from collections import Counter
-from importlib import import_module
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -14,6 +14,7 @@ import numpy as np
 from engine.runtime import distribution_path, runtime_identity
 from engine.season import load_season, opening
 from referee.protocol import SeatProtocol, validate_action
+from workspace.baselines import baseline_policy, compiled_baseline
 
 from encode import OBJECT_KEYS, PublicEncoder
 from policy import OnnxPolicy, decode
@@ -62,7 +63,7 @@ def outcome(result, seat, latencies):
     }
 
 
-def run_game(runtime_parts, model, config, decks, seed, seat, trainer, drive, ticks):
+def run_game(runtime_parts, model, config, decks, seed, seat, baseline, drive, ticks, *, local):
     match_type, requests, projector, adapter, vocab_type, actions = runtime_parts
     if config['settings']['decision_ticks'] != 5:
         raise ValueError('Full Fair V3 对照要求 5 tick 决策间隔')
@@ -76,14 +77,16 @@ def run_game(runtime_parts, model, config, decks, seed, seat, trainer, drive, ti
     latencies = {kind: [] for kind in states}
     decisions = []
     fixed = drive == 'fixed'
-    with TemporaryDirectory(prefix='ppo-basic-128-views-') as directory:
+    with ExitStack() as stack:
+        directory = stack.enter_context(TemporaryDirectory(prefix='ppo-basic-128-views-'))
+        trainers = [stack.enter_context(baseline_policy(baseline, owner, local=local)) for owner in (0, 1)]
         match = match_type(payload, directory, seed=seed, ticks=ticks, timings=Counter(),
                            observation_requests={0: requests.PUBLIC, 1: requests.PUBLIC})
         with match.open(started=perf_counter()):
             while (boundary := match.next_boundary()) is not None:
                 obs = [encoders[owner].observation(boundary.turn(owner, requests.PUBLIC).observation)
                        for owner in (0, 1)]
-                selection = [trainer(obs[owner]) for owner in (0, 1)]
+                selection = [trainer(view) for trainer, view in zip(trainers, obs, strict=True)]
                 if boundary.tick < 90:
                     if full is not None:
                         full.warmup(boundary.warmup_view(seat, requests.FULL_ENCODER))
@@ -137,20 +140,21 @@ def run(args):
     model = OnnxPolicy(args.model)
     moonlight_runtime = runtime(args.moonlight)
     config = load_season()
-    strong = import_module('bots.strong.bot').decide
     common = moonlight_runtime, model, config, args.decks, args.seed, args.seat
-    result = {
-        'checkpoint': model.manifest['checkpoint'], 'source_binding': model.manifest['source_binding'],
-        'decks': args.decks, 'seed': args.seed, 'seat': args.seat,
-        'fixed': run_game(*common, strong, 'fixed', args.fixed_ticks), 'sparring': {},
-    }
-    if not args.fixed_only:
-        for level in BOTS:
-            trainer = import_module(f'bots.{level}.bot').decide
-            result['sparring'][level] = {
-                kind: run_game(*common, trainer, kind, config['settings']['max_ticks'])
-                for kind in ('public', 'full')
-            }
+    with ExitStack() as stack:
+        strong = stack.enter_context(compiled_baseline('strong', local=args.local))
+        result = {
+            'checkpoint': model.manifest['checkpoint'], 'source_binding': model.manifest['source_binding'],
+            'decks': args.decks, 'seed': args.seed, 'seat': args.seat,
+            'fixed': run_game(*common, strong, 'fixed', args.fixed_ticks, local=args.local), 'sparring': {},
+        }
+        if not args.fixed_only:
+            for level in BOTS:
+                baseline = strong if level == 'strong' else stack.enter_context(compiled_baseline(level, local=args.local))
+                result['sparring'][level] = {
+                    kind: run_game(*common, baseline, kind, config['settings']['max_ticks'], local=args.local)
+                    for kind in ('public', 'full')
+                }
     return result
 
 
@@ -160,6 +164,7 @@ def main():
     parser.add_argument('--moonlight', required=True, type=Path)
     parser.add_argument('--model', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--local', action='store_true', help='compile and run the trusted C++ baselines on the host')
     parser.add_argument('--fixed-only', action='store_true')
     parser.add_argument('--decks', default=('p01', 'p02'), choices=config['decks'], nargs=2)
     parser.add_argument('--seed', default=config['seeds'][0], type=int)

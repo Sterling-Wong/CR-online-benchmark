@@ -8,11 +8,11 @@ from time import perf_counter_ns
 import numpy as np
 import torch
 
-from bots.strong.bot import decide as trainer
 from cr_benchmark import legal_cells, play
 from engine.match import Game
 from engine.season import load_season
 from referee.protocol import SeatProtocol, validate_action
+from workspace.baselines import baseline_policy, compiled_baseline
 
 from encode import HEADS_INPUTS, PublicEncoder
 from export import HEADS_OUTPUTS, MEMORY_KEYS, Heads, Tiles, load_source
@@ -51,7 +51,7 @@ def compare(name, left, right, errors):
         errors[name] = max(errors.get(name, 0), float(np.max(np.abs(lvalue - rvalue))))
 
 
-def opening_action(obs):
+def opening_action(obs, trainer):
     own = obs['players'][obs['owner']]
     # Prefer a champion or an equipped hero to cover an active ability window.
     for key, entry in own['metadata']['hand_runtime_by_slot'].items():
@@ -81,7 +81,12 @@ def run(args):
     errors, coverage = {}, Counter()
     state_left = state_right = ort.initial_state()
     started_steps = []
-    with Game(*args.decks, args.seed, max_ticks=args.ticks) as game:
+    with (
+        compiled_baseline('strong', local=args.local) as baseline,
+        baseline_policy(baseline, args.seat, local=args.local) as trainer,
+        baseline_policy(baseline, 1 - args.seat, local=args.local) as foe_trainer,
+        Game(*args.decks, args.seed, max_ticks=args.ticks) as game,
+    ):
         while game.result() is None:
             views = game.views()
             obs, foe = [encoders[seat].observation(views[seat]) for seat in (args.seat, 1 - args.seat)]
@@ -117,8 +122,8 @@ def run(args):
             coverage['available_abilities'] += bool(obs['action_mask']['ability_sources'])
             coverage[f"decoded_{ort_action['kind']}"] += 1
             actions = [None, None]
-            actions[args.seat] = opening_action(obs)
-            actions[1 - args.seat] = opening_action(foe)
+            actions[args.seat] = opening_action(obs, trainer)
+            actions[1 - args.seat] = opening_action(foe, foe_trainer)
             game.step(*actions)
     if not coverage['nonempty_entities'] or (args.require_ability and not coverage['available_abilities']):
         raise ValueError(f'CRForge 轨迹未覆盖指定场景: {coverage}')
@@ -140,6 +145,7 @@ def main():
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--local', action='store_true', help='compile and run the trusted C++ baselines on the host')
     parser.add_argument('--require-ability', action='store_true')
     season = load_season()
     parser.add_argument('--decks', nargs=2, choices=season['decks'], default=('p01', 'p02'))
