@@ -164,7 +164,7 @@ def publish(plan, runtime, output):
         if url := replay.publish_replay(runtime, output, receipt):
             links.append((a, b, f"viewer.html?replay={url}", mid))
     if links:
-        records.atomic(output / "viewer.html", (records.ROOT / "site" / "viewer.html").read_bytes(), public=True)
+        records.atomic(output / "viewer.html", replay.viewer_document(), public=True)
     records.write(output / "matrix.json", {"plan": plan, "matrix": matrix, "replays": links}, public=True)
     records.atomic(output / "index.html", _render(plan, matrix, links).encode(), public=True)
 

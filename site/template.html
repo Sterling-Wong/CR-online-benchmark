@@ -4,85 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>对局结果 · CR Benchmark</title>
-<style>
-:root {
-  color-scheme: light dark;
-  font: 16px/1.55 "Atkinson Hyperlegible Next", system-ui, sans-serif;
-  --paper: light-dark(#f5f7fa, #111820);
-  --panel: light-dark(#fff, #18232d);
-  --ink: light-dark(#152231, #e9eff5);
-  --faint: light-dark(#495869, #a9bbca);
-  --line: light-dark(#d9e2ea, #3b4e61);
-  --accent: light-dark(#025e63, #86e2d8);
-}
-* { box-sizing: border-box }
-body { margin: 0; background: var(--paper); color: var(--ink) }
-header, main { max-width: 80rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem) }
-header { border-bottom: 1px solid var(--line) }
-header p { margin: .3rem 0 .8rem; color: var(--faint) }
-h1 { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.045em; margin: 0 }
-h2 { font-size: 1.38rem; margin: 0 0 .9rem }
-h3 { font-size: 1rem; margin: 0 0 .55rem }
-a { color: var(--accent); text-underline-offset: .17em }
-nav { display: flex; flex-wrap: wrap; gap: .45rem 1.1rem }
-.tracks { gap: .25rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line) }
-.tracks a {
-  padding: .55rem .85rem; border-bottom: .2rem solid transparent; color: var(--faint);
-  text-decoration: none;
-}
-.tracks a:hover { text-decoration: underline }
-.tracks a[aria-current="page"] {
-  color: var(--accent); border-bottom-color: var(--accent); font-weight: 700;
-}
-section, fieldset {
-  min-width: 0; margin: 0 0 1.25rem; padding: clamp(.9rem, 3vw, 1.45rem);
-  background: var(--panel); border: 1px solid var(--line); border-radius: .55rem;
-}
-fieldset { display: flex; flex-wrap: wrap; gap: .75rem 1.15rem }
-legend, label { font-weight: 600 }
-label { display: grid; align-content: start; gap: .3rem }
-input, select, button {
-  font: inherit; padding: .42rem .55rem; color: inherit; background: var(--paper);
-  border: 1px solid var(--line); border-radius: .28rem; max-width: 100%;
-}
-button { color: var(--accent); cursor: pointer }
-.table { overflow: auto }
-table { width: 100%; border-collapse: collapse; text-align: left }
-td, th { padding: .55rem .75rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
-th { color: var(--faint); font-size: .9rem }
-td:first-child, th:first-child { padding-left: .1rem }
-code { overflow-wrap: anywhere; font-size: .82rem }
-pre { white-space: pre-wrap; overflow-wrap: anywhere }
-#archives { margin: 2rem 0 .55rem }
-#profile-competition h3 { margin-top: 1.4rem }
-#profile-panel { display: grid; gap: 1.2rem }
-@media (min-width: 60rem) { #profile-panel { grid-template-columns: 1fr 1fr } }
-#profile-version { grid-column: 1 / -1 }
-#replay-panel iframe { width: 100%; min-height: 46rem; border: 1px solid var(--line); margin-top: .7rem }
-#replay-panel nav { align-items: center }
-.empty { color: var(--faint) }
-</style>
+<link rel="stylesheet" href="portal.css">
 <script defer src="portal.js"></script>
 </head>
 <body>
-<header>
-  <h1>CR Benchmark</h1>
-  <p id="season-title">对局结果</p>
-  <nav aria-label="赛季和数据">
-    <a id="download-board">下载榜单 Markdown</a>
-    <a href="matches.csv">下载逐局 CSV</a>
-    <a href="versions.json">下载版本记录</a>
-  </nav>
+<header class="masthead">
+  <div class="mast-inner"><a class="brand" href="index.html"><span class="crest" aria-hidden="true"></span> CR <b>ARENA</b></a>
+    <nav aria-label="主导航"><a href="#rankings">排行榜</a><a href="#highlights">观赛</a><a id="finals-nav">决赛矩阵</a></nav>
+  </div>
 </header>
 <main>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy"><p class="kicker">CR ONLINE BENCHMARK</p><h1 id="hero-title">皇室战争<span>算法竞技场</span></h1>
+      <p class="lede">在同一套战场规则下，比较手写策略与训练模型的对战实力。</p>
+      <nav class="actions" aria-label="参加比赛"><a class="primary" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md">创建参赛 BOT ↗</a>
+      <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/submissions/README.md">投稿指南 ↗</a></nav>
+    </div>
+    <div class="arena-art" aria-hidden="true"><div class="mini-field"><i></i><i></i><i></i><i></i><i></i><i></i><b></b><b></b></div></div>
+    <dl class="metrics"><div><dt>开放赛季</dt><dd>02</dd></div><div><dt>正式作品</dt><dd id="entrant-count">—</dd></div><div><dt id="season-title">当前赛季对局</dt><dd id="match-count">—</dd></div></dl>
+  </section>
   <noscript>启用 JavaScript 可筛选对局和浏览档案。也可下载上方的赛季数据。</noscript>
+  <div class="section-heading" id="rankings"><h2>竞技排行榜</h2><a id="download-board">下载 Markdown ↓</a></div>
   <nav id="boards" class="tracks" aria-label="正式排行榜">
     <a data-board="overall" href="?board=overall">总榜</a>
     <a data-board="s1" href="?board=s1">S1 固定卡组榜</a>
     <a data-board="s2" href="?board=s2">S2 决斗榜</a>
   </nav>
-  <section aria-labelledby="board-title">
-    <h2 id="board-title">总榜</h2>
+  <section class="rank-panel" aria-labelledby="board-title">
+    <div class="board-heading"><h3 id="board-title">总榜</h3><span>Bradley–Terry · 95% CI</span></div>
+    <div id="podium" class="podium"></div>
     <fieldset>
       <legend>筛选榜单</legend>
       <label>赛道
@@ -96,6 +46,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere }
     </fieldset>
     <div id="leaderboard" class="table"></div>
   </section>
+  <div class="section-heading" id="highlights"><h2>精选对局</h2><a id="finals-link">决赛互克矩阵 →</a></div>
+  <section id="featured" aria-label="精选回放"></section>
+  <div class="section-heading"><h2>赛季档案</h2><nav aria-label="下载赛季数据"><a href="matches.csv">逐局 CSV ↓</a><a href="versions.json">版本 JSON ↓</a></nav></div>
   <nav id="archives" aria-label="历史与逐局战报">
     <a data-season="s1">S1 对局与投稿</a>
     <a data-season="s2">S2 对局与投稿</a>
@@ -118,7 +71,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere }
   <section id="profile" hidden>
     <h2 id="profile-title">BOT 档案</h2>
     <p id="profile-description" hidden></p>
-    <details id="profile-notes" hidden><summary>参赛者说明 · NOTES.md</summary><pre id="notes-text"></pre></details>
+    <details id="profile-notes" hidden><summary>参赛者说明 · NOTES.md</summary><div id="notes-text"></div></details>
     <div id="profile-competition" class="table"></div>
     <div id="profile-panel">
       <div id="profile-version" class="table"></div>
@@ -145,13 +98,14 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere }
       <a id="replay-open" target="_blank" rel="noopener">单独打开回放</a>
       <button id="replay-close" type="button">关闭回放</button>
     </nav>
-    <iframe id="replay-frame" title="对局回放" loading="lazy"></iframe>
+    <iframe id="replay-frame" allowfullscreen title="对局回放" loading="lazy"></iframe>
   </section>
   <section>
     <h2>赛季变更与运营记录</h2>
     <div id="operations" class="table"></div>
   </section>
 </main>
+<footer>CR ARENA <a href="https://github.com/Sterling-Wong/CR-online-benchmark">GitHub ↗</a></footer>
 <script type="application/json" id="portal-data"><!--data--></script>
 </body>
 </html>

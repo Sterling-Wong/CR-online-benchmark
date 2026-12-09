@@ -205,7 +205,7 @@ function renderProfile(versions, matches, query) {
   const selected = [...versions].sort(compareVersions).at(-1) || bots.get(id);
   $("profile-description").textContent = selected?.description || "";
   $("profile-description").hidden = !selected?.description;
-  $("notes-text").textContent = selected?.notes || "";
+  renderNotes(selected?.notes || "");
   $("profile-notes").hidden = !selected?.notes;
   renderCompetitionProfile(id, query);
 
@@ -284,16 +284,27 @@ function replayButton(replay) {
 }
 
 function renderMatches(matches) {
-  const rows = matches.map((match) => {
+  const parent = $("matches");
+  parent.replaceChildren();
+  const pageSize = 50, totalPages = Math.ceil(matches.length / pageSize);
+  const page = Math.max(0, Math.min(Number(parent.dataset.page) || 0, totalPages - 1));
+  const rows = matches.slice(page * pageSize, (page + 1) * pageSize).map((match) => {
     const winner = !isScored(match) ? "—" :
       match.winner === null ? "平局" : match.winner === 0 ? "A 席" : "B 席";
     return [receiptLink(match.id, match.id.slice(0, 12)), botButton(match.bots[0]),
       match.decks[0].id, botButton(match.bots[1]), match.decks[1].id,
       matchState(match), winner, replayButton(match.replay)];
   });
-  const parent = $("matches");
-  parent.replaceChildren();
   table(parent, ["场次回执", "A 席", "A 席卡组", "B 席", "B 席卡组", "状态", "胜方", "回放"], rows);
+  if (totalPages > 1) {
+    const nav = node("nav"); nav.className = "more"; nav.setAttribute("aria-label","对局分页");
+    for (const [label, target] of [["上一页", page - 1], ["下一页", page + 1]]) {
+      const button = node("button", label); button.disabled = target < 0 || target >= totalPages;
+      button.onclick = () => { parent.dataset.page = target; renderMatches(matches); };
+      nav.append(button);
+    }
+    nav.append(node("span", (page + 1) + " / " + totalPages)); parent.append(nav);
+  }
 }
 
 function renderOperations() {
@@ -319,11 +330,17 @@ function render() {
 }
 
 document.title = `${data.title} · CR Benchmark`;
-$("season-title").textContent = data.title;
+$("season-title").textContent = data.season === "s2-deckbuild" ? "S2 归档对局" : "S1 归档对局";
+$("match-count").textContent = data.matches.length.toLocaleString();
+$("entrant-count").textContent = new Set(["s1","s2"].flatMap((key) => (data.leaderboard[key] || []).map((row) => row.id + "|" + row.version.track))).size;
 const currentSeason = data.season === "s1-preview" ? "s1" : "s2";
 const seasonLocation = (season) => season === currentSeason ? "index.html" :
   season === "s2" ? "s2-deckbuild/index.html" : "../index.html";
 $("download-board").href = currentSeason === "s1" ? "LEADERBOARD.md" : "../LEADERBOARD.md";
+const finals = (currentSeason === "s1" ? "" : "../") + "finals/index.html";
+$("finals-link").href = finals;
+$("finals-nav").href = finals;
+featured(data.matches);
 for (const item of $("archives").querySelectorAll("[data-season]")) {
   item.href = seasonLocation(item.dataset.season) + "?board=" + item.dataset.season + "#archives";
   if (item.dataset.season === currentSeason) item.setAttribute("aria-current", "page");
@@ -371,39 +388,222 @@ function profileLink(row, board) {
   return link(seasonLocation(season) + "?" + params + "#profile", botName(version));
 }
 
+function badge(text, kind = "") {
+  const el = node("span", text);
+  el.className = "badge " + kind;
+  return el;
+}
+
+function renderNotes(source) {
+  const content = $("notes-text");
+  content.replaceChildren();
+  let list, code;
+  function appendText(parent, line) {
+    for (const token of line.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g)) {
+      if (token.startsWith("**") && token.endsWith("**")) parent.append(node("strong", token.slice(2, -2)));
+      else if (token.startsWith("`") && token.endsWith("`")) parent.append(node("code", token.slice(1, -1)));
+      else {
+        const target = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token);
+        if (target) {
+          try {
+            parent.append(link(new URL(target[2]), target[1]));
+          } catch {
+            parent.append(token);
+          }
+        } else parent.append(token);
+      }
+    }
+  }
+  for (const line of source.split(/\r?\n/)) {
+    if (line.startsWith("```")) {
+      list = null;
+      if (code) code = null;
+      else {
+        code = node("pre");
+        content.append(code);
+      }
+    } else if (code) code.append(line + "\n");
+    else if (/^[-*] /.test(line)) {
+      if (!list) {
+        list = node("ul");
+        content.append(list);
+      }
+      const li = node("li");
+      appendText(li, line.slice(2));
+      list.append(li);
+    } else {
+      list = null;
+      if (!line.trim()) continue;
+      const el = node(/^#{1,6} /.test(line) ? "h4" : "p");
+      appendText(el, line.replace(/^#{1,6} /, ""));
+      content.append(el);
+    }
+  }
+}
+
+function strength(row, domain) {
+  if (row.rating == null) return row.official ? "待定标" : "—";
+  const block = node("div");
+  block.className = "strength";
+  block.append(node("strong", Math.round(row.rating).toString()));
+  if (row.low == null || row.high == null) return block;
+  const rail = node("div"),
+    range = node("i"),
+    dot = node("b");
+  rail.className = "ci";
+  rail.setAttribute("aria-hidden", "true");
+  const scale = (value) => (100 * (value - domain[0])) / Math.max(1, domain[1] - domain[0]);
+  range.style.left = scale(row.low) + "%";
+  range.style.width = scale(row.high) - scale(row.low) + "%";
+  dot.style.left = scale(row.rating) + "%";
+  rail.append(range, dot);
+  block.append(rail, node("small", Math.round(row.low) + " … " + Math.round(row.high)));
+  return block;
+}
+
+function references(board) {
+  const refs = data.benchmarks || {};
+  if (board !== "overall") return refs[board] || [];
+  const ids = new Set([...(refs.s1 || []), ...(refs.s2 || [])].map((r) => r.id));
+  return [...ids].map((id) => {
+    const s1 = refs.s1?.find((r) => r.id === id),
+      s2 = refs.s2?.find((r) => r.id === id);
+    return {
+      ...(s1 || s2),
+      rating: s1?.rating != null && s2?.rating != null ? (s1.rating + s2.rating) / 2 : null,
+      s1,
+      s2,
+      low: null,
+      high: null,
+    };
+  });
+}
+
+function winBar(value) {
+  const wrap = node("span", percent(value));
+  if (value != null) {
+    const bar = node("progress");
+    bar.className = "ratebar";
+    bar.max = 1;
+    bar.value = value;
+    bar.setAttribute("aria-label", "胜率");
+    wrap.append(bar);
+  }
+  return wrap;
+}
+
+function featured(matches) {
+  const box = $("featured");
+  box.replaceChildren();
+  const verified = matches.filter((m) => !m.withdrawn && m.replay);
+  const chosen = [],
+    pairs = new Set();
+  for (const m of verified) {
+    const key = m.bots
+      .map((b) => b.id)
+      .sort()
+      .join("|");
+    if (!pairs.has(key)) {
+      pairs.add(key);
+      chosen.push(m);
+    }
+    if (chosen.length === 3) break;
+  }
+  for (const m of chosen) {
+    const card = node("article");
+    card.className = "feature";
+    card.append(
+      node("h3", m.bots.map(botName).join("  vs  ")),
+      node("p", m.decks.map((d) => d.id).join("  /  ")),
+      replayButton(m.replay),
+    );
+    box.append(card);
+  }
+  if (!chosen.length) box.append(node("p", "本赛季尚无可公开播放的对局。"));
+}
+
 function initBoards() {
-  const titles = {overall: "总榜", s1: "S1 固定卡组榜", s2: "S2 决斗榜"};
+  const titles = { overall: "总榜", s1: "S1 固定卡组榜", s2: "S2 决斗榜" };
   const requested = search.get("board");
   const board = Object.hasOwn(titles, requested) ? requested : currentSeason === "s2" ? "s2" : "overall";
   const rows = data.leaderboard[board] || [];
+  const official = references(board).map((r) => ({ ...r, official: true, version: r }));
   $("board-title").textContent = titles[board];
   $("single-season").hidden = board !== "overall";
-  const trackControl = $("board-track"), toolControl = $("board-tool"), single = $("board-single");
+  const trackControl = $("board-track"),
+    toolControl = $("board-tool"),
+    single = $("board-single");
   const tools = (version) => [version.model, version.tool].filter(Boolean);
   const options = new Set(rows.flatMap((row) => tools(row.version)));
   for (const value of [...options].sort()) appendOption(toolControl, value, value);
+  const values = [...rows, ...official].flatMap((r) => [r.low, r.rating, r.high]).filter(Number.isFinite);
+  const domain = [Math.min(0, ...values) - 20, Math.max(0, ...values) + 20];
 
   function renderBoard() {
-    const grid = $("leaderboard");
+    const grid = $("leaderboard"),
+      podium = $("podium");
     grid.replaceChildren();
-    const filtered = rows.filter((row) =>
-      (row.rank != null || single.checked) &&
-      (!trackControl.value || row.version.track === trackControl.value) &&
-      (!toolControl.value || tools(row.version).includes(toolControl.value)));
-    const columns = ["名次", "选手", "作者", "赛道", "模型与工具", "阵容", "BT 实力值（95% CI）", "胜率", "日期（UTC）"];
+    podium.replaceChildren();
+    const filtered = [...rows, ...official].filter(
+      (row) =>
+        (row.official || row.rank != null || single.checked) &&
+        (!trackControl.value || row.version.track === trackControl.value) &&
+        (!toolControl.value || tools(row.version).includes(toolControl.value)),
+    );
+    for (const row of filtered.filter((r) => !r.official && r.rank && r.rank <= 3)) {
+      const card = node("div");
+      card.className = "pod";
+      card.append(
+        node("small", "RANK 0" + row.rank),
+        profileLink(row, board),
+        node("span", Math.round(row.rating) + " BT"),
+      );
+      podium.append(card);
+    }
+    if (!rows.length) {
+      const empty = node("p", "本榜尚无完成正式赛程的社区作品。");
+      empty.className = "empty";
+      grid.append(empty);
+    }
+    const columns = [
+      "名次",
+      "选手",
+      "作者",
+      "赛道",
+      "模型与工具",
+      "阵容",
+      "BT 实力值（95% CI）",
+      "胜率",
+      "日期（UTC）",
+    ];
     if (board === "overall") columns.splice(7, 0, "S1", "S2");
-    table(grid, columns, filtered.map((row) => {
-      const version = row.version;
-      const cells = [row.rank == null ? "单科参照" : String(row.rank), profileLink(row, board),
-        version.author, version.track === "code" ? "手写 C++" : "ONNX 模型",
-        tools(version).join(" · ") || "—", row.lineup_label || "—", ratingText(row),
-        percent(row.win_rate), new Date(row.updated_at * 1000).toISOString().slice(0, 10)];
-      if (board === "overall") cells.splice(7, 0, ratingText(row.s1), ratingText(row.s2));
-      return cells;
-    }));
+    filtered.sort((a, b) => (b.rating ?? -Infinity) - (a.rating ?? -Infinity));
+    table(
+      grid,
+      columns,
+      filtered.map((row) => {
+        const version = row.version,
+          toolsCell = node("span");
+        for (const tool of tools(version)) toolsCell.append(badge(tool, "tool"));
+        const cells = [
+          row.official ? badge("官方标尺", "official") : (row.rank ?? "单科参照"),
+          row.official ? row.name : profileLink(row, board),
+          row.official ? "官方" : version.author,
+          badge(version.track === "code" ? "C++20" : "ONNX", version.track),
+          toolsCell.children.length ? toolsCell : "—",
+          row.lineup_label ? badge(row.lineup_label) : "—",
+          strength(row, domain),
+          percent(row.win_rate),
+          row.updated_at ? new Date(row.updated_at * 1000).toISOString().slice(0, 10) : "—",
+        ];
+        if (board === "overall") cells.splice(7, 0, ratingText(row.s1), ratingText(row.s2));
+        return cells;
+      }),
+    );
+    grid.querySelectorAll(".official").forEach((el) => el.closest("tr").classList.add("benchmark"));
   }
-
   for (const item of $("boards").querySelectorAll("[data-board]")) {
+    item.href = "?board=" + item.dataset.board + "#rankings";
     if (item.dataset.board === board) item.setAttribute("aria-current", "page");
   }
   for (const control of [trackControl, toolControl, single]) control.addEventListener("input", renderBoard);
@@ -414,21 +614,53 @@ function renderCompetitionProfile(id, query) {
   const parent = $("profile-competition");
   parent.replaceChildren();
   const board = data.leaderboard[currentSeason] || [];
-  const entry = board.find((row) => row.id === id && (!query ||
-    [row.version.commit, row.version.sha256, row.version.name, row.version.author]
-      .some((value) => value.toLowerCase().includes(query))));
+  const entry = board.find(
+    (row) =>
+      row.id === id &&
+      (!query ||
+        [row.version.commit, row.version.sha256, row.version.name, row.version.author].some((value) =>
+          String(value ?? "")
+            .toLowerCase()
+            .includes(query),
+        )),
+  );
   if (!entry?.lineup) return;
 
   parent.append(node("h3", "出战阵容 " + entry.lineup_label));
-  const towers = {159000000: "公主塔", 159000001: "炮手", 159000002: "匕首公爵夫人", 159000004: "皇家厨师"};
-  table(parent, ["阵容槽", "卡组", "塔兵", "胜／负／平", "胜率"], entry.lineup.map((deck) =>
-    [String(deck.slot + 1), deck.cards.join(" · "), towers[deck.tower] || String(deck.tower ?? "—"),
-      totals(deck.games), percent(deck.win_rate)]));
+  const towers = { 159000000: "公主塔", 159000001: "炮手", 159000002: "匕首公爵夫人", 159000004: "皇家厨师" };
+  table(
+    parent,
+    ["阵容槽", "卡组", "塔兵", "胜／负／平", "胜率"],
+    entry.lineup.map((deck) => [
+      String(deck.slot + 1),
+      deck.cards.join(" · "),
+      towers[deck.tower] || String(deck.tower ?? "—"),
+      totals(deck.games),
+      winBar(deck.win_rate),
+    ]),
+  );
   parent.append(node("h3", "对 S1 流派战绩"));
-  table(parent, ["流派", "胜／负／平", "胜率"], entry.archetypes.map((item) =>
-    [[item.id, item.name].filter(Boolean).join(" "), totals(item.games), percent(item.win_rate)]));
+  const matrix = node("div");
+  matrix.className = "matrix-cards";
+  for (const item of entry.archetypes) {
+    const cell = node("article");
+    cell.append(
+      node("strong", [item.id, item.name].filter(Boolean).join(" ")),
+      node("div", totals(item.games)),
+      winBar(item.win_rate),
+    );
+    matrix.append(cell);
+  }
+  parent.append(matrix);
   parent.append(node("h3", "决斗系列赛"));
-  table(parent, ["系列赛", "对手", "系列赛结果", "胜／负／平"], entry.series.map((item) =>
-    [item.series, item.opponent, item.games[0] === item.games[1] ? "平局" :
-      item.games[0] > item.games[1] ? "胜" : "负", totals(item.games)]));
+  table(
+    parent,
+    ["系列赛", "对手", "系列赛结果", "胜／负／平"],
+    entry.series.map((item) => [
+      item.series,
+      item.opponent,
+      item.games[0] === item.games[1] ? "平局" : item.games[0] > item.games[1] ? "胜" : "负",
+      totals(item.games),
+    ]),
+  );
 }

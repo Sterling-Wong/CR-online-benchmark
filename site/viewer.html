@@ -5,46 +5,290 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>对局回放 · CR Online Benchmark</title>
   <style>
-    :root { color-scheme: dark; font: 16px/1.5 "Instrument Sans", "Noto Sans SC", sans-serif; }
-    body { background: #0e1721; color: #edf3f8; max-width: 970px; margin: auto; padding: 20px; }
-    header, main, .controls { display: flex; flex-wrap: wrap; gap: 16px; }
-    header { align-items: center; justify-content: space-between; margin-bottom: 12px; }
-    [hidden] { display: none !important; }
-    h1, h2, p { margin: 0; }
-    h1 { font-size: 1.45rem; }
-    h2 { font-size: 1rem; }
-    .board { flex: 0 1 360px; min-width: 0; max-width: 450px; }
-    .detail { flex: 1 1 280px; min-width: 0; }
-    canvas { background: #182a34; border: 1px solid #394f5b; border-radius: 8px; width: 100%; display: block; }
-    .score, .controls, label { display: flex; align-items: center; gap: 8px; }
-    .score { justify-content: space-between; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
-    .seat-a { color: #86d5ff; }
-    .seat-b { color: #ffb88a; }
-    .controls { margin-top: 12px; }
-    .position { display: block; margin-top: 12px; }
-    input[type=range] { width: 100%; accent-color: #86d5ff; }
-    #clock { min-width: 7ch; text-align: center; font-variant-numeric: tabular-nums; }
-    button, select, ::file-selector-button {
-      background: #213647; color: #edf3f8; padding: 6px 10px; border: 1px solid #536b7c;
-      border-radius: 5px; font: inherit;
+    :root {
+      color-scheme: dark;
+      font:
+        16px/1.5 "Instrument Sans",
+        "Noto Sans SC",
+        sans-serif;
     }
-    button { cursor: pointer; }
-    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #86d5ff; outline-offset: 2px; }
-    #status, #events-empty { color: #bacbda; }
-    #events { max-height: 540px; overflow: auto; list-style: none; padding: 0; }
-    #events button { display: block; text-align: left; width: 100%; margin-bottom: 4px; }
-    #events button[aria-current=true] { outline: 2px solid #86d5ff; outline-offset: -2px; }
-    time { margin-right: 8px; font-variant-numeric: tabular-nums; }
-    @media (max-width: 695px) { main { display: block; } .detail { margin-top: 24px; } }
+    body {
+      background: #0e1721;
+      color: #edf3f8;
+      max-width: 970px;
+      margin: auto;
+      padding: 20px;
+    }
+    header,
+    main,
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    header {
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 1.45rem;
+    }
+    h2 {
+      font-size: 1rem;
+    }
+    .board {
+      flex: 0 1 360px;
+      min-width: 0;
+      max-width: 450px;
+    }
+    .detail {
+      flex: 1 1 280px;
+      min-width: 0;
+    }
+    canvas {
+      background: #182a34;
+      border: 1px solid #394f5b;
+      border-radius: 8px;
+      width: 100%;
+      display: block;
+    }
+    .score,
+    .controls,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .score {
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    .seat-a {
+      color: #86d5ff;
+    }
+    .seat-b {
+      color: #ffb88a;
+    }
+    .controls {
+      margin-top: 12px;
+    }
+    .position {
+      display: block;
+      margin-top: 12px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #86d5ff;
+    }
+    #clock {
+      min-width: 7ch;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    button,
+    select,
+    ::file-selector-button {
+      background: #213647;
+      color: #edf3f8;
+      padding: 6px 10px;
+      border: 1px solid #536b7c;
+      border-radius: 5px;
+      font: inherit;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid #86d5ff;
+      outline-offset: 2px;
+    }
+    #status,
+    #events-empty {
+      color: #bacbda;
+    }
+    #events {
+      max-height: 540px;
+      overflow: auto;
+      list-style: none;
+      padding: 0;
+    }
+    #events button {
+      display: block;
+      text-align: left;
+      width: 100%;
+      margin-bottom: 4px;
+    }
+    #events button[aria-current="true"] {
+      outline: 2px solid #86d5ff;
+      outline-offset: -2px;
+    }
+    time {
+      margin-right: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 695px) {
+      main {
+        display: block;
+      }
+      .detail {
+        margin-top: 24px;
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 1040px;
+      background: #102b29;
+      color: #eef5e9;
+      margin: auto;
+      padding: clamp(0.75rem, 3vw, 2rem);
+    }
+    header {
+      border-bottom: 1px solid #3e5b4e;
+      padding-bottom: 0.9rem;
+    }
+    header p {
+      font: 600 0.7rem/1.8 monospace;
+      color: #b6eeb5;
+      letter-spacing: 0.15em;
+    }
+    .board,
+    .detail {
+      background: #193832;
+      border: 1px solid #3f5d4e;
+      border-radius: 0.85rem;
+      padding: 0.85rem;
+    }
+    .detail {
+      display: grid;
+      align-content: start;
+      gap: 0.45rem;
+    }
+    .detail h2 {
+      font-size: 0.87rem;
+      color: #cee6c8;
+      margin-top: 0.65rem;
+    }
+    .seat-a {
+      color: #99dcff;
+    }
+    .seat-b {
+      color: #ffc597;
+    }
+    .duelist {
+      padding: 0.55rem 0.7rem;
+      background: #112f29;
+      border-radius: 0.4rem;
+      overflow-wrap: anywhere;
+    }
+    .duelist strong,
+    .duelist span {
+      display: block;
+    }
+    .duelist span,
+    .hint {
+      font-size: 0.78rem;
+      color: #c3d6c8;
+    }
+    .controls {
+      gap: 0.4rem;
+    }
+    .controls button,
+    select,
+    ::file-selector-button,
+    #events button {
+      background: #25483e;
+      border: 1px solid #517064;
+      color: #f1f8ef;
+    }
+    #events {
+      max-height: 17rem;
+      margin: 0.25rem 0;
+    }
+    .position {
+      font-size: 0.85rem;
+    }
+    .score {
+      font-weight: 700;
+    }
+    #economy-chart {
+      border: 0;
+      background: transparent;
+      border-radius: 0;
+      margin: 0.2rem 0;
+    }
+    #events button[aria-current="true"] {
+      outline-color: #a5e9a5;
+    }
+    #status {
+      padding: 1.5rem 1rem;
+      border: 1px dashed #789982;
+      border-radius: 0.6rem;
+    }
+    .dragging {
+      outline: 3px dashed #b4f0a1;
+      outline-offset: -6px;
+    }
+    #speed {
+      color: #fff;
+    }
+    .mode {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    #file {
+      max-width: 100%;
+    }
+    #board {
+      touch-action: manipulation;
+    }
+    .hint kbd {
+      border: 1px solid #58796a;
+      padding: 0 0.2rem;
+      border-radius: 0.2rem;
+    }
+    @media (min-width: 696px) {
+      .board {
+        flex: 0 1 385px;
+      }
+      .detail {
+        flex: 1 1 310px;
+      }
+    }
+    @media (max-width: 695px) {
+      .board {
+        margin: auto;
+      }
+      .detail {
+        margin-top: 0.65rem;
+      }
+      .controls {
+        gap: 0.3rem;
+      }
+    }
   </style>
 </head>
 <body>
   <header>
-    <h1>对局回放</h1>
+    <div><p>CR ARENA / REPLAY</p><h1>对局回放</h1></div>
     <label for="file">打开回放文件</label>
     <input id="file" type="file" accept=".gz,.json,application/gzip,application/json">
   </header>
-  <p id="status" role="status">请选择一个回放文件。</p>
+  <p id="status" role="status">拖放 .json.gz 或 .json 回放文件，也可使用文件选择器。</p>
   <main id="player" hidden>
     <section class="board" aria-label="棋盘和播放控制">
       <div class="score" aria-label="皇冠">
@@ -65,9 +309,13 @@
             <option value="4">4×</option>
           </select>
         </label>
+        <button type="button" id="fullscreen">全屏</button><button type="button" id="share">复制当前帧链接</button>
       </div>
+      <p class="hint"><kbd>空格</kbd> 播停 · <kbd>←</kbd> <kbd>→</kbd> 逐帧 · <kbd>[</kbd> <kbd>]</kbd> 倍速</p>
     </section>
     <section class="detail" aria-label="事件和塔血">
+      <div class="duelist"><strong id="participant-a" class="seat-a"></strong><span id="participant-meta-a"></span></div>
+      <div class="duelist"><strong id="participant-b" class="seat-b"></strong><span id="participant-meta-b"></span></div>
       <h2>对局结果</h2>
       <p id="result"></p>
       <h2>塔血</h2>
@@ -76,13 +324,18 @@
       <h2>已公开卡牌</h2>
       <p id="revealed-a" class="seat-a"></p>
       <p id="revealed-b" class="seat-b"></p>
-      <h2>时间线</h2>
+      <h2>圣水走势估算</h2><p class="hint">根据公开出牌、技能费用和赛制回费速度估算。</p>
+      <canvas id="economy-chart" width="350" height="52" aria-label="双方估算圣水走势，横轴为比赛时间"></canvas>
+      <p id="economy-label" class="hint"></p>
+      <h2>关键事件</h2>
       <p id="events-empty" hidden>无公开出牌或技能事件。</p>
       <ol id="events"></ol>
     </section>
   </main>
+  <script type="application/json" id="public-catalog">{}</script>
   <script>
     "use strict";
+    const publicCatalog = JSON.parse(document.getElementById("public-catalog").textContent);
     const find = (id) => document.getElementById(id);
     const canvas = find("board");
     const ctx = canvas.getContext("2d");
@@ -90,13 +343,33 @@
     const toggle = find("toggle");
     const colors = ["#86d5ff", "#ffb88a"];
     const seats = ["A", "B"];
-    const eventLabels = {play: "出牌", reveal: "揭示牌名", position_revealed: "揭示落点", ability: "技能"};
-    const towerNames = {king: "国王塔", princess_left: "左塔", princess_right: "右塔"};
+    const eventLabels = {
+      play: "出牌",
+      reveal: "揭示牌名",
+      position_revealed: "揭示落点",
+      ability: "技能",
+      tower: "破塔",
+      overtime: "进入加时",
+    };
+    const towerNames = { king: "国王塔", princess_left: "左塔", princess_right: "右塔" };
     const params = new URLSearchParams(location.search);
-    let replay, frameIndex = 0, tick = 0, elapsed = 0, lastPaint = 0, playing = false;
+    let replay,
+      frameIndex = 0,
+      tick = 0,
+      elapsed = 0,
+      lastPaint = 0,
+      playing = false;
     let animationFrame = null;
-    let eventButtons = [], activeEvent = -1, hovered = null, loadGeneration = 0;
-    let revealedCards = [];
+    let eventButtons = [],
+      activeEvent = -1,
+      hovered = null,
+      loadGeneration = 0;
+    let revealedCards = [],
+      timelineEvents = [],
+      economy = [];
+    let airborne = new Set(),
+      shieldMax = new Map(),
+      seatTowers = [null, null];
 
     function clock(ms) {
       const seconds = Math.floor(ms / 1000);
@@ -104,7 +377,8 @@
     }
 
     function latestAt(list, field, value) {
-      let low = 0, high = list.length;
+      let low = 0,
+        high = list.length;
       while (low < high) {
         const mid = (low + high) >> 1;
         if (list[mid][field] <= value) low = mid + 1;
@@ -114,92 +388,316 @@
     }
 
     function point(position) {
-      const {cols, rows, units_per_cell: size} = replay.board;
-      return [position[0] * canvas.width / (cols * size),
-        canvas.height - position[1] * canvas.height / (rows * size)];
+      const { cols, rows, units_per_cell: size } = replay.board;
+      return [
+        (position[0] * canvas.width) / (cols * size),
+        canvas.height - (position[1] * canvas.height) / (rows * size),
+      ];
     }
 
-    function drawBoard(frame, currentEvent) {
-      const {cols, rows} = replay.board;
-      const tile = canvas.width / cols;
-      ctx.fillStyle = "#1b313b";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "#293337";
-      ctx.fillRect(0, 0, canvas.width, canvas.height / 2);
-      ctx.strokeStyle = "#73909a30";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let x = 1; x < cols; x++) { ctx.moveTo(x * tile, 0); ctx.lineTo(x * tile, canvas.height); }
-      for (let y = 1; y < rows; y++) { ctx.moveTo(0, y * tile); ctx.lineTo(canvas.width, y * tile); }
-      ctx.stroke();
-      ctx.fillStyle = "#1c516b";
-      ctx.fillRect(0, canvas.height / 2 - tile / 2, canvas.width, tile);
-      ctx.fillStyle = "#b5aba1";
-      for (const col of [3.5, 14.5]) ctx.fillRect((col - .85) * tile, canvas.height / 2 - tile / 2, 1.7 * tile, tile);
+    const towerTypes = {
+      159000000: ["公主塔", "弓"],
+      159000001: ["炮手", "炮"],
+      159000002: ["匕首公爵夫人", "刃"],
+      159000004: ["皇家厨师", "锅"],
+    };
 
-      for (const row of [...frame.towers, ...frame.entities]) {
-        const [x, y] = point(row.position);
-        const radius = row.tower_kind ? 15 : row.entity_kind === "projectile" ? 3 : 7;
-        ctx.fillStyle = colors[row.owner];
-        ctx.globalAlpha = row.active === false ? .3 : row.entity_kind === "area" ? .55 : .95;
-        ctx.beginPath();
-        if (row.tower_kind || row.entity_kind === "building") {
-          ctx.rect(x - radius, y - radius, radius * 2, radius * 2);
-        } else {
-          ctx.arc(x, y, radius, 0, 2 * Math.PI);
-        }
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        if (row.hitpoints !== null && row.max_hitpoints > 0) {
-          const ratio = Math.max(0, Math.min(1, row.hitpoints / row.max_hitpoints));
-          ctx.fillStyle = "#070d14";
-          ctx.fillRect(x - radius, y - radius - 6, radius * 2, 4);
-          ctx.fillStyle = colors[row.owner];
-          ctx.fillRect(x - radius, y - radius - 6, radius * 2 * ratio, 4);
+    function circle(x, y, radius, fill) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawActor(row) {
+      const [x, ground] = point(row.position);
+      const air = airborne.has(row.name);
+      const tower = Boolean(row.tower_kind);
+      const king = row.tower_kind === "king";
+      const missile = row.entity_kind === "projectile",
+        area = row.entity_kind === "area";
+      const radius = tower ? (king ? 16 : 13) : missile ? 3 : area ? 9 : 8;
+      const y = ground - (air ? 11 : 0);
+      const team = colors[row.owner],
+        outline = row.owner === 0 ? "#0c4473" : "#883c2d";
+      ctx.save();
+      ctx.globalAlpha = row.active === false ? 0.32 : area ? 0.48 : 1;
+      ctx.beginPath();
+      ctx.ellipse(x + 2, ground + 4, radius * 1.05, radius * 0.45, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#1a352b69";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = outline;
+      if (tower || row.entity_kind === "building") {
+        ctx.fillStyle = team;
+        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+        ctx.strokeRect(x - radius, y - radius, radius * 2, radius * 2);
+      } else {
+        circle(x, y, radius, team);
+        ctx.stroke();
+        if (air) {
+          ctx.beginPath();
+          ctx.moveTo(x - 5, y - 1);
+          ctx.lineTo(x - 15, y - 7);
+          ctx.lineTo(x - 9, y + 2);
+          ctx.moveTo(x + 5, y - 1);
+          ctx.lineTo(x + 15, y - 7);
+          ctx.lineTo(x + 9, y + 2);
+          ctx.strokeStyle = "#f5fff1";
+          ctx.stroke();
         }
       }
-      if (currentEvent?.position && tick - currentEvent.tick <= 12) {
-        const [x, y] = point(currentEvent.position);
-        ctx.strokeStyle = colors[currentEvent.owner];
+      if (tower) {
+        const troop = row.tower_troop_id ?? seatTowers[row.owner];
+        const sigil = king ? "王" : (towerTypes[troop]?.[1] ?? "塔");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "bold " + (king ? 22 : 15) + "px sans-serif";
+        ctx.fillStyle = outline;
+        ctx.fillText(sigil, x, y);
+      } else if (!missile && !area) {
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        const label =
+          row.name
+            .replace(/_.*$/, "")
+            .match(/[A-Z][a-z0-9]*/g)
+            ?.slice(0, 2)
+            .map((s) => s[0])
+            .join("") || row.name.slice(0, 2);
+        ctx.fillStyle = "#09282c";
+        ctx.fillText(label, x, y + 3);
+      }
+      if (row.hitpoints != null && row.max_hitpoints > 0) {
+        const hp = Math.max(0, Math.min(1, row.hitpoints / row.max_hitpoints));
+        ctx.fillStyle = "#15271f";
+        ctx.fillRect(x - radius, y - radius - 5, radius * 2, 3);
+        ctx.fillStyle = hp < 0.25 ? "#ffbd64" : "#bff0a8";
+        ctx.fillRect(x - radius, y - radius - 5, radius * 2 * hp, 3);
+        if (row.shield > 0) {
+          ctx.fillStyle = "#7ee6ff";
+          ctx.fillRect(
+            x - radius,
+            y - radius - 9,
+            Math.max(2, (radius * 2 * row.shield) / (shieldMax.get(row.name) || row.shield)),
+            3,
+          );
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawBoard(frame) {
+      const { cols, rows } = replay.board,
+        tile = canvas.width / cols;
+      for (let y = 0; y < rows; y++)
+        for (let x = 0; x < cols; x++) {
+          ctx.fillStyle =
+            y < rows / 2 ? ["#71935e", "#7c9e64"][(x + y) % 2] : ["#5b9067", "#65996d"][(x + y) % 2];
+          ctx.fillRect(x * tile, y * tile, tile, tile);
+        }
+      const river = canvas.height / 2 - tile;
+      ctx.fillStyle = "#347e90";
+      ctx.fillRect(0, river, canvas.width, 2 * tile);
+      ctx.fillStyle = "#77bec2";
+      ctx.fillRect(0, river + 2, canvas.width, 3);
+      ctx.fillRect(0, river + 2 * tile - 5, canvas.width, 3);
+      for (const col of [3.5, 14.5]) {
+        const left = (col - 1.12) * tile;
+        ctx.fillStyle = "#805d42";
+        ctx.fillRect(left, river - 4, 2.24 * tile, tile * 2 + 8);
+        ctx.fillStyle = "#e5c18f";
+        for (let y = river - 2; y < river + 2 * tile; y += 7) ctx.fillRect(left + 3, y, 2.24 * tile - 6, 5);
+      }
+      frame.towers.forEach(drawActor);
+      const layers = [[], [], []];
+      for (const unit of frame.entities)
+        layers[unit.entity_kind === "projectile" ? 2 : airborne.has(unit.name) ? 1 : 0].push(unit);
+      layers.forEach((layer) => layer.forEach(drawActor));
+      const last = latestAt(replay.events, "tick", tick);
+      for (let i = last; i >= 0 && tick - replay.events[i].tick <= 14; i--) {
+        const ev = replay.events[i];
+        if (!ev.position) continue;
+        const [x, y] = point(ev.position),
+          age = (tick - ev.tick) / 15;
+        const radius = replay.card_stats?.[ev.card_id]?.radius;
+        ctx.save();
+        ctx.globalAlpha = 0.8 * (1 - age);
+        ctx.strokeStyle = colors[ev.owner];
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(x, y, 18, 0, 2 * Math.PI);
+        ctx.arc(x, y, radius > 0 ? (tile * radius) / replay.board.units_per_cell : 10 + age * 16, 0, Math.PI * 2);
         ctx.stroke();
+        if (radius > 0) {
+          ctx.globalAlpha *= 0.22;
+          ctx.fillStyle = colors[ev.owner];
+          ctx.fill();
+        }
+        ctx.restore();
       }
       if (hovered) {
         const marker = [...frame.towers, ...frame.entities].reverse().find((row) => {
           const [x, y] = point(row.position);
-          return Math.hypot(x - hovered[0], y - hovered[1]) < 16;
+          return Math.hypot(x - hovered[0], y - hovered[1] - (airborne.has(row.name) ? 11 : 0)) < 16;
         });
         if (marker) {
-          const tooltip = marker.name + (marker.hitpoints === null ? "" : " · " + marker.hitpoints);
-          ctx.font = "15px sans-serif";
-          const width = Math.ceil(ctx.measureText(tooltip).width) + 16;
-          const x = Math.max(0, Math.min(canvas.width - width, hovered[0] + 8));
-          const y = Math.max(24, hovered[1] - 16);
-          ctx.fillStyle = "#0b1420";
-          ctx.fillRect(x, y - 22, width, 26);
-          ctx.fillStyle = "#edf3f8";
-          ctx.fillText(tooltip, x + 8, y - 4);
+          const label =
+            marker.name +
+            (marker.hitpoints == null ? "" : " · HP " + marker.hitpoints) +
+            (marker.shield > 0 ? " · 护盾 " + marker.shield : "");
+          ctx.font = "14px sans-serif";
+          const width = ctx.measureText(label).width + 12;
+          const x = Math.max(0, Math.min(canvas.width - width, hovered[0] + 8)),
+            y = Math.max(23, hovered[1] - 12);
+          ctx.fillStyle = "#122e2d";
+          ctx.fillRect(x, y - 18, width, 23);
+          ctx.fillStyle = "white";
+          ctx.fillText(label, x + 6, y - 2);
         }
+      }
+    }
+
+    function buildTimeline(data) {
+      const events = [...data.events];
+      const broken = new Set();
+      for (let i = 1; i < data.frames.length; i++) {
+        const frame = data.frames[i],
+          prev = data.frames[i - 1];
+        const overtime = (f) => f.phase === "overtime" || (!f.phase && f.elapsed_ms >= 180000);
+        if (overtime(frame) && !overtime(prev) && (frame.phase === "overtime" || i < data.frames.length - 1))
+          events.push({ kind: "overtime", tick: frame.tick });
+        for (const tower of frame.towers) {
+          const key = tower.owner + "/" + tower.entity_id;
+          if (tower.hitpoints === 0 && !broken.has(key)) {
+            broken.add(key);
+            events.push({
+              kind: "tower",
+              owner: tower.owner,
+              tick: frame.tick,
+              name: towerNames[tower.tower_kind],
+            });
+          }
+        }
+      }
+      return events.sort((a, b) => a.tick - b.tick);
+    }
+
+    function buildEconomy(data) {
+      const points = [];
+      const available = [data.initial_elixir, data.initial_elixir],
+        spent = [0, 0];
+      let cursor = 0,
+        last = 0;
+      function regenerate(ms, multiplier) {
+        for (let side = 0; side < 2; side++)
+          if (Number.isFinite(available[side]) && data.base_bar_ms > 0)
+            available[side] = Math.min(10, available[side] + (ms * 10 * multiplier) / data.base_bar_ms);
+      }
+      for (const frame of data.frames) {
+        const multiplier =
+          frame.elixir_multiplier ||
+          (frame.elapsed_ms <= 120000 ? 1 : frame.elapsed_ms <= 240000 ? 2 : 28000 / 9300);
+        while (cursor < data.events.length && data.events[cursor].tick <= frame.tick) {
+          const ev = data.events[cursor++];
+          if (!["play", "reveal", "ability"].includes(ev.kind)) continue;
+          const t = frame.tick ? (frame.elapsed_ms * ev.tick) / frame.tick : 0;
+          regenerate(Math.max(0, t - last), multiplier);
+          last = t;
+          const stats = data.card_stats?.[ev.card_id];
+          const variable = data.card_names?.[ev.card_id] === "Mirror";
+          const cost =
+            ev.cost ??
+            (ev.kind === "ability" ? publicCatalog.abilities?.[ev.ability_id] : variable ? null : stats?.cost);
+          if (Number.isFinite(cost) && cost >= 0) {
+            spent[ev.owner] += cost;
+            if (Number.isFinite(available[ev.owner]))
+              available[ev.owner] = Math.max(0, available[ev.owner] - cost);
+          } else available[ev.owner] = null;
+        }
+        regenerate(Math.max(0, frame.elapsed_ms - last), multiplier);
+        last = frame.elapsed_ms;
+        points.push({ available: [...available], spent: [...spent] });
+      }
+      return points;
+    }
+
+    function drawEconomy() {
+      const chart = find("economy-chart"),
+        g = chart.getContext("2d");
+      const { width, height } = chart;
+      g.clearRect(0, 0, width, height);
+      g.strokeStyle = "#48665c";
+      g.lineWidth = 1;
+      for (const y of [3, height / 2, height - 4]) {
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(width, y);
+        g.stroke();
+      }
+      for (let side = 0; side < 2; side++) {
+        g.strokeStyle = colors[side];
+        g.lineWidth = 2;
+        g.beginPath();
+        const stride = Math.max(1, Math.floor(replay.frames.length / width));
+        let drawing = false;
+        for (let i = 0; i <= frameIndex; i += stride) {
+          const value = economy[i].available[side];
+          if (!Number.isFinite(value)) {
+            drawing = false;
+            continue;
+          }
+          const x = (width * replay.frames[i].tick) / Math.max(1, replay.result.tick),
+            y = height - 4 - ((height - 8) * value) / 10;
+          if (drawing) g.lineTo(x, y);
+          else g.moveTo(x, y);
+          drawing = true;
+        }
+        g.stroke();
       }
     }
 
     function paint() {
       const frame = replay.frames[frameIndex];
-      const eventIndex = latestAt(replay.events, "tick", tick);
-      drawBoard(frame, replay.events[eventIndex]);
+      const eventIndex = latestAt(timelineEvents, "tick", tick);
+      drawBoard(frame);
       find("clock").textContent = clock(elapsed);
       ["a", "b"].forEach((side, owner) => {
         find("score-" + side).textContent = seats[owner] + " 席 " + frame.crowns[owner];
         const towers = frame.towers.filter((row) => row.owner === owner);
-        find("tower-" + side).textContent = seats[owner] + " 席 · " + towers
-          .map((row) => towerNames[row.tower_kind] + " " + (row.hitpoints ?? "未知")).join("　");
-        const visible = [...revealedCards[owner]].filter(([, firstTick]) => firstTick <= tick)
+        find("tower-" + side).textContent =
+          seats[owner] +
+          " 席 · " +
+          towers
+            .map(
+              (row) =>
+                (row.tower_kind === "king"
+                  ? towerNames.king
+                  : towerTypes[row.tower_troop_id ?? seatTowers[owner]]?.[0] || towerNames[row.tower_kind]) +
+                " " +
+                (row.hitpoints ?? "未知"),
+            )
+            .join("　");
+        const visible = [...revealedCards[owner]]
+          .filter(([, firstTick]) => firstTick <= tick)
           .map(([id]) => replay.card_names?.[id] ?? id);
-        find("revealed-" + side).textContent = seats[owner] + " 席 · " +
+        find("revealed-" + side).textContent =
+          seats[owner] +
+          " 席 · " +
+          visible.length +
+          "/8 · " +
           (visible.length ? visible.join(" · ") : "尚无公开卡牌");
       });
+      drawEconomy();
+      const balance = economy[frameIndex];
+      find("economy-label").textContent = [0, 1]
+        .map(
+          (side) =>
+            seats[side] +
+            " 席 " +
+            (Number.isFinite(balance.available[side]) ? balance.available[side].toFixed(1) : "未知") +
+            " / 10",
+        )
+        .join("　");
       seek.value = tick;
       seek.setAttribute("aria-valuetext", clock(elapsed) + " · tick " + tick);
       if (eventIndex !== activeEvent) {
@@ -214,8 +712,10 @@
       frameIndex = latestAt(replay.frames, "tick", tick);
       const frame = replay.frames[frameIndex];
       const next = replay.frames[frameIndex + 1];
-      elapsed = next ? frame.elapsed_ms + (tick - frame.tick) * (next.elapsed_ms - frame.elapsed_ms)
-        / (next.tick - frame.tick) : frame.elapsed_ms;
+      elapsed = next
+        ? frame.elapsed_ms +
+          ((tick - frame.tick) * (next.elapsed_ms - frame.elapsed_ms)) / (next.tick - frame.tick)
+        : frame.elapsed_ms;
       paint();
     }
 
@@ -238,8 +738,11 @@
         tick = frame.tick;
         pause();
       } else {
-        tick = frame.tick + Math.floor((elapsed - frame.elapsed_ms) * (next.tick - frame.tick)
-          / (next.elapsed_ms - frame.elapsed_ms));
+        tick =
+          frame.tick +
+          Math.floor(
+            ((elapsed - frame.elapsed_ms) * (next.tick - frame.tick)) / (next.elapsed_ms - frame.elapsed_ms),
+          );
       }
       paint();
       if (playing) animationFrame = requestAnimationFrame(animate);
@@ -258,33 +761,62 @@
       const bytes = new Uint8Array(buffer);
       const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
       if (!isGzip) return JSON.parse(new TextDecoder().decode(bytes));
-      if (typeof DecompressionStream === "undefined") throw new Error("请用支持 gzip 解压的浏览器，或先解压回放文件。");
+      if (typeof DecompressionStream === "undefined")
+        throw new Error("请用支持 gzip 解压的浏览器，或先解压回放文件。");
       const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
       return JSON.parse(await new Response(stream).text());
     }
 
     function openReplay(data, initialTick, expectedId) {
-      if (data?.schema !== "cr-benchmark.replay.v1" || data.board?.cols !== 18 || data.board?.rows !== 32
-          || data.board?.units_per_cell !== 1000 || !Array.isArray(data.frames) || !Array.isArray(data.events)
-          || data.frames[0]?.tick !== 0 || data.frames.at(-1)?.tick !== data.result?.tick
-          || (expectedId && expectedId !== data.match_id)) {
+      if (
+        data?.schema !== "cr-benchmark.replay.v1" ||
+        data.board?.cols !== 18 ||
+        data.board?.rows !== 32 ||
+        data.board?.units_per_cell !== 1000 ||
+        !Array.isArray(data.frames) ||
+        !Array.isArray(data.events) ||
+        data.frames[0]?.tick !== 0 ||
+        data.frames.at(-1)?.tick !== data.result?.tick ||
+        (expectedId && expectedId !== data.match_id)
+      ) {
         throw new Error("回放版本、棋盘或终局索引无效。");
       }
       replay = data;
+      data.card_stats ??= publicCatalog.cards || {};
+      // Ranked v1 archives used the locked Default timeline before these optional fields were recorded.
+      data.initial_elixir ??= 6;
+      data.base_bar_ms ??= 28000;
+      airborne = new Set(data.flying_names || publicCatalog.flying || []);
+      shieldMax = new Map();
+      seatTowers = [null, null];
+      for (const frame of data.frames)
+        for (const unit of frame.entities) {
+          if (unit.shield > (shieldMax.get(unit.name) || 0)) shieldMax.set(unit.name, unit.shield);
+        }
+      showParticipants(data.participants || []);
+      find("share").textContent = "复制当前帧链接";
+      find("share").hidden = !params.has("replay");
+      find("fullscreen").hidden = !document.fullscreenEnabled;
+      timelineEvents = buildTimeline(data);
+      economy = buildEconomy(data);
       find("result").textContent = data.result.winner === null ? "平局" : seats[data.result.winner] + " 席胜";
       seek.max = data.result.tick;
       revealedCards = [new Map(), new Map()];
       for (const event of data.events) {
         const cards = revealedCards[event.owner];
-        if (cards && ["play", "reveal", "position_revealed"].includes(event.kind) &&
-            event.card_id != null && !cards.has(event.card_id)) {
+        if (
+          cards &&
+          ["play", "reveal", "position_revealed"].includes(event.kind) &&
+          event.card_id != null &&
+          !cards.has(event.card_id)
+        ) {
           cards.set(event.card_id, event.tick);
         }
       }
       const timeline = find("events");
       const items = document.createDocumentFragment();
       activeEvent = -1;
-      eventButtons = data.events.map((event) => {
+      eventButtons = timelineEvents.map((event) => {
         const row = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
@@ -293,7 +825,8 @@
         label.textContent = clock(frame.elapsed_ms);
         const card = data.card_names?.[event.card_id] ?? event.card_id ?? "";
         const suffix = event.ability_id ? " · " + event.ability_id : "";
-        const description = seats[event.owner] + " · " + eventLabels[event.kind] + " · " + card + suffix;
+        const description =
+          [seats[event.owner], eventLabels[event.kind], event.name || card].filter(Boolean).join(" · ") + suffix;
         button.append(label, document.createTextNode(description));
         button.addEventListener("click", () => jump(event.tick, true));
         row.append(button);
@@ -304,6 +837,16 @@
       find("events-empty").hidden = eventButtons.length > 0;
       find("player").hidden = false;
       jump(initialTick, false);
+    }
+
+    function showParticipants(participants) {
+      ["a", "b"].forEach((id, side) => {
+        const bot = participants[side] || {};
+        find("participant-" + id).textContent = seats[side] + " 席 · " + (bot.name || "历史选手");
+        find("participant-meta-" + id).textContent = [{ code: "C++20", model: "ONNX" }[bot.track], bot.model]
+          .filter(Boolean)
+          .join(" / ");
+      });
     }
 
     async function load(read, initialTick = 0, expectedId = null) {
@@ -318,6 +861,18 @@
         if (generation !== loadGeneration) return;
         openReplay(data, initialTick, expectedId);
         status.hidden = true;
+        if (expectedId && !data.participants?.length) {
+          try {
+            const receipt = await fetch("receipts/" + expectedId + ".json").then((v) => (v.ok ? v.json() : null));
+            if (generation === loadGeneration && receipt?.match_id === expectedId) {
+              showParticipants(receipt.spec.bots);
+              seatTowers = (receipt.spec.decks || []).map((d) => d.sc?.[0]?.d);
+              paint();
+            }
+          } catch {
+            /* Older downloads may consist only of a replay. */
+          }
+        }
       } catch (error) {
         if (generation !== loadGeneration) return;
         find("player").hidden = true;
@@ -327,11 +882,63 @@
 
     find("file").addEventListener("change", (event) => {
       if (event.target.files[0]) {
-        params.delete("replay");
-        load(() => event.target.files[0].arrayBuffer());
+        openFile(event.target.files[0]);
       }
     });
-    seek.addEventListener("input", () => jump(Number(seek.value), false));
+    function openFile(file) {
+      params.delete("replay");
+      params.delete("tick");
+      if (location.protocol !== "file:") history.replaceState(null, "", location.pathname);
+      load(() => file.arrayBuffer());
+    }
+    for (const eventName of ["dragover", "drop"])
+      document.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        if (eventName === "dragover") document.body.classList.add("dragging");
+        else {
+          document.body.classList.remove("dragging");
+          const file = event.dataTransfer.files[0];
+          if (file) openFile(file);
+        }
+      });
+    document.addEventListener("dragleave", () => document.body.classList.remove("dragging"));
+    find("fullscreen").onclick = async () => {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    };
+    find("share").onclick = async () => {
+      jump(tick, true);
+      try {
+        await navigator.clipboard.writeText(location.href);
+        find("share").textContent = "已复制链接";
+      } catch {
+        window.prompt("复制当前帧链接", location.href);
+      }
+    };
+    document.addEventListener("keydown", (ev) => {
+      if (!replay || ev.altKey || ev.ctrlKey || ev.metaKey || ev.target.matches("input,select,textarea,button,a"))
+        return;
+      if (ev.code === "Space") toggle.click();
+      else if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+        const step = ev.key === "ArrowLeft" ? -1 : 1;
+        const next = Math.max(
+          0,
+          Math.min(
+            replay.frames.length - 1,
+            frameIndex + (step < 0 && replay.frames[frameIndex].tick < tick ? 0 : step),
+          ),
+        );
+        jump(replay.frames[next].tick, true);
+      } else if (ev.key === "[" || ev.key === "]") {
+        const speed = find("speed");
+        speed.selectedIndex = Math.max(
+          0,
+          Math.min(speed.length - 1, speed.selectedIndex + (ev.key === "]" ? 1 : -1)),
+        );
+      } else return;
+      ev.preventDefault();
+    });
+    seek.addEventListener("input", () => jump(Number(seek.value), true));
     toggle.addEventListener("click", () => {
       if (playing) return pause();
       if (tick >= replay.result.tick) goTo(0);
@@ -342,8 +949,10 @@
     });
     canvas.addEventListener("pointermove", (event) => {
       const bounds = canvas.getBoundingClientRect();
-      hovered = [(event.clientX - bounds.left) * canvas.width / bounds.width,
-        (event.clientY - bounds.top) * canvas.height / bounds.height];
+      hovered = [
+        ((event.clientX - bounds.left) * canvas.width) / bounds.width,
+        ((event.clientY - bounds.top) * canvas.height) / bounds.height,
+      ];
       paint();
     });
     canvas.addEventListener("pointerleave", () => {
@@ -356,11 +965,15 @@
       const match = /^replays\/([0-9a-f]{64})\.json\.gz$/.exec(requested);
       if (match) {
         const start = params.get("tick") ?? "0";
-        load(async () => {
-          const response = await fetch(requested);
-          if (!response.ok) throw new Error("读取回放失败（HTTP " + response.status + "）。");
-          return response.arrayBuffer();
-        }, /^\d{1,8}$/.test(start) ? Number(start) : 0, match[1]);
+        load(
+          async () => {
+            const response = await fetch(requested);
+            if (!response.ok) throw new Error("读取回放失败（HTTP " + response.status + "）。");
+            return response.arrayBuffer();
+          },
+          /^\d{1,8}$/.test(start) ? Number(start) : 0,
+          match[1],
+        );
       } else {
         find("status").textContent = "回放链接格式无效。";
       }

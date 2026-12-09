@@ -81,7 +81,7 @@ def read_receipt(path):
 
 def publish(runtime, output, season=portal.PREVIEW_SEASON, *, boards=None):
     from .history import series_for
-    from .replay import publish_replay
+    from .replay import publish_replay, viewer_document
 
     if season not in portal.SEASONS:
         raise ValueError(f"unknown season: {season}")
@@ -151,8 +151,9 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON, *, boards=None):
             write(output / "receipts" / (mid + ".json"), receipt, public=True)
 
         assets = ROOT / "site"
-        for name in ("portal.js", "viewer.html"):
+        for name in ("portal.js", "portal.css"):
             atomic(output / name, (assets / name).read_bytes(), public=True)
+        atomic(output / "viewer.html", viewer_document(), public=True)
         template = (assets / "template.html").read_text()
         matches = portal.resolve_official_history(matches, official_versions.values())
         atomic(output / "matches.csv", buf.getvalue().encode(), public=True)

@@ -29,7 +29,7 @@ def run(job, folder):
 
     spec = job["spec"]
     seat_limits = spec.get("seat_limits", [LIMITS, LIMITS])
-    replay = Replay(records.digest(spec)) if spec.get("replay_public", True) else None
+    replay = Replay(records.digest(spec), spec["bots"]) if spec.get("replay_public", True) else None
     transcript = hashlib.sha256()
     seats = []
     states = [SeatProtocol(i) for i in range(2)]

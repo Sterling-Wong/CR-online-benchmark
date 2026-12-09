@@ -1,4 +1,5 @@
 """Export and publish the spectator projection of a completed match."""
+from functools import lru_cache
 import gzip
 import hashlib
 import json
@@ -26,9 +27,31 @@ def pick(row, fields):
     return {key: row[key] for key in fields}
 
 
+@lru_cache(maxsize=1)
+def spectator_catalog():
+    """Public catalog used by new exports and the historical replay viewer."""
+    stats = json.loads((records.ROOT / "seasons/s2-deckbuild/cards_stats.json").read_bytes())
+    cards = {}
+    abilities = {}
+    for base in stats["cards"].values():
+        for form in base["forms"].values():
+            cards[form["id"]] = {"cost": form["cost"], "radius": form["spell_radius"]}
+            if ability := form.get("ability"):
+                abilities[ability["id"]] = ability["cost"]
+    return {"cards": cards, "abilities": abilities, "flying": stats.get("airborne_units", [])}
+
+
+def viewer_document():
+    template = (records.ROOT / "site/viewer.html").read_text()
+    catalog = json.dumps(spectator_catalog(), ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
+    return template.replace('id="public-catalog">{}</script>', f'id="public-catalog">{catalog}</script>').encode()
+
+
 class Replay:
-    def __init__(self, match_id):
+    def __init__(self, match_id, bots=()):
         self.match_id = match_id
+        self.participants = [{key: bot[key] for key in ("name", "model", "track") if bot.get(key)}
+                             for bot in bots]
         self.frames = []
         self.events = []
         self.towers = {}
@@ -47,7 +70,10 @@ class Replay:
             for event in events[self.cursors[viewer]:]:
                 kind = PLAY_EVENTS.get(event["event_type"])
                 if event["owner"] == 1 - viewer and kind:
-                    self.events.append(dict(kind=kind, **pick(event, ("owner", "tick", "card_id", "position"))))
+                    public = dict(kind=kind, **pick(event, ("owner", "tick", "card_id", "position")))
+                    if (cost := event.get("data", {}).get("effective_cost")) is not None:
+                        public["cost"] = cost
+                    self.events.append(public)
             self.cursors[viewer] = len(events)
 
         if self.frames and tick - self.frames[-1]["tick"] < FRAME_INTERVAL and not terminal:
@@ -58,13 +84,15 @@ class Replay:
             owner = 1 - viewer
             for row in view["towers"]:
                 if row["owner"] == owner:
-                    towers[(owner, row["entity_id"])] = pick(row, TOWER_FIELDS)
-            entities.extend(pick(row, ENTITY_FIELDS) for row in view["entities"] if row["owner"] == owner)
+                    towers[(owner, row["entity_id"])] = {**pick(row, TOWER_FIELDS),
+                                                            "tower_troop_id": row.get("tower_troop_id")}
+            entities.extend({**pick(row, ENTITY_FIELDS), "shield": row.get("shield")} for row in view["entities"] if row["owner"] == owner)
         for key in self.towers.keys() - towers.keys():
             # The engine can remove the tower's row on destruction. Retain its footprint.
             towers[key] = {**self.towers[key], "active": False, "hitpoints": 0}
         self.towers = towers
         self.frames.append(dict(tick=tick, elapsed_ms=first["time"]["elapsed_ms"],
+                                phase=first.get("phase"), elixir_multiplier=first["time"].get("elixir_multiplier"),
                                 crowns=[row["crowns"] for row in first["players"]],
                                 towers=[towers[key] for key in sorted(towers)],
                                 entities=sorted(entities, key=lambda row: (row["owner"], row["entity_id"]))))
@@ -72,22 +100,37 @@ class Replay:
     def export(self, folder, result, attempts):
         from engine.catalog import load_catalog
         from engine.runtime import tables_path
+        from engine.season import RANKED_MODE
 
         # Skill events come from executed commands. The seat's source entity ID and
         # pending commands are private, so the timeline receives the public activation only.
+        catalog = spectator_catalog()
         for action in attempts:
             if action["kind"] == "activate_ability" and action["status"] == "executed":
-                self.events.append(dict(tick=action["due"] + 1, owner=action["owner"],
-                                        kind="ability", card_id=action["card"],
-                                        ability_id=action["ability_id"], position=None))
+                activation = dict(tick=action["due"] + 1, owner=action["owner"], kind="ability",
+                                  card_id=action["card"], ability_id=action["ability_id"], position=None)
+                if (cost := catalog["abilities"].get(action["ability_id"])) is not None:
+                    activation["cost"] = cost
+                self.events.append(activation)
         events = sorted(self.events, key=lambda item: item["tick"])
         revealed = {item["card_id"] for item in events}
-        cards, _, _, _ = load_catalog(tables_path())
+        cards, _, modes, timelines = load_catalog(tables_path())
+        timeline = timelines.get(modes.get(RANKED_MODE[0]), {})
+        # Store only static attributes of names the spectator actually saw.
+        entities = {row["name"] for frame in self.frames for row in frame["entities"]}
+        flying = sorted(entities.intersection(catalog["flying"]))
+        spells = {card: catalog["cards"][card] for card in revealed if card in catalog["cards"]}
+        for card, cost in cards.values():
+            if card in revealed:
+                spells.setdefault(card, {"cost": cost})
         names = {card_id: name for name, (card_id, _) in cards.items() if card_id in revealed}
         replay = dict(schema=SCHEMA, match_id=self.match_id,
                       board=dict(cols=COLS, rows=ROWS, units_per_cell=1000),
                       result=pick(result, ("winner", "tick", "crowns", "finish")),
-                      frames=self.frames, events=events, card_names=names)
+                      frames=self.frames, events=events, card_names=names,
+                      participants=self.participants, flying_names=flying, card_stats=spells,
+                      initial_elixir=timeline.get("StartingElixir"),
+                      base_bar_ms=(timeline.get("ElixirFullBarMS") or [None])[0])
         compressed = gzip.compress(records.canonical(replay), mtime=0)
         records.atomic(folder / FILE, compressed)
         return dict(schema=SCHEMA, sha256=hashlib.sha256(compressed).hexdigest())

@@ -12,7 +12,7 @@ SEASONS = {PREVIEW_SEASON: "S1 固定卡组榜", "s2-deckbuild": "S2 决斗榜"}
 VERSION_FIELDS = ("pr", "commit", "author", "slug", "name", "method", "sha256", "status",
                   "match_id", "reason", "season", "duplicate_of", "updated_at", "track",
                   "written_by", "model", "tool", "based_on", "description", "notes", "lineup", "entrypoint",
-                  "strategy_sha256", "stage")
+                  "strategy_sha256", "stage", "submission_path")
 SUBMISSION_TRACKS = ("code", "model")
 OPERATION_KINDS = {"withdrawal", "reinstatement", "retest", "appeal", "referee_change"}
 
@@ -123,10 +123,28 @@ def resolve_official_history(matches, official_versions):
     return [{**match, "bots": [resolve(bot) for bot in match["bots"]]} for match in matches]
 
 
+def official_benchmarks():
+    """Frozen calibration rows are visual references and never occupy participant ranks."""
+    from .anchors import load_anchors
+    from .records import ROOT
+
+    seasons = {}
+    for key, season in (("s1", PREVIEW_SEASON), ("s2", "s2-deckbuild")):
+        rows = []
+        for anchor in load_anchors(season)["anchors"]:
+            package = anchor["package"]
+            meta = json.loads((ROOT / package / "meta.json").read_bytes())
+            low, high = anchor.get("calibration_ci", [None, None])
+            rows.append({"id": package.split("/")[-1], "name": meta["name"], "track": meta["track"],
+                         "rating": anchor["rating"], "low": low, "high": high})
+        seasons[key] = rows
+    return seasons
+
+
 def html_data(season, matches, jobs, entries, boards=None):
     data = {
         "season": season, "title": SEASONS[season], "matches": matches, "operations": entries,
-        "leaderboard": boards or {},
+        "leaderboard": boards or {}, "benchmarks": official_benchmarks(),
         "versions": [
             {**job, "id": bot_id(job) if job.get("slug") else None} for job in jobs
         ],
