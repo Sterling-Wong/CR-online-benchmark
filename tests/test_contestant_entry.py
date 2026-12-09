@@ -31,7 +31,7 @@ class ContestantCheckTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.package = self.root / "submissions/Alice__first-v2"
-        copytree(ROOT / "workspace/templates/rule", self.package)
+        copytree(ROOT / "workspace/templates/onnx", self.package)
         copytree(ROOT / "bots/weak", self.root / "bots/weak")
         self.stdout = io.StringIO()
         self.stderr = io.StringIO()

@@ -7,7 +7,8 @@ from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from referee import packages
+from referee import history, packages
+from referee.compiler import COMPILER_TAG
 from referee.deckbuild import S0, S2, submitted_deck
 from referee.records import ROOT, RUNTIME, digest
 from referee.submission import evaluate_pr
@@ -33,12 +34,16 @@ def main():
         git("-C", "fork", "push", "-q", "../upstream", "HEAD:refs/heads/main")
         git("clone", "-q", "-b", "main", "upstream", "trusted")
         for number, (label, template, season) in enumerate(
-                (("rule", "rule", S0), ("onnx", "onnx", S0), ("deck", "rule", S2)), 1):
+                (("broken", "bots/cpp_baseline", S0), ("code", "bots/cpp_baseline", S0),
+                 ("model", "workspace/templates/onnx", S0),
+                 ("deck", "bots/cpp_baseline", S2)), 1):
             git("-C", "fork", "switch", "-q", "-c", label, base)
             slug = "fixture__" + label
             folder = Path("fork/submissions") / slug
-            shutil.copytree(ROOT / "workspace/templates" / template, folder,
+            shutil.copytree(ROOT / template, folder,
                             ignore=shutil.ignore_patterns("__pycache__"))
+            if label == "broken":
+                (folder / "bot.cpp").write_text('#error "intentional compiler diagnostic"\n')
             if season == S2:
                 shutil.copyfile(ROOT / "seasons" / S2 / "example-deck.json", folder / "deck.json")
             git("-C", "fork", "add", "submissions/" + slug)
@@ -51,19 +56,30 @@ def main():
                 git("fetch", "--no-tags", "origin", ref)
                 assert git("rev-parse", "FETCH_HEAD") == head
                 args = (base, head, "fixture", number)
-                options = dict(runtime=runtime, public=site, image=IMAGE_TAG)
+                options = dict(runtime=runtime, public=site, image=IMAGE_TAG,
+                               compiler_image=os.getenv("CR_TEST_COMPILER_IMAGE", COMPILER_TAG))
                 result = evaluate_pr(*args, **options)
-                if result["status"] != "completed":
+                if label == "broken":
+                    assert result["status"] == "bot_fault"
+                    assert result["fault"] == {"code": "compile_error", "seat": 0}
+                elif result["status"] != "completed":
                     raise RuntimeError(result.get("fault"))
+                track = "model" if label == "model" else "code"
+                assert [bot["track"] for bot in result["spec"]["bots"]] == [track, track]
                 assert evaluate_pr(*args, **options)["sha256"] == result["sha256"]
+            archive = Path(temp) / "archives" / f"pr-{number}-{head}.zip"
+            history.pack(runtime, archive, number, head, "fixture")
+            history.restore(Path(temp) / "restored", archive)
             if season == S2:
                 expected = submitted_deck((folder / "deck.json").read_bytes())
                 assert result["spec"]["deck_versions"][0] == digest(expected)
                 assert result["spec"]["decks"][0] == expected
             versions = json.loads((site / "versions.json").read_bytes())
-            assert any(v["commit"] == head and v["status"] == "completed" for v in versions)
+            expected_status = "failed" if label == "broken" else "completed"
+            assert any(v["commit"] == head and v["status"] == expected_status and v["track"] == track
+                       for v in versions)
             assert all(v.get("season", S0) == season for v in versions)
-            print(label, head, result["match_id"], result["result"], flush=True)
+            print(label, head, result["match_id"], result.get("result") or result["fault"], flush=True)
         # Advance the same fork ref after approval. An old event must fail the workflow SHA check.
         (folder / "deck.json").write_text('{"schema":"cr.deck.v1","cards":[],"tower":159000000}')
         git("-C", "fork", "add", "submissions/" + slug)

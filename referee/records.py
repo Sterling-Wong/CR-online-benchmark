@@ -95,7 +95,7 @@ def publish(runtime, output, season="s0-preview"):
         withdrawn = portal.withdrawn_matches(entries)
         fields = ("match_id", "status", "a", "a_version", "b", "b_version", "deck_a", "deck_b",
                   "seed", "winner", "tick", "fault", "sha256", "deck_a_version", "deck_b_version",
-                  "withdrawn")
+                  "withdrawn", "track_a", "track_b")
         buf = io.StringIO()
         writer = csv.DictWriter(buf, fieldnames=fields)
         writer.writeheader()
@@ -124,7 +124,8 @@ def publish(runtime, output, season="s0-preview"):
                           winner=match["winner"], tick=receipt.get("result", {}).get("tick"),
                           fault=receipt.get("fault", {}).get("code", ""), sha256=receipt["sha256"],
                           deck_a_version=decks[0]["version"], deck_b_version=decks[1]["version"],
-                          withdrawn=match["withdrawn"])
+                          withdrawn=match["withdrawn"], track_a=bots[0].get("track", ""),
+                          track_b=bots[1].get("track", ""))
             # Neutralize spreadsheet formulas in user-controlled display names.
             for key in ("a", "b"):
                 if record[key].lstrip().startswith(("=", "+", "-", "@")):

@@ -21,9 +21,12 @@ class ReleaseHistoryTests(unittest.TestCase):
         self.author = "Alice"
         self.pr = 6
 
-    def version(self, head, *, status="completed", public_replay=True):
+    def version(self, head, *, status="completed", public_replay=True, track=None):
         receipt = match("s0-preview")
         spec = {**receipt["spec"], "runtime": "docker", "replay_public": public_replay}
+        if track:
+            for bot in spec["bots"]:
+                bot["track"] = track
         version = {key: value for key, value in spec["bots"][0].items()}
         version.update(commit=head, season=spec["season"], status=status, updated_at=42)
         spec["bots"][0]["commit"] = head
@@ -83,6 +86,17 @@ class ReleaseHistoryTests(unittest.TestCase):
             self.assertCountEqual([row["match_id"] for row in csv.DictReader(stream)], expected)
         self.assertEqual({path.name for path in (site / "replays").iterdir()},
                          {f"{mid}.json.gz" for mid in expected})
+
+    def test_archive_checks_the_declared_track(self):
+        head = "1" * 40
+        version = self.version(head, track="code")
+        bundle = self.pack(head)
+        self.assertEqual(history.restore(self.root / "result", bundle)["track"], "code")
+        members = self.members(bundle)
+        members[history.VERSION] = records.canonical({**version, "track": "model"})
+        self.overwrite(bundle, members)
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            history.restore(self.root / "invalid", bundle)
 
     def test_private_replay_and_bot_fault_have_no_replay_asset(self):
         for status, public_replay, head in (("completed", False, "5" * 40), ("failed", True, "8" * 40)):

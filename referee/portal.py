@@ -5,7 +5,8 @@ from collections import defaultdict
 
 SEASONS = {"s0-preview": "S0 公开试跑", "s2-deckbuild": "S2 自组卡组"}
 VERSION_FIELDS = ("pr", "commit", "author", "slug", "name", "method", "sha256", "status",
-                  "match_id", "reason", "season", "duplicate_of", "updated_at")
+                  "match_id", "reason", "season", "duplicate_of", "updated_at", "track")
+SUBMISSION_TRACKS = ("code", "model")
 OPERATION_KINDS = {"withdrawal", "reinstatement", "retest", "appeal", "referee_change"}
 
 
@@ -27,9 +28,15 @@ def match_record(receipt, replay):
     spec = receipt["spec"]
     deck_versions = spec.get("deck_versions") or [None, None]
     decks = spec.get("decks", [{}, {}])
+    tracks = [bot.get("track") for bot in spec["bots"]]
+    track = "legacy"
+    if all(value in SUBMISSION_TRACKS for value in tracks):
+        track = tracks[0] if tracks[0] == tracks[1] else "cross"
     return {
         "id": receipt["match_id"],
+        "track": track,
         "status": receipt["status"],
+        "fault": receipt.get("fault", {}).get("code"),
         "bots": [{**version_record(bot), "id": bot_id(bot)} for bot in spec["bots"]],
         "decks": [
             {"id": deck_id, "version": deck_version,

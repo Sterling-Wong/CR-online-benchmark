@@ -25,6 +25,15 @@ h2 { font-size: 1.38rem; margin: 0 0 .9rem }
 h3 { font-size: 1rem; margin: 0 0 .55rem }
 a { color: var(--accent); text-underline-offset: .17em }
 nav { display: flex; flex-wrap: wrap; gap: .45rem 1.1rem }
+.tracks { gap: .25rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line) }
+.tracks a {
+  padding: .55rem .85rem; border-bottom: .2rem solid transparent; color: var(--faint);
+  text-decoration: none;
+}
+.tracks a:hover { text-decoration: underline }
+.tracks a[aria-current="page"] {
+  color: var(--accent); border-bottom-color: var(--accent); font-weight: 700;
+}
 section, fieldset {
   min-width: 0; margin: 0 0 1.25rem; padding: clamp(.9rem, 3vw, 1.45rem);
   background: var(--panel); border: 1px solid var(--line); border-radius: .55rem;
@@ -64,6 +73,12 @@ code { overflow-wrap: anywhere; font-size: .82rem }
 </header>
 <main>
   <noscript>启用 JavaScript 可筛选对局和浏览档案。也可下载上方的赛季数据。</noscript>
+  <nav id="tracks" class="tracks" aria-label="评测赛道">
+    <a data-track="code" href="?track=code">手写 C++</a>
+    <a data-track="model" href="?track=model">ONNX 模型</a>
+    <a data-track="cross" href="?track=cross">跨赛道对照</a>
+    <a data-track="legacy" href="?track=legacy">历史与未分类</a>
+  </nav>
   <fieldset>
     <legend>筛选结果</legend>
     <label>开发方式 <select id="method"><option value="">全部</option></select></label>
@@ -80,7 +95,7 @@ code { overflow-wrap: anywhere; font-size: .82rem }
       <div id="profile-opponents" class="table"></div>
     </div>
   </section>
-  <section>
+  <section id="versions-section">
     <h2>投稿版本</h2>
     <div id="versions" class="table"></div>
   </section>

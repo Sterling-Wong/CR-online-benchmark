@@ -21,9 +21,9 @@ REPLAY_JSON_LIMIT = 128 * 1024 * 1024
 SHA256 = re.compile(r"[0-9a-f]{64}")
 PUBLIC_SPEC = {
     "season", "bots", "settings", "deck_ids", "decks", "deck_versions", "seed", "referee_sha256",
-    "crforge_lock", "engine_build", "image", "runtime", "limits", "replay_public",
+    "crforge_lock", "engine_build", "image", "runtime", "limits", "replay_public", "compiler", "seat_limits",
 }
-PUBLIC_BOT = {"name", "entrypoint", "method", "sha256", "pr", "commit", "author", "slug", "official"}
+PUBLIC_BOT = {"track", "name", "entrypoint", "method", "sha256", "pr", "commit", "author", "slug", "official"}
 ASSET = re.compile(r"pr-([1-9][0-9]*)-([0-9a-f]{40})\.zip")
 
 
@@ -48,6 +48,8 @@ def _version(blob, pr, head, author):
             or value.get("season") not in portal.SEASONS
             or type(value.get("updated_at")) is not int):
         raise ValueError("version identity disagrees with the approved PR")
+    if "track" in value and value["track"] not in ("code", "model"):
+        raise ValueError("invalid submission track")
     slug = value.get("slug")
     if not isinstance(slug, str):
         raise ValueError("expected a version slug")
@@ -82,6 +84,7 @@ def _receipt(path, version):
     expected = "completed" if version["status"] == "completed" else "bot_fault"
     if (value["match_id"] != version["match_id"] or spec.get("season") != version["season"]
             or spec.get("runtime") != "docker" or value["status"] != expected
+            or submitter.get("track") != version.get("track")
             or any(key not in version or submitter.get(key) != version[key] for key in fields)):
         raise ValueError("receipt disagrees with the approved version")
     if REPLAY in _required_members(value) and "replay" not in value:

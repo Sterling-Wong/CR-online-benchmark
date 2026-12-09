@@ -74,7 +74,7 @@ class CRForgeRegression(unittest.TestCase):
         class WaitSeat:
             diagnostics = b''
 
-            def __init__(self, owner, *_):
+            def __init__(self, owner, *_, **kwargs):
                 self.owner = owner
 
             def __enter__(self):

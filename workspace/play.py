@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from referee.compiler import COMPILER_TAG
 from referee.deckbuild import S0, S2
 from referee.evaluate import evaluate
 from referee.packages import directory
@@ -21,7 +22,8 @@ def main():
     p.add_argument("--deck-b", default="p02")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--image", default=IMAGE_TAG)
-    p.add_argument("--local", action="store_true", help="use host Python for your own trusted bots")
+    p.add_argument("--compiler-image", default=COMPILER_TAG)
+    p.add_argument("--local", action="store_true", help="use host Python or g++ for trusted bots")
     p.add_argument("--season", choices=(S0, S2), help="defaults to S2 when a seat supplies deck.json")
     args = p.parse_args()
     inputs = []
@@ -31,7 +33,8 @@ def main():
         inputs.append((directory(path), origin))
     season = args.season or (S2 if any("deck.json" in files for files, _ in inputs) else S0)
     receipt = evaluate(inputs,
-                       [args.deck_a, args.deck_b], args.seed, local=args.local, image=args.image, season=season)
+                       [args.deck_a, args.deck_b], args.seed, local=args.local, image=args.image,
+                       compiler_image=args.compiler_image, season=season)
     publish_site(RUNTIME, ROOT / "results/s0-preview")
     print(json.dumps(receipt, ensure_ascii=False, indent=2))
     return int(receipt["status"] != "completed")

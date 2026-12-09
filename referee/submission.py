@@ -5,13 +5,26 @@ import subprocess
 import time
 
 from . import packages
+from .compiler import COMPILER_TAG
 from .deckbuild import S0, S2
 from .evaluate import evaluate
 from .runner import official_image
 from .records import ROOT, RUNTIME, lock, publish, write
 
 
-def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=None, rejected=False):
+def trial_opponent(track):
+    trial = json.loads((ROOT / "seasons/s0-preview/trial.json").read_bytes())
+    relative = trial["opponents"][track]
+    packages.check_name(relative)
+    path = ROOT / relative
+    files = packages.directory(path)
+    if packages.inspect(files)["track"] != track:
+        raise ValueError("configured opponent belongs to a different track")
+    return files, {"official": path.name}
+
+
+def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=None,
+                compiler_image=COMPILER_TAG, rejected=False):
     if not packages.HEX.fullmatch(head) or not pr > 0:
         raise ValueError("invalid PR identity")
     version_id = f"pr-{pr}-{head}"
@@ -48,13 +61,12 @@ def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=N
             # The PR number and verified author are bound to the match, including retries.
             origin = {"pr":pr, "commit":head, "author":author, "slug":version["slug"]}
             trial = json.loads((ROOT / "seasons/s0-preview/trial.json").read_bytes())
-            packages.check_name(trial["opponent"])
-            opponent = packages.directory(ROOT / "bots" / trial["opponent"])
+            opponent = trial_opponent(version["track"])
             if image is None:
                 image = official_image()
-            receipt = evaluate([(files, origin), (opponent, {"official": trial["opponent"]})],
+            receipt = evaluate([(files, origin), opponent],
                                [trial["deck_a"], trial["deck_b"]], trial["seed"],
-                               runtime=runtime, image=image, season=state["season"],
+                               runtime=runtime, image=image, season=state["season"], compiler_image=compiler_image,
                                on_start=lambda mid: update("evaluating", match_id=mid))
             update(receipt["status"] if receipt["status"] == "completed" else "failed",
                    match_id=receipt["match_id"])

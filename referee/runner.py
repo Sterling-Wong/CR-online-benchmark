@@ -3,7 +3,6 @@ import json
 import os
 import re
 import selectors
-import signal
 import subprocess
 import sys
 import time
@@ -13,6 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 IMAGE_TAG = "cr-benchmark-bot:s0"
 LIMITS = {"memory_mb": 768, "cpus": 1, "pids": 48, "start_s": 30,
           "step_s": 2, "seat_s": 240, "match_s": 600, "reply_bytes": 8192, "stderr_bytes": 65536}
+CODE_LIMITS = {**LIMITS, "memory_mb": 192, "pids": 16, "start_s": 15, "step_s": 0.2, "seat_s": 60}
+
+
+def limits_for(track):
+    return CODE_LIMITS.copy() if track == "code" else LIMITS.copy()
 
 
 class BotFault(Exception):
@@ -62,9 +66,11 @@ def remove_container(name):
 
 
 class Seat:
-    def __init__(self, seat, package, entrypoint, image, name):
+    def __init__(self, seat, package, entrypoint, image, name, *, track=None, limits=None):
         self.seat, self.package, self.entrypoint = seat, package, entrypoint
         self.image, self.name = image, name
+        self.track = track
+        self.limits = limits if limits is not None else limits_for(track)
         self.diagnostics = bytearray()
         self.proc = self.selector = None
         self.created = False
@@ -72,20 +78,21 @@ class Seat:
     def __enter__(self):
         env = None
         if self.image:
+            bot_command = ["./bot"] if self.track == "code" else ["python3", "-Bu", self.entrypoint]
             docker("create", "--interactive", "--name", self.name, "--network", "none",
                    "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                   "--user", "65534:65534", "--pids-limit", str(LIMITS["pids"]),
-                   "--memory", f'{LIMITS["memory_mb"]}m', "--memory-swap", f'{LIMITS["memory_mb"]}m',
-                   "--cpus", str(LIMITS["cpus"]), "--log-driver", "none", "--ulimit", "nofile=64:64",
+                   "--user", "65534:65534", "--pids-limit", str(self.limits["pids"]),
+                   "--memory", f'{self.limits["memory_mb"]}m', "--memory-swap", f'{self.limits["memory_mb"]}m',
+                   "--cpus", str(self.limits["cpus"]), "--log-driver", "none", "--ulimit", "nofile=64:64",
                    "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m", "--ipc", "none",
                    "--mount", f"type=bind,src={self.package},dst=/bot,readonly",
-                   "--workdir", "/bot", self.image, "python3", "-Bu", self.entrypoint)
+                   "--workdir", "/bot", self.image, *bot_command)
             self.created = True
             cmd = ["docker", "start", "--attach", "--interactive", self.name]
         else:
             env = {"PATH": os.defpath, "PYTHONPATH": str(ROOT / "workspace/sdk"),
                    "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "LANG": "C.UTF-8"}
-            cmd = [sys.executable, "-Bu", self.entrypoint]
+            cmd = ["./bot"] if self.track == "code" else [sys.executable, "-Bu", self.entrypoint]
         try:
             self.proc = subprocess.Popen(cmd, cwd=self.package, env=env, stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
@@ -134,13 +141,13 @@ class Seat:
                     if not chunk:
                         self.selector.unregister(key.fd)
                     self.diagnostics.extend(chunk)
-                    if len(self.diagnostics) > LIMITS["stderr_bytes"]:
+                    if len(self.diagnostics) > self.limits["stderr_bytes"]:
                         raise BotFault("stderr_limit", self.seat)
                     continue
                 if not chunk:
                     raise self.exited()
                 reply.extend(chunk)
-                if len(reply) > LIMITS["reply_bytes"]:
+                if len(reply) > self.limits["reply_bytes"]:
                     raise BotFault("output_limit", self.seat)
                 if b"\n" in reply:
                     if data or reply.find(b"\n") != len(reply) - 1:

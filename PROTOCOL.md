@@ -120,6 +120,8 @@
 
 | 错误码 | 含义 |
 | --- | --- |
+| `compile_error` / `illegal_include` | C++ 源码编译失败，或包含无法使用的头文件 |
+| `compile_timeout` / `compile_out_of_memory` / `compile_output_limit` | C++ 编译超过时间、内存或输出限额 |
 | `invalid_json` | 回复无法解析成 JSON |
 | `invalid_handshake` | 启动回复与 `ready` 契约不符 |
 | `invalid_message` | 消息类型、版本或外层字段不符合协议 |
@@ -131,4 +133,4 @@
 | `seat_time_limit` | 本席累计决策应答等待超过试跑预算 |
 | `out_of_memory` / `process_exit` | 隔离进程内存超限或进程退出 |
 
-选手入口可调用 `cr_benchmark.serve(decide, start=None)`。SDK 负责逐行读取、回复和刷缓冲区。每次调用 `decide(observation)` 返回 SDK 的 `wait()`、`play(...)` 或 `activate_ability(...)`。
+C++ 入口实现 `init(int seat)` 和 `decide(const cr::Observation&)`，由官方主循环负责协议收发。Python 入口可调用 `cr_benchmark.serve(decide, start=None)`。SDK 负责逐行读取、回复和刷缓冲区。每次调用 `decide(observation)` 返回 SDK 的 `wait()`、`play(...)` 或 `activate_ability(...)`。

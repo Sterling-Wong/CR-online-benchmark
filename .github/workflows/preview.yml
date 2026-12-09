@@ -28,6 +28,7 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'benchmark-approved')
     outputs:
       validation: ${{ steps.inspect.outcome }}
+      track: ${{ steps.inspect.outputs.track }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -43,7 +44,8 @@ jobs:
       - name: Inspect PR Git blobs
         id: inspect
         run: |
-          python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR"
+          python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" > "$RUNNER_TEMP/version.json"
+          jq -er '.track | select(. == "code" or . == "model") | "track=" + .' "$RUNNER_TEMP/version.json" >> "$GITHUB_OUTPUT"
 
   evaluate:
     needs: preflight
@@ -88,6 +90,7 @@ jobs:
         if: steps.history.outputs.archived != 'true' && needs.preflight.outputs.validation == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          CR_BENCH_NEEDS_COMPILER: ${{ needs.preflight.outputs.track == 'code' }}
         run: bash .github/scripts/prepare-hosted.sh
       - name: Run approved evaluation and package its terminal result
         if: steps.history.outputs.archived != 'true'
@@ -168,6 +171,7 @@ jobs:
       - name: Run isolated fixture evaluations
         run: |
           export CR_BENCH_RUNTIME="$RUNNER_TEMP/benchmark-smoke"
+          CR_TEST_DOCKER=1 "$CR_BENCH_PYTHON" -B -m unittest tests.test_compiler -v
           "$CR_BENCH_PYTHON" -B -m tests.pr_trial
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

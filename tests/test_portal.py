@@ -22,6 +22,54 @@ def match(season):
 
 
 class PortalTests(unittest.TestCase):
+    def test_public_tracks_keep_cross_matches_and_unclassified_history_separate(self):
+        tracks = (
+            (("code", "code"), "code"),
+            (("model", "model"), "model"),
+            (("code", "model"), "cross"),
+            ((None, "code"), "legacy"),
+            ((None, None), "legacy"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = root / "runtime"
+            output = root / "public"
+            expected = {}
+            for bot_tracks, group in tracks:
+                fixture = match("s0-preview")
+                for bot, track in zip(fixture["spec"]["bots"], bot_tracks, strict=True):
+                    if track is not None:
+                        bot["track"] = track
+                outcome = {"status": "completed", "result": fixture["result"]}
+                if group == "code":
+                    outcome = {"status": "bot_fault", "fault": {"seat": 0, "code": "compile_error"}}
+                receipt = records.seal(fixture["spec"], outcome)
+                mid = receipt["match_id"]
+                expected[mid] = (bot_tracks, group)
+                records.write(runtime / "matches" / mid / "receipt.json", receipt)
+            for pr, track in enumerate(("code", "model", None), start=1):
+                job = {"pr": pr, "commit": str(pr) * 40, "status": "completed"}
+                if track:
+                    job["track"] = track
+                records.write(runtime / "versions" / f"{pr}.json", job)
+
+            records.publish(runtime, output)
+
+            document = (output / "index.html").read_text()
+            data = json.loads(re.search(r'id="portal-data">(.*?)</script>', document, re.S).group(1))
+            self.assertEqual({
+                item["id"]: (tuple(bot.get("track") for bot in item["bots"]), item["track"])
+                for item in data["matches"]
+            }, expected)
+            self.assertEqual([job.get("track") for job in data["versions"]], ["code", "model", None])
+            self.assertEqual([item["fault"] for item in data["matches"] if item["track"] == "code"],
+                             ["compile_error"])
+            with (output / "matches.csv").open(newline="") as stream:
+                self.assertEqual({
+                    row["match_id"]: tuple(row[key] or None for key in ("track_a", "track_b"))
+                    for row in csv.DictReader(stream)
+                }, {mid: bot_tracks for mid, (bot_tracks, _) in expected.items()})
+
     def test_legacy_official_profiles_use_confirmed_package_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

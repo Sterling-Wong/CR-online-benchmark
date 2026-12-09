@@ -10,6 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from . import records
+from .compiler import BuildFault, compile_bot
 from .protocol import PROTOCOL, ProtocolError, SeatProtocol, validate_action
 from .replay import Replay
 from .runner import BotFault, LIMITS, Seat
@@ -19,6 +20,7 @@ def run(job, folder):
     from engine.match import Game, GameIllegalAction
 
     spec = job["spec"]
+    seat_limits = spec.get("seat_limits", [LIMITS, LIMITS])
     replay = Replay(records.digest(spec))
     transcript = hashlib.sha256()
     seats = []
@@ -29,11 +31,24 @@ def run(job, folder):
         with ExitStack() as stack:
             timings = stack.enter_context((folder / "decisions.jsonl").open("w"))
             for i, version in enumerate(spec["bots"]):
-                bot = Seat(i, Path(job["packages"][i]), version["entrypoint"], job["image"],
-                           job["containers"][i])
+                package = Path(job["packages"][i])
+                track = version.get("track")
+                if track == "code":
+                    output_dir = folder / f"compiled-{i}"
+                    output_dir.mkdir()
+                    output_dir.chmod(0o755)  # Container UID must traverse even under a private host umask.
+                    try:
+                        compile_bot(package, output_dir / "bot", compiler=spec["compiler"],
+                                    local=job["image"] is None, name=job["build_containers"][str(i)],
+                                    diagnostics=folder / f"compile-{i}.log")
+                    except BuildFault as exc:
+                        raise BotFault(exc.code, i) from exc
+                    package = output_dir
+                bot = Seat(i, package, version["entrypoint"], job["image"],
+                           job["containers"][i], track=track, limits=seat_limits[i])
                 seats.append(stack.enter_context(bot))
                 hello = bot.exchange({"type":"start", "seat":i, "protocol":PROTOCOL},
-                                     LIMITS["start_s"], "startup_timeout")
+                                     seat_limits[i]["start_s"], "startup_timeout")
                 if hello != {"type":"ready", "protocol":PROTOCOL}:
                     raise BotFault("invalid_handshake", i)
             game = stack.enter_context(Game(*spec["decks"], seed=spec["seed"], settings=spec["settings"]))
@@ -50,14 +65,14 @@ def run(job, folder):
                     transcript.update(wire)
                     nbytes = len(wire)
                     encoded = time.perf_counter_ns()
-                    reply = seats[i].exchange(request, LIMITS["step_s"], "decision_timeout", encoded=wire)
+                    reply = seats[i].exchange(request, seat_limits[i]["step_s"], "decision_timeout", encoded=wire)
                     elapsed = time.perf_counter_ns() - encoded
                     s = stats[i]
                     s["steps"] += 1
                     s["bytes"] += nbytes
                     s["max_bytes"] = max(s["max_bytes"], nbytes)
                     s["decision_ns"] += elapsed
-                    if s["decision_ns"] > LIMITS["seat_s"] * 1_000_000_000:
+                    if s["decision_ns"] > seat_limits[i]["seat_s"] * 1_000_000_000:
                         raise BotFault("seat_time_limit", i)
                     s["max_decision_ns"] = max(s["max_decision_ns"], elapsed)
                     s["projection_ns"] += projected - started

@@ -12,7 +12,7 @@ from referee.records import ROOT, digest
 
 class DeckTests(unittest.TestCase):
     def setUp(self):
-        self.files = packages.directory(ROOT / "workspace/templates/rule")
+        self.files = packages.directory(ROOT / "workspace/templates/onnx")
         self.example = (ROOT / "seasons" / S2 / "example-deck.json").read_bytes()
         self.deck = json.loads(self.example)
         self.inputs = [({**self.files, "deck.json": self.example}, {}), (self.files, {})]

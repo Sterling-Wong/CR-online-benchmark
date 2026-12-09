@@ -9,14 +9,15 @@ sys.path.insert(0, str(ROOT))
 from referee.deckbuild import S0, S2
 from referee.evaluate import evaluate
 from referee.packages import check_submission_slug, directory, inspect
+from referee.submission import trial_opponent
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="submissions/<GitHub login>__<bot slug>")
     parser.add_argument("--author", help="check the submission against this GitHub login")
-    parser.add_argument("--smoke", action="store_true", help="play a full test game against the weak bot")
-    parser.add_argument("--local", action="store_true", help="run --smoke on host Python for your own trusted bot")
+    parser.add_argument("--smoke", action="store_true", help="play a full test game against a baseline")
+    parser.add_argument("--local", action="store_true", help="run --smoke with host Python or g++ for trusted bots")
     args = parser.parse_args(argv)
 
     if args.local and not args.smoke:
@@ -36,7 +37,7 @@ def main(argv=None):
         return 0
     season = S2 if "deck.json" in files else S0
     result = evaluate(
-        [(files, {}), (directory(ROOT / "bots/weak"), {"official": "weak"})], ["p01", "p01"], 1,
+        [(files, {}), trial_opponent(metadata.get("track"))], ["p01", "p01"], 1,
         local=args.local, season=season,
     )
     print(result["match_id"], result["status"])

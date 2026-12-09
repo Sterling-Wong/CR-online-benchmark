@@ -46,6 +46,9 @@ def owner_report(runtime, match_id, owner, attempt=None):
                 "stderr": stderr.read_text(errors="replace") if stderr.is_file() else "",
                 "decisions": [],
             }
+            compiler = attempt_dir / f"compile-{seat}.log"
+            if compiler.is_file():
+                seats[seat]["compiler_stderr"] = compiler.read_text(errors="replace")
         timings = attempt_dir / "decisions.jsonl"
         if timings.is_file():
             for line in timings.read_bytes().splitlines():

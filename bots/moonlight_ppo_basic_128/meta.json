@@ -5,5 +5,6 @@
   "code_source": "CR Online Benchmark contributors and MoonlightCR",
   "weights_source": "MoonlightCR PPO Basic PPO_BASIC_128.pt",
   "license": "Apache-2.0",
-  "weights_license": null
+  "weights_license": null,
+  "track": "model"
 }

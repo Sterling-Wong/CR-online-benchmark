@@ -14,8 +14,8 @@ from referee.runner import BotFault, IMAGE_TAG, Seat, image_id, remove_container
 
 
 def fixture(script="pass"):
-    return {"bot.py":script.encode(), "meta.json":json.dumps(dict(name="Example",
-            entrypoint="bot.py", method="rule", code_source="test", weights_source=None,
+    return {"bot.py":script.encode(), "policy.onnx":b"test fixture", "meta.json":json.dumps(dict(name="Example",
+            entrypoint="bot.py", method="network", track="model", code_source="test", weights_source="fixture",
             license="Apache-2.0")).encode()}
 
 
@@ -25,6 +25,29 @@ class PackageTests(unittest.TestCase):
         for path in ("../bad.py", "pkg/x.so", "pkg/requirements.txt", ".github/x.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 packages.inspect({**fixture(), path:b"x"})
+
+    def test_track_rules_and_legacy_boundary(self):
+        code = packages.directory(ROOT / "bots/cpp_baseline")
+        model = packages.directory(ROOT / "workspace/templates/onnx")
+        self.assertEqual(packages.inspect(code)["track"], "code")
+        self.assertEqual(packages.inspect(model)["track"], "model")
+        legacy = packages.directory(ROOT / "bots/mid")
+        self.assertNotIn("track", packages.inspect(legacy, allow_legacy=True))
+        with self.assertRaisesRegex(ValueError, "track"):
+            packages.inspect(legacy)
+        invalid = [
+            {**code, "weights.onnx": b"model"},
+            {**code, "bot.py": b"pass"},
+            {**code, "more.cpp": b""},
+            {**code, "notice.txt": b"\x00weights"},
+            {**code, "extra.hpp": b" " * packages.CODE_MAX_BYTES},
+            {**code, **{f"extra{i}.h": b"" for i in range(packages.CODE_MAX_FILES)}},
+            {**model, "extra.cpp": b""},
+            {k: v for k, v in model.items() if not k.endswith(".onnx")},
+        ]
+        for i, files in enumerate(invalid):
+            with self.subTest(case=i), self.assertRaises(ValueError):
+                packages.inspect(files)
 
     def test_materialize_with_private_umask(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 import json
-import os
 import re
 import stat
 import subprocess
@@ -10,7 +9,10 @@ from pathlib import Path, PurePosixPath
 
 MAX_BYTES = 100 * 1024**2
 MAX_FILES = 256
-SUFFIXES = {".py", ".json", ".txt", ".md", ".onnx", ".pt", ".npz", ".npy"}
+CODE_MAX_BYTES = 1024**2
+CODE_MAX_FILES = 32
+CODE_SUFFIXES = {".cpp", ".h", ".hpp", ".md", ".txt"}
+MODEL_SUFFIXES = {".py", ".json", ".txt", ".md", ".onnx", ".pt", ".npz", ".npy"}
 FIELDS = ("name", "entrypoint", "method", "code_source", "license")
 HEX = re.compile(r"[0-9a-f]{40}")
 GITHUB_LOGIN = re.compile(r"(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
@@ -34,31 +36,51 @@ def check_name(name):
         raise ValueError(f"unsupported path: {name!r}")
 
 
-def check_files(entries):
+def check_files(entries, track=None):
+    suffixes = {None: CODE_SUFFIXES | MODEL_SUFFIXES, "code": CODE_SUFFIXES}.get(track, MODEL_SUFFIXES)
     total = 0
     if not 1 <= len(entries) <= MAX_FILES:
         raise ValueError("file count exceeds package limits")
     for name, size in entries.items():
         check_name(name)
-        if (PurePosixPath(name).suffix not in SUFFIXES and
-                PurePosixPath(name).name not in {"LICENSE", "NOTICE"}):
+        path = PurePosixPath(name)
+        if (path.suffix not in suffixes and name not in {"meta.json", "deck.json"} and
+                path.name not in {"LICENSE", "NOTICE"}):
             raise ValueError(f"unsupported file type: {name}")
-        if PurePosixPath(name).name in {"requirements.txt", "setup.py"}:
+        if track == "code" and path.suffix == ".cpp" and name != "bot.cpp":
+            raise ValueError("code track supports one bot.cpp and optional headers")
+        if path.name in {"requirements.txt", "setup.py"}:
             raise ValueError("the runtime provides all dependencies")
         total += size
+    if entries.get("meta.json", 0) > 16 * 1024:
+        raise ValueError("meta.json exceeds 16 KiB")
+    if track == "code" and (len(entries) > CODE_MAX_FILES or total > CODE_MAX_BYTES):
+        raise ValueError("code package exceeds 1 MiB or 32 files")
     if total > MAX_BYTES:
         raise ValueError("package exceeds 100 MiB")
 
 
-def inspect(files):
-    check_files({k: len(v) for k, v in files.items()})
+def inspect(files, *, allow_legacy=False):
+    sizes = {k: len(v) for k, v in files.items()}
+    check_files(sizes)
     meta = json.loads(files.get("meta.json", b"null"))
     if not isinstance(meta, dict) or not all(
         isinstance(meta.get(k), str) and 0 < len(meta[k].strip()) <= 2048 for k in FIELDS
     ):
         raise ValueError("incomplete meta.json")
-    if meta["entrypoint"] not in files or not meta["entrypoint"].endswith(".py"):
+    track = meta.get("track")
+    if track not in ("code", "model") and not (allow_legacy and "track" not in meta):
+        raise ValueError("meta.json track must be code or model")
+    check_files(sizes, track or "legacy")
+    if track == "code":
+        if meta["entrypoint"] != "bot.cpp" or "bot.cpp" not in files:
+            raise ValueError("code entrypoint must be bot.cpp")
+        if meta.get("weights_source") is not None:
+            raise ValueError("code track forbids weights")
+    elif meta["entrypoint"] not in files or not meta["entrypoint"].endswith(".py"):
         raise ValueError("entrypoint must name a packaged Python file")
+    if track == "model" and not any(name.endswith(".onnx") for name in files):
+        raise ValueError("model track requires a packaged ONNX model")
     if "weights_source" not in meta or not (
         meta["weights_source"] is None or isinstance(meta["weights_source"], str)
     ):
@@ -69,6 +91,13 @@ def inspect(files):
         raise ValueError("weights or numeric assets require a source")
     digest = hashlib.sha256()
     for name, data in sorted(files.items()):
+        if track == "code":
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"code track expects UTF-8 text: {name}") from exc
+            if b"\x00" in data:
+                raise ValueError(f"binary content in code package: {name}")
         if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
             raise ValueError(f"LFS pointer without asset: {name}")
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
@@ -76,7 +105,7 @@ def inspect(files):
         from .deckbuild import submitted_deck
         submitted_deck(files["deck.json"])
     return {"name": meta["name"], "entrypoint": meta["entrypoint"], "method": meta["method"],
-            "sha256": digest.hexdigest()}
+            **({"track": track} if track else {}), "sha256": digest.hexdigest()}
 
 
 def directory(path):
@@ -118,7 +147,19 @@ def submission_identity(base, head, author):
     deck_path = "submissions/" + slug + "/deck.json"
     from .deckbuild import S0, S2
     season = S2 if git("ls-tree", "-z", head, "--", deck_path) else S0
-    return {"slug": slug, "author": author, "commit": head, "season": season}
+    identity = {"slug": slug, "author": author, "commit": head, "season": season}
+    # Even a rejected submission can be shown on its declared track.
+    manifest = git("ls-tree", "-l", "-z", head, "--", f"submissions/{slug}/meta.json")
+    if manifest:
+        mode, kind, oid, size = manifest.split(b"\t", 1)[0].split()
+        if mode in (b"100644", b"100755") and kind == b"blob" and int(size) <= 16 * 1024:
+            try:
+                meta = json.loads(git("cat-file", "blob", oid.decode()))
+            except (ValueError, RecursionError):
+                meta = None
+            if isinstance(meta, dict) and meta.get("track") in ("code", "model"):
+                identity["track"] = meta["track"]
+    return identity
 
 
 def read_submission(identity):
@@ -133,7 +174,13 @@ def read_submission(identity):
         sizes[name.decode()] = int(size)
         blobs[name.decode()] = oid.decode()
     check_files(sizes)
-    files = {name: git("cat-file", "blob", oid) for name, oid in blobs.items()}
+    meta = git("cat-file", "blob", blobs["meta.json"]) if "meta.json" in blobs else b"null"
+    manifest = json.loads(meta)
+    if not isinstance(manifest, dict) or manifest.get("track") not in ("code", "model"):
+        raise ValueError("meta.json track must be code or model")
+    check_files(sizes, manifest["track"])
+    files = {name: meta if name == "meta.json" else git("cat-file", "blob", oid)
+             for name, oid in blobs.items()}
     version = inspect(files)
     return files, {**version, **identity}
 

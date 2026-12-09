@@ -8,6 +8,8 @@ const bots = new Map();
 const botSelect = $("bot");
 const methodSelect = $("method");
 const queryInput = $("query");
+const trackLinks = [...$("tracks").querySelectorAll("[data-track]")];
+const search = new URLSearchParams(window.location.search);
 const states = {
   queued: "排队中",
   checking: "体检中",
@@ -16,6 +18,13 @@ const states = {
   failed: "失败",
   bot_fault: "BOT 故障",
   duplicate: "重复版本",
+};
+const compileStates = {
+  compile_error: "编译失败",
+  compile_timeout: "编译超时",
+  illegal_include: "非法头文件",
+  compile_out_of_memory: "编译内存超限",
+  compile_output_limit: "编译输出超限",
 };
 const operationLabels = {
   withdrawal: "撤榜",
@@ -78,6 +87,31 @@ function botLabel(id) {
   return bot.slug ? `${botName(bot)} (${bot.slug})` : botName(bot);
 }
 
+function versionTrack(version) {
+  return ["code", "model"].includes(version.track) ? version.track : "legacy";
+}
+
+function chooseTrack() {
+  const tracks = trackLinks.map((item) => item.dataset.track);
+  const requested = search.get("track");
+  if (tracks.includes(requested)) return requested;
+  const version = search.get("version")?.toLowerCase();
+  if (version) {
+    const found = data.versions.find((bot) => bot.commit === version || bot.sha256 === version);
+    if (found) return versionTrack(found);
+    const match = data.matches.find((item) => item.id === version ||
+      item.bots.some((bot) => bot.commit === version || bot.sha256 === version));
+    if (match) return match.track;
+  }
+  return ["code", "model", "legacy", "cross"].find((track) =>
+    data.matches.some((match) => match.track === track) ||
+    data.versions.some((bot) => versionTrack(bot) === track)) || "code";
+}
+
+const track = chooseTrack();
+const trackMatches = data.matches.filter((match) => match.track === track);
+const trackVersions = data.versions.filter((bot) => versionTrack(bot) === track);
+
 function botButton(bot) {
   if (!bot.id) return botName(bot);
   const button = node("button", botName(bot));
@@ -93,6 +127,7 @@ function botButton(bot) {
 function shaLink(value) {
   if (!value) return "—";
   const url = new URL(window.location.href);
+  url.searchParams.set("track", track);
   url.searchParams.set("version", value);
   url.hash = "";
   return link(url, value);
@@ -133,6 +168,11 @@ function compareVersions(a, b) {
   return (a.updated_at || 0) - (b.updated_at || 0) || (a.pr || 0) - (b.pr || 0);
 }
 
+function matchState(match) {
+  if (match.withdrawn) return "已撤榜";
+  return compileStates[match.fault] || states[match.status] || match.status;
+}
+
 function renderVersions(versions) {
   const rows = [];
   const newest = [...versions].sort(compareVersions).reverse();
@@ -141,10 +181,10 @@ function renderVersions(versions) {
       `https://github.com/Sterling-Wong/CR-online-benchmark/pull/${version.pr}`,
       `#${version.pr}`
     ) : "—";
-    const withdrawn = matchesById.get(version.match_id)?.withdrawn;
-    const state = states[version.status] || version.status;
+    const match = matchesById.get(version.match_id);
+    const state = compileStates[match?.fault] || states[version.status] || version.status;
     rows.push([pr, botButton(version), version.slug || "—", version.method || "未记录",
-      shaLink(version.commit), withdrawn ? `${state} · 已撤榜` : state,
+      shaLink(version.commit), match?.withdrawn ? `${state} · 已撤榜` : state,
       receiptLink(version.match_id)]);
   }
   const parent = $("versions");
@@ -240,7 +280,7 @@ function renderMatches(matches) {
       match.winner === null ? "平局" : match.winner === 0 ? "A 席" : "B 席";
     return [receiptLink(match.id, match.id.slice(0, 12)), botButton(match.bots[0]),
       match.decks[0].id, botButton(match.bots[1]), match.decks[1].id,
-      match.withdrawn ? "已撤榜" : (states[match.status] || match.status), winner, replayButton(match.replay)];
+      matchState(match), winner, replayButton(match.replay)];
   });
   const parent = $("matches");
   parent.replaceChildren();
@@ -260,8 +300,8 @@ function renderOperations() {
 
 function render() {
   const query = queryInput.value.trim().toLowerCase();
-  const versions = data.versions.filter((job) => botPasses(job, query));
-  const matches = data.matches.filter((match) =>
+  const versions = trackVersions.filter((job) => botPasses(job, query));
+  const matches = trackMatches.filter((match) =>
     match.bots.some((bot) => botPasses(bot, query, match.id)));
   renderProfile(versions, matches, query);
   renderVersions(versions);
@@ -273,17 +313,22 @@ document.title = `${data.title} · CR Benchmark`;
 $("season-title").textContent = data.title;
 const seasonLink = $("switch-season");
 seasonLink.textContent = data.season === "s0-preview" ? "S2 自组卡组" : "S0 公开试跑";
-seasonLink.href = data.season === "s0-preview" ? "s2-deckbuild/index.html" : "../index.html";
+const seasonLocation = data.season === "s0-preview" ? "s2-deckbuild/index.html" : "../index.html";
+seasonLink.href = `${seasonLocation}?track=${track}`;
 seasonLink.hidden = false;
-for (const match of data.matches) match.bots.forEach(noteBot);
-[...data.versions].sort(compareVersions).forEach(noteBot);
+for (const item of trackLinks) {
+  if (item.dataset.track === track) item.setAttribute("aria-current", "page");
+}
+$("versions-section").hidden = track === "cross";
+for (const match of trackMatches) match.bots.forEach(noteBot);
+[...trackVersions].sort(compareVersions).forEach(noteBot);
 for (const id of [...bots.keys()].sort((a, b) => botLabel(a).localeCompare(botLabel(b)))) {
   appendOption(botSelect, id, botLabel(id));
 }
-const entries = [...data.versions, ...data.matches.flatMap((match) => match.bots)];
+const entries = [...trackVersions, ...trackMatches.flatMap((match) => match.bots)];
 const methods = new Map(entries.map((bot) => [methodKey(bot.method), bot.method || "未记录"]));
 for (const [key, value] of methods) appendOption(methodSelect, key, value);
-queryInput.value = new URLSearchParams(window.location.search).get("version") || "";
+queryInput.value = search.get("version") || "";
 $("replay-close").addEventListener("click", () => {
   $("replay-frame").removeAttribute("src");
   $("replay-panel").hidden = true;

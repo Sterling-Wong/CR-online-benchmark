@@ -1,6 +1,9 @@
 {
-  "opponent": "mid",
   "deck_a": "p01",
   "deck_b": "p02",
-  "seed": 1
+  "seed": 1,
+  "opponents": {
+    "code": "bots/cpp_baseline",
+    "model": "workspace/templates/onnx"
+  }
 }
