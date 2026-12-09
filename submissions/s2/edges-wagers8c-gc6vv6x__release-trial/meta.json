@@ -1,0 +1,14 @@
+{
+  "name": "S2 发布验收 · 单套攻城",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Apache-2.0 CR Online Benchmark S2 example",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "human+ai",
+  "model": "Codex",
+  "tool": "Codex",
+  "based_on": "submissions/_example/s2/one-trick",
+  "description": "阶段 3.5 公开 Fork 验收作品，使用仓库的 S2 单套绝活示例，在合法落点中优先左路。"
+}
