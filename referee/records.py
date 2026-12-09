@@ -2,14 +2,14 @@
 import csv
 import fcntl
 import hashlib
-import html
 import io
 import json
 import os
-import re
 import tempfile
 from pathlib import Path
 from contextlib import contextmanager
+
+from . import portal
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = Path(os.environ.get("CR_BENCH_RUNTIME", ROOT / ".runtime")).resolve()
@@ -79,55 +79,88 @@ def read_receipt(path):
     return {**payload, "sha256": checksum}
 
 
-def publish(runtime, output):
+def publish(runtime, output, season="s0-preview"):
+    from .replay import publish_replay
+
+    if season not in portal.SEASONS:
+        raise ValueError(f"unknown season: {season}")
     # Build from receipts under a lock so concurrent finishes cannot revert the page.
     with lock(runtime / "publication"):
-        receipts = [read_receipt(path) for path in sorted((runtime / "matches").glob("*/receipt.json"))]
-        jobs = [json.loads(path.read_bytes()) for path in sorted((runtime / "versions").glob("*.json"))]
+        jobs = []
+        for path in sorted((runtime / "versions").glob("*.json")):
+            job = json.loads(path.read_bytes())
+            if job.get("season", "s0-preview") == season:
+                jobs.append(portal.version_record(job))
+        entries = portal.operations(ROOT / "seasons" / season / "operations.json")
+        withdrawn = portal.withdrawn_matches(entries)
         fields = ("match_id", "status", "a", "a_version", "b", "b_version", "deck_a", "deck_b",
-                  "seed", "winner", "tick", "fault", "sha256")
+                  "seed", "winner", "tick", "fault", "sha256", "deck_a_version", "deck_b_version",
+                  "withdrawn")
         buf = io.StringIO()
         writer = csv.DictWriter(buf, fieldnames=fields)
         writer.writeheader()
-        rows = []
-        for receipt in receipts:
+        matches = []
+        official_versions = {}
+        for path in sorted((runtime / "matches").glob("*/receipt.json")):
+            receipt = read_receipt(path)
             spec = receipt["spec"]
-            bots = spec["bots"]
-            r = receipt.get("result", {})
-            record = dict(match_id=receipt["match_id"], status=receipt["status"],
+            # An explicitly attributed version in any season can identify legacy bytes.
+            for bot in spec["bots"]:
+                if bot.get("official"):
+                    official_versions[bot["sha256"], bot["official"]] = bot
+            if spec.get("season", "s0-preview") != season:
+                continue
+            mid = receipt["match_id"]
+            replay = publish_replay(runtime, output, receipt)
+            match = portal.match_record(receipt, replay)
+            match["withdrawn"] = mid in withdrawn
+            matches.append(match)
+            bots = match["bots"]
+            decks = match["decks"]
+            record = dict(match_id=mid, status=receipt["status"],
                           a=bots[0]["name"], a_version=bots[0]["sha256"],
                           b=bots[1]["name"], b_version=bots[1]["sha256"],
-                          deck_a=spec["deck_ids"][0], deck_b=spec["deck_ids"][1], seed=spec["seed"],
-                          winner=r.get("winner"), tick=r.get("tick"),
-                          fault=receipt.get("fault", {}).get("code", ""), sha256=receipt["sha256"])
+                          deck_a=decks[0]["id"], deck_b=decks[1]["id"], seed=spec["seed"],
+                          winner=match["winner"], tick=receipt.get("result", {}).get("tick"),
+                          fault=receipt.get("fault", {}).get("code", ""), sha256=receipt["sha256"],
+                          deck_a_version=decks[0]["version"], deck_b_version=decks[1]["version"],
+                          withdrawn=match["withdrawn"])
             # Neutralize spreadsheet formulas in user-controlled display names.
-            for k in ("a", "b"):
-                if record[k].lstrip().startswith(("=", "+", "-", "@")):
-                    record[k] = "'" + record[k]
+            for key in ("a", "b"):
+                if record[key].lstrip().startswith(("=", "+", "-", "@")):
+                    record[key] = "'" + record[key]
             writer.writerow(record)
-            mid = receipt["match_id"]
             write(output / "receipts" / (mid + ".json"), receipt, public=True)
-            cells = [html.escape(str(v)) for v in (record["a"], record["b"], record["status"],
-                     "平局" if r and r["winner"] is None else {0:"A", 1:"B"}.get(r.get("winner"), "—"))]
-            rows.append(f'<tr><td><a href="receipts/{mid}.json">{mid[:12]}</a></td>' +
-                        "".join(f"<td>{v}</td>" for v in cells) + "</tr>")
-        version_rows = []
-        for job in jobs:
-            values = (job["pr"], job["slug"], job["commit"], job["status"])
-            cells = "".join("<td>" + html.escape(str(v)) + "</td>" for v in values)
-            mid = job.get("match_id", "")
-            link = f'<a href="receipts/{mid}.json">回执</a>' if any(
-                r["match_id"] == mid for r in receipts) else "—"
-            version_rows.append(f"<tr>{cells}<td>{link}</td></tr>")
-        template = (ROOT / "site/template.html").read_text()
+
+        assets = ROOT / "site"
+        for name in ("portal.js", "viewer.html"):
+            atomic(output / name, (assets / name).read_bytes(), public=True)
+        template = (assets / "template.html").read_text()
+        matches = portal.resolve_official_history(matches, official_versions.values())
         atomic(output / "matches.csv", buf.getvalue().encode(), public=True)
         write(output / "versions.json", jobs, public=True)
-        atomic(output / "index.html", template.replace("<!--versions-->", "".join(version_rows))
-               .replace("<!--matches-->", "".join(rows)).encode(), public=True)
+        atomic(output / "index.html", template.replace("<!--data-->",
+               portal.html_data(season, matches, jobs, entries)).encode(), public=True)
+
+
+def publish_site(runtime, root):
+    publish(runtime, root, season="s0-preview")
+    publish(runtime, root / "s2-deckbuild", season="s2-deckbuild")
 
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=ROOT / "results/s0-preview")
-    publish(RUNTIME, parser.parse_args().output)
+    parser.add_argument("--season", choices=portal.SEASONS)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--site", type=Path, help="publish the S0 root and the S2 subdirectory")
+    args = parser.parse_args()
+    if args.site is not None:
+        if args.output is not None or args.season is not None:
+            parser.error("--site cannot be combined with --season or --output")
+        publish_site(RUNTIME, args.site)
+    else:
+        season = args.season or "s0-preview"
+        root = ROOT / "results/s0-preview"
+        default = root if season == "s0-preview" else root / season
+        publish(RUNTIME, args.output or default, season)

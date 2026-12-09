@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import records
 from .protocol import PROTOCOL, ProtocolError, SeatProtocol, validate_action
+from .replay import Replay
 from .runner import BotFault, LIMITS, Seat
 
 
@@ -18,6 +19,7 @@ def run(job, folder):
     from engine.match import Game, GameIllegalAction
 
     spec = job["spec"]
+    replay = Replay(records.digest(spec))
     transcript = hashlib.sha256()
     seats = []
     states = [SeatProtocol(i) for i in range(2)]
@@ -37,7 +39,9 @@ def run(job, folder):
             game = stack.enter_context(Game(*spec["decks"], seed=spec["seed"], settings=spec["settings"]))
             while game.result() is None:
                 actions = []
-                for i, raw in enumerate(game.views()):
+                views = game.views()
+                replay.capture(views)
+                for i, raw in enumerate(views):
                     started = time.perf_counter_ns()
                     obs = states[i].observation(raw)
                     request = {"protocol": PROTOCOL, "type": "observe", "observation": obs}
@@ -75,10 +79,12 @@ def run(job, folder):
             result = game.result()
             if not result.get("complete", True):
                 raise RuntimeError("engine stopped before a terminal outcome")
+            replay.capture(game.final_views(), terminal=True)
         records.write(folder / "engine-result.json", result)
         public_result = {key: result[key] for key in ("complete", "winner", "tick", "crowns", "finish")}
+        replay_info = replay.export(folder, public_result, result["command_attempts"])
         return {"status":"completed", "result":public_result, "metrics":stats,
-                "transcript_sha256":transcript.hexdigest()}
+                "transcript_sha256":transcript.hexdigest(), "replay":replay_info}
     except BotFault as exc:
         return {"status":"bot_fault", "fault":{"code":exc.code, "seat":exc.seat}, "metrics":stats}
     finally:

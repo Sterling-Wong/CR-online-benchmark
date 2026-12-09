@@ -1,4 +1,4 @@
-"""Exercise the PR pipeline with a local Git repository and two real containers per game."""
+"""Exercise fork PR refs, retries and season publication with local Git and real containers."""
 import json
 import os
 import shutil
@@ -7,7 +7,9 @@ from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from referee.records import ROOT, RUNTIME
+from referee import packages
+from referee.deckbuild import S0, S2, submitted_deck
+from referee.records import ROOT, RUNTIME, digest
 from referee.submission import evaluate_pr
 from referee.runner import IMAGE_TAG
 
@@ -15,35 +17,72 @@ from referee.runner import IMAGE_TAG
 def main():
     output = RUNTIME / "pr-trial"
     runtime, public = output / "runtime", output / "site"
-    versions_expected = set()
     env = {**os.environ, "GIT_AUTHOR_DATE":"2026-12-01T00:00:00Z",
            "GIT_COMMITTER_DATE":"2026-12-01T00:00:00Z"}
-    with TemporaryDirectory() as tmp, chdir(tmp):
-        def git(*args):
-            return subprocess.check_output(["git", *args], env=env).decode().strip()
-        git("init", "-q")
-        git("config", "user.name", "Local acceptance fixture")
-        git("config", "user.email", "fixture@localhost")
-        git("commit", "-qm", "trusted base", "--allow-empty")
-        for number, template in enumerate(("rule", "onnx"), 1):
-            base = git("rev-parse", "HEAD")
-            slug = "fixture__" + template
-            shutil.copytree(ROOT / "workspace/templates" / template, Path("submissions") / slug,
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], env=env).decode().strip()
+
+    with TemporaryDirectory() as temp, chdir(temp):
+        git("init", "--bare", "-q", "upstream")
+        git("init", "-q", "fork")
+        git("-C", "fork", "config", "user.name", "Local acceptance fixture")
+        git("-C", "fork", "config", "user.email", "fixture@localhost")
+        git("-C", "fork", "commit", "-qm", "trusted base", "--allow-empty")
+        base = git("-C", "fork", "rev-parse", "HEAD")
+        git("-C", "fork", "push", "-q", "../upstream", "HEAD:refs/heads/main")
+        git("clone", "-q", "-b", "main", "upstream", "trusted")
+        for number, (label, template, season) in enumerate(
+                (("rule", "rule", S0), ("onnx", "onnx", S0), ("deck", "rule", S2)), 1):
+            git("-C", "fork", "switch", "-q", "-c", label, base)
+            slug = "fixture__" + label
+            folder = Path("fork/submissions") / slug
+            shutil.copytree(ROOT / "workspace/templates" / template, folder,
                             ignore=shutil.ignore_patterns("__pycache__"))
-            git("add", "submissions/" + slug)
-            git("commit", "-qm", "add " + template)
-            head = git("rev-parse", "HEAD")
-            versions_expected.add(head)
-            result = evaluate_pr(base, head, "fixture", number, runtime=runtime, public=public, image=IMAGE_TAG)
-            if result["status"] != "completed":
-                raise RuntimeError(result.get("fault"))
-            retry = evaluate_pr(base, head, "fixture", number, runtime=runtime, public=public, image=IMAGE_TAG)
-            if retry["sha256"] != result["sha256"]:
-                raise RuntimeError("duplicate finalization")
-            print(template, head, result["match_id"], result["result"])
-    versions = json.loads((public / "versions.json").read_bytes())
-    completed = {v["commit"] for v in versions if v["status"] == "completed"}
-    assert versions_expected <= completed
+            if season == S2:
+                shutil.copyfile(ROOT / "seasons" / S2 / "example-deck.json", folder / "deck.json")
+            git("-C", "fork", "add", "submissions/" + slug)
+            git("-C", "fork", "commit", "-qm", "add " + label)
+            head = git("-C", "fork", "rev-parse", "HEAD")
+            ref = f"refs/pull/{number}/head"
+            git("-C", "fork", "push", "-q", "../upstream", "HEAD:" + ref)
+            site = public if season == S0 else public / S2
+            with chdir("trusted"):
+                git("fetch", "--no-tags", "origin", ref)
+                assert git("rev-parse", "FETCH_HEAD") == head
+                args = (base, head, "fixture", number)
+                options = dict(runtime=runtime, public=site, image=IMAGE_TAG)
+                result = evaluate_pr(*args, **options)
+                if result["status"] != "completed":
+                    raise RuntimeError(result.get("fault"))
+                assert evaluate_pr(*args, **options)["sha256"] == result["sha256"]
+            if season == S2:
+                expected = submitted_deck((folder / "deck.json").read_bytes())
+                assert result["spec"]["deck_versions"][0] == digest(expected)
+                assert result["spec"]["decks"][0] == expected
+            versions = json.loads((site / "versions.json").read_bytes())
+            assert any(v["commit"] == head and v["status"] == "completed" for v in versions)
+            assert all(v.get("season", S0) == season for v in versions)
+            print(label, head, result["match_id"], result["result"], flush=True)
+        # Advance the same fork ref after approval. An old event must fail the workflow SHA check.
+        (folder / "deck.json").write_text('{"schema":"cr.deck.v1","cards":[],"tower":159000000}')
+        git("-C", "fork", "add", "submissions/" + slug)
+        git("-C", "fork", "commit", "-qm", "incomplete S2 deck")
+        newer = git("-C", "fork", "rev-parse", "HEAD")
+        git("-C", "fork", "push", "-q", "../upstream", "HEAD:" + ref)
+        with chdir("trusted"):
+            git("fetch", "--no-tags", "origin", ref)
+            assert git("rev-parse", "FETCH_HEAD") == newer != head
+            try:
+                packages.pull_request(base, newer, "fixture")
+            except ValueError as exc:
+                assert "eight ordered cards" in str(exc)
+            else:
+                raise AssertionError("invalid deck passed preflight")
+            assert evaluate_pr(base, newer, "fixture", number, rejected=True, **options) is None
+        versions = json.loads((site / "versions.json").read_bytes())
+        assert any(v["commit"] == newer and v["status"] == "failed" and v["slug"] == slug for v in versions)
+        assert any(v["commit"] == head and v["status"] == "completed" for v in versions)
     print(public / "index.html")
 
 

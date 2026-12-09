@@ -391,6 +391,7 @@ class Game:
             decision_ticks=decision_ticks, episode_id=str(seed) if episode_id is None else episode_id,
         )
         self._session = None
+        self._closed = False
         self._boundary = None
         self._finished = None
 
@@ -410,6 +411,7 @@ class Game:
         return self
 
     def __exit__(self, *exception):
+        self._closed = True
         self._boundary = None
         return self._session.__exit__(*exception)
 
@@ -428,6 +430,13 @@ class Game:
     def views(self):
         self._require_boundary()
         return tuple(self._boundary.turn(owner) for owner in (0, 1))
+
+    def final_views(self):
+        """Project the terminal board without reopening the decision window."""
+        if self._finished is None or self._closed:
+            raise RuntimeError('Game has no terminal board')
+        boundary = MatchBoundary(self._match)
+        return tuple(boundary.turn(owner) for owner in (0, 1))
 
     def _decode(self, owner, message):
         if not isinstance(message, dict):

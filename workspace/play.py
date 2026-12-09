@@ -6,9 +6,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from referee.deckbuild import S0, S2
 from referee.evaluate import evaluate
 from referee.packages import directory
-from referee.records import RUNTIME, publish
+from referee.records import RUNTIME, publish_site
 from referee.runner import IMAGE_TAG
 
 
@@ -21,10 +22,17 @@ def main():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--image", default=IMAGE_TAG)
     p.add_argument("--local", action="store_true", help="use host Python for your own trusted bots")
+    p.add_argument("--season", choices=(S0, S2), help="defaults to S2 when a seat supplies deck.json")
     args = p.parse_args()
-    receipt = evaluate([(directory(p), {}) for p in (args.bot_a, args.bot_b)],
-                       [args.deck_a, args.deck_b], args.seed, local=args.local, image=args.image)
-    publish(RUNTIME, ROOT / "results/s0-preview")
+    inputs = []
+    for path in (args.bot_a, args.bot_b):
+        path = path.resolve()
+        origin = {"official": path.name} if path.parent == ROOT / "bots" else {}
+        inputs.append((directory(path), origin))
+    season = args.season or (S2 if any("deck.json" in files for files, _ in inputs) else S0)
+    receipt = evaluate(inputs,
+                       [args.deck_a, args.deck_b], args.seed, local=args.local, image=args.image, season=season)
+    publish_site(RUNTIME, ROOT / "results/s0-preview")
     print(json.dumps(receipt, ensure_ascii=False, indent=2))
     return int(receipt["status"] != "completed")
 

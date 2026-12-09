@@ -10,7 +10,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import packages
+from .deckbuild import S0, match_decks
 from .records import ROOT, RUNTIME, digest, lock, read_receipt, seal, write
+from .replay import finalize_replay
 from .runner import IMAGE_TAG, LIMITS, image_id, remove_container
 
 
@@ -63,13 +65,12 @@ def cleanup_attempt(attempt, job):
 
 
 def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RUNTIME,
-             on_start=None):
+             on_start=None, season=S0, replay_public=True):
     from engine.runtime import distribution_path, runtime_identity
-    season = json.loads((ROOT / "seasons/s0-preview/decks.json").read_bytes())
+    deck_spec = match_decks(inputs, deck_ids, season)
     versions = [{**packages.inspect(files), **origin} for files, origin in inputs]
     image = None if local else image_id(image)
-    spec = {"season":"s0-preview", "bots":versions, "deck_ids":list(deck_ids),
-            "decks":[season["decks"][k] for k in deck_ids], "settings":season["settings"],
+    spec = {**deck_spec, "bots":versions, "replay_public":replay_public,
             "seed":seed, "referee_sha256":source_hash(), "crforge_lock":json.loads(
                 (ROOT / "engine/assets.lock.json").read_bytes()), "image":image,
             "engine_build":runtime_identity(distribution_path()),
@@ -109,6 +110,7 @@ def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RU
                 packages.materialize(files, dest)
             outcome = run_worker(attempt)
             final = seal(spec, outcome)
+            finalize_replay(attempt, folder, final)
             write(receipt, final)
         except BaseException as exc:
             write(path, {**state, "status":"environment_fault", "reason":str(exc)})

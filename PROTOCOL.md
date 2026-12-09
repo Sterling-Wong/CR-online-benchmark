@@ -7,18 +7,91 @@
 裁判发送 `start`，`seat` 是固定席位编号。BOT 先加载模型和重置本局状态，再回复 `ready`。裁判发出 `observe` 后，BOT 在同一决策窗口回复 `action`。进程在 EOF 或收到可选的 `end` 消息后结束。
 
 ```jsonl
-{"protocol":"cr-benchmark.v1","type":"start","seat":0}
+{"protocol":"cr-benchmark.v1","type":"start","seat":1}
 {"protocol":"cr-benchmark.v1","type":"ready"}
-{"protocol":"cr-benchmark.v1","type":"observe","observation":{"version":"observation.v1","owner":0,"tick":0,"phase":"normal","time":{"elapsed_ms":0,"remaining_ms":180000,"elixir_multiplier":1},"players":[{"owner":0,"crowns":0,"hand":[26000000],"deck":[26000000],"cycle":[],"next_card":null,"elixir_exact":3.5,"metadata":{"hand_slot_by_card":{"26000000":0},"hand_runtime_by_slot":{"0":{"hand_slot":0,"visible_card_id":26000000}}},"ability_runtime_states":[],"evolution_runtime_states":[]},{"owner":1,"crowns":0}],"towers":[],"entities":[],"action_mask":{"hand_slots":[true,false,false,false],"ability_sources":[],"placement_masks":{"0":{"visible_card_id":26000000,"effective_cost":3,"bitmap":"AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}},"reasons":{"effective_elixir":3.5,"reserved_elixir":0}},"pending_actions":[],"events":[]}}
-{"protocol":"cr-benchmark.v1","type":"action","action":{"kind":"play_card","hand_slot":0,"target_grid":[0,0]}}
+```
+
+### 完整 observe 样例
+
+以下消息取自 CRForge 16.635.8 的 S0 固定对局。牌组为 p03 对 p19，种子为 160635801，样例来自席 1 在 tick 125 的观测。双方出牌生效后，观测包含六座塔、场上的野猪骑士与英雄骑士，以及本席刚收到的两条出牌事件。为便于阅读，这里展开了 JSON。在线传输时整条消息占一行。
+
+```json
+{
+  "protocol": "cr-benchmark.v1",
+  "type": "observe",
+  "observation": {
+    "version": "observation.v1",
+    "owner": 1,
+    "tick": 125,
+    "phase": "normal",
+    "time": {"elapsed_ms": 6250, "remaining_ms": 173800, "elixir_multiplier": 1.0},
+    "players": [
+      {"owner": 0, "crowns": 0, "tower_ids": [0, 1, 2], "private_state_visible": false},
+      {
+        "owner": 1,
+        "crowns": 0,
+        "tower_ids": [3, 4, 5],
+        "private_state_visible": true,
+        "hand": [26000026, 28000011, 26000012, 27000003],
+        "deck": [26000040, 28000004, 26000030, 27000003, 26000000, 26000026, 26000012, 28000011],
+        "cycle": [26000040],
+        "next_card": 26000040,
+        "elixir_exact": 5.225,
+        "metadata": {
+          "hand_runtime_by_slot": {"0": {"hand_slot": 0, "visible_card_id": 26000026, "effective_cost": 3.0, "form_code": 0}, "1": {"hand_slot": 1, "visible_card_id": 28000011, "effective_cost": 2.0, "form_code": 0}, "2": {"hand_slot": 2, "visible_card_id": 26000012, "effective_cost": 3.0, "form_code": 0}, "3": {"hand_slot": 3, "visible_card_id": 27000003, "effective_cost": 5.0, "form_code": 0}},
+          "hand_slot_by_card": {"26000026": 0, "28000011": 1, "26000012": 2, "27000003": 3}
+        },
+        "ability_runtime_states": [
+          {"version": "ability-runtime-state.v1", "source_entity": 6, "ability_id": "Knight_hero_Ability", "elixir_cost": 2.0, "cooldown_ms": 0, "remaining_cooldown_ms": 0, "charges": 1, "available": true, "phase": "ready", "attributes": {"controller_slot": 1, "source_card_id": 26000000, "native_ability_global_id": 3550016416, "native_button_state_raw": 2}}
+        ],
+        "evolution_runtime_states": [
+          {"version": "evolution-runtime-state.v1", "card_id": 28000004, "deck_slot": 1, "phase": "cycling", "base_form_id": null, "current_form_id": null, "next_form_id": null, "cycle_required": 2, "cycle_remaining": 2, "ready": false, "active": null, "deployments_in_cycle": 0},
+          {"version": "evolution-runtime-state.v1", "card_id": 26000012, "deck_slot": 6, "phase": "cycling", "base_form_id": null, "current_form_id": null, "next_form_id": null, "cycle_required": 2, "cycle_remaining": 2, "ready": false, "active": null, "deployments_in_cycle": 0}
+        ]
+      }
+    ],
+    "towers": [
+      {"entity_id": 0, "owner": 0, "name": "KingTower", "position": [9000, 3000], "hitpoints": 7728, "max_hitpoints": 7728, "native_data_global_id": 35000000, "active": true, "tower_kind": "king", "tower_troop_id": null},
+      {"entity_id": 1, "owner": 0, "name": "PrincessTower", "position": [3500, 6500], "hitpoints": 4858, "max_hitpoints": 4858, "native_data_global_id": 35000001, "active": true, "tower_kind": "princess_left", "tower_troop_id": 159000000},
+      {"entity_id": 2, "owner": 0, "name": "PrincessTower", "position": [14500, 6500], "hitpoints": 4858, "max_hitpoints": 4858, "native_data_global_id": 35000001, "active": true, "tower_kind": "princess_right", "tower_troop_id": 159000000},
+      {"entity_id": 3, "owner": 1, "name": "KingTower", "position": [9000, 29000], "hitpoints": 7728, "max_hitpoints": 7728, "native_data_global_id": 35000000, "active": true, "tower_kind": "king", "tower_troop_id": null},
+      {"entity_id": 4, "owner": 1, "name": "PrincessTower", "position": [3500, 25500], "hitpoints": 4858, "max_hitpoints": 4858, "native_data_global_id": 35000001, "active": true, "tower_kind": "princess_left", "tower_troop_id": 159000000},
+      {"entity_id": 5, "owner": 1, "name": "PrincessTower", "position": [14500, 25500], "hitpoints": 4858, "max_hitpoints": 4858, "native_data_global_id": 35000001, "active": true, "tower_kind": "princess_right", "tower_troop_id": 159000000}
+    ],
+    "entities": [
+      {"entity_id": 7, "owner": 0, "name": "HogRider", "position": [6499, 11500], "hitpoints": 2711, "max_hitpoints": 2711, "native_data_global_id": 34000021, "entity_kind": "character", "shield": 0, "deployment_runtime": {"version": "deployment-runtime.v1", "phase": "deploying", "remaining_native_ms": 750, "remaining_wall_ms": null, "observed_tick": 125, "complete": false}},
+      {"entity_id": 6, "owner": 1, "name": "KnightHero", "position": [11500, 20499], "hitpoints": 2822, "max_hitpoints": 2822, "native_data_global_id": -437504191, "entity_kind": "character", "shield": 0, "deployment_runtime": {"version": "deployment-runtime.v1", "phase": "deploying", "remaining_native_ms": 750, "remaining_wall_ms": null, "observed_tick": 125, "complete": false}}
+    ],
+    "action_mask": {
+      "hand_slots": [true, true, true, true],
+      "ability_sources": [6],
+      "placement_masks": {
+        "0": {"visible_card_id": 26000026, "effective_cost": 3.0, "form_code": 0, "bitmap": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4//f/////////////////4x+Pfzz+8R/+f/j/4f+HP/AD"},
+        "1": {"visible_card_id": 28000011, "effective_cost": 2.0, "form_code": 0, "bitmap": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8////////////////////////////////////////////"},
+        "2": {"visible_card_id": 26000012, "effective_cost": 3.0, "form_code": 0, "bitmap": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4//f/////////////////4x+Pfzz+8R/+f/j/4f+HP/AD"},
+        "3": {"visible_card_id": 27000003, "effective_cost": 5.0, "form_code": 0, "footprint_width_tiles": 3, "footprint_height_tiles": 3, "model_subcell_offset": [0.0, 0.0], "bitmap": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD/j/9//v/5/+f/H/ADwA8APwAAAAAAPvD5wAcAAAAA"}
+      },
+      "reasons": {"effective_elixir": 5.225, "reserved_elixir": 0.0}
+    },
+    "events": [
+      {"tick": 121, "owner": 1, "card_id": 26000000, "position": [11500, 20499], "entity_id": null, "event_type": "action_executed", "data": {"kind": "play_card", "form_code": 2}, "seq": 1},
+      {"tick": 125, "owner": 0, "card_id": 26000021, "position": [6499, 11500], "event_type": "action_executed", "data": {"kind": "play_card", "native_event_id": "crforge.enemy.0", "form_code": 0}, "seq": 2}
+    ],
+    "pending_actions": []
+  }
+}
+```
+
+席 1 可以在这条观测之后激活实体 6 的技能。
+
+```jsonl
+{"protocol":"cr-benchmark.v1","type":"action","action":{"kind":"activate_ability","source_entity":6,"ability_id":"Knight_hero_Ability"}}
 {"protocol":"cr-benchmark.v1","type":"end"}
 ```
 
-示例中 `observe` 缩减了开局实体和卡牌数量，保留了可执行动作的消息结构。
-
 ## 席位观测
 
-`observation` 取自当席 CRForge `PUBLIC`。观测包含 `version`、`owner`、`tick`、`phase`、`time`、`players`、`towers`、`entities`、`action_mask`、`events` 和 `pending_actions`。运行证据和来源跟踪由裁判持有。
+`observation` 取自当席 CRForge `PUBLIC`。观测包含 `version`、`owner`、`tick`、`phase`、`time`、`players`、`towers`、`entities`、`action_mask`、`events` 和 `pending_actions`。运行证据和来源跟踪由裁判持有。S0 的卡牌 ID、基础费用和可用形态见 [S0 卡牌速查](seasons/s0-preview/CARDS.md)。
 
 - `owner` 的取值为 0 或 1。坐标使用同一竞技场坐标系。席 0 从小 y 向大 y 进攻，席 1 从大 y 向小 y 进攻。x 从小到大对应相同的列。实体和事件位置以竞技场单位表示，每格 1000 单位。动作以网格整数表示。
 - 同一席内，同一对象的 `entity_id` 与可见事件中的实体引用对应。`native_data_global_id`、`card_id` 和 `tower_troop_id` 标识版本固定的游戏数据。`null` 代表显式未知或当前没有取值，已知的 0 值照常传输。条件字段随事实可见性出现，例如投射物的 `visible_aim`。
@@ -55,6 +128,7 @@
 | `unsolicited_output` | 同一请求收到多条输出或提前发出回复 |
 | `output_limit` / `stderr_limit` | stdout 回复或 stderr 日志超限 |
 | `startup_timeout` / `decision_timeout` | 初始化或单步决策超时 |
+| `seat_time_limit` | 本席累计决策应答等待超过试跑预算 |
 | `out_of_memory` / `process_exit` | 隔离进程内存超限或进程退出 |
 
 选手入口可调用 `cr_benchmark.serve(decide, start=None)`。SDK 负责逐行读取、回复和刷缓冲区。每次调用 `decide(observation)` 返回 SDK 的 `wait()`、`play(...)` 或 `activate_ability(...)`。

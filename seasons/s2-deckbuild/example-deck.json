@@ -1,0 +1,14 @@
+{
+  "schema": "cr.deck.v1",
+  "cards": [
+    "cannon-ev1",
+    "fireball",
+    "hog-rider",
+    "bandit",
+    "ice-spirit",
+    "musketeer-hero",
+    "skeletons-ev1",
+    "the-log"
+  ],
+  "tower": 159000000
+}

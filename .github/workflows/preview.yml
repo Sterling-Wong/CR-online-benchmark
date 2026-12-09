@@ -1,7 +1,7 @@
-name: S0 submission
+name: Benchmark submission
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
 permissions:
   contents: read
 
@@ -13,7 +13,11 @@ env:
 
 jobs:
   preflight:
-    if: github.event.pull_request.base.ref == github.event.repository.default_branch
+    if: >-
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      (github.event.action != 'labeled' || github.event.label.name == 'benchmark-approved')
+    outputs:
+      validation: ${{ steps.inspect.outcome }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,15 +26,21 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Inspect PR Git blobs
+      - name: Fetch the exact fork commit
         run: |
-          git fetch --no-tags origin "$HEAD_SHA"
+          git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+      - name: Inspect PR Git blobs
+        id: inspect
+        run: |
           python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR"
 
   evaluate:
     needs: preflight
-    if: ${{ !cancelled() && needs.preflight.result != 'skipped' && vars.CR_BENCH_RUNNER_ENABLED == 'true' }}
+    if: >-
+      !cancelled() && (needs.preflight.outputs.validation == 'success' || needs.preflight.outputs.validation == 'failure') &&
+      github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' &&
+      vars.CR_BENCH_RUNNER_ENABLED == 'true'
     runs-on: [self-hosted, linux, cr-benchmark]
     timeout-minutes: 20
     steps:
@@ -39,6 +49,10 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify approved head
+        run: |
+          git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
       - name: Record a failed preflight
         if: needs.preflight.result == 'failure'
         run: |
@@ -50,6 +64,13 @@ jobs:
           : "${CR_BENCH_RUNTIME:?configure a persistent match directory outside the checkout}"
           : "${CR_ARENA_CRFORGE_RUNTIME:?configure the pinned engine installation}"
           : "${CR_BENCH_PYTHON:?configure the referee Python executable}"
-          git fetch --no-tags origin "$HEAD_SHA"
-          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           "$CR_BENCH_PYTHON" -B -m referee.submission --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"
+
+  publish:
+    needs: evaluate
+    if: ${{ !cancelled() && (needs.evaluate.result == 'success' || needs.evaluate.result == 'failure') }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/results.yml
