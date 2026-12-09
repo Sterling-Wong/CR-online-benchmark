@@ -3,9 +3,9 @@ on:
   workflow_call:
   workflow_dispatch:
 
-# Only snapshots coalesce; every submission is evaluated separately.
+# Each snapshot reads the archived history after the previous deployment finishes.
 concurrency:
-  group: s0-results-publication
+  group: benchmark-pages-publication
   cancel-in-progress: false
 permissions:
   contents: read
@@ -13,26 +13,58 @@ permissions:
 jobs:
   snapshot:
     if: github.ref_name == github.event.repository.default_branch && vars.CR_BENCH_RUNNER_ENABLED == 'true'
-    runs-on: [self-hosted, linux, cr-benchmark]
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact_name: ${{ steps.render.outputs.artifact_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Regenerate from the current verified ledger
+      - name: Restore Release history and regenerate Pages
         id: render
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HISTORY_TAG: cr-benchmark-history-v1
         run: |
-          : "${CR_BENCH_RUNTIME:?configure the persistent match directory}"
+          restore_dir=$(mktemp -d "$RUNNER_TEMP/cr-history.XXXXXXXX")
           pages=$(mktemp -d "$RUNNER_TEMP/cr-pages.XXXXXXXX")
-          echo "pages=$pages" >> "$GITHUB_OUTPUT"
-          "$CR_BENCH_PYTHON" -B -m referee.records --site "$pages"
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          release_id=$(gh api "$releases/tags/$HISTORY_TAG" --jq '.id')
+          gh api --paginate "$releases/$release_id/assets?per_page=100" \
+            --jq '.[] | [.name, .id, .state] | @tsv' > "$restore_dir/assets.tsv"
+
+          while IFS=$'\t' read -r name asset_id state; do
+            if [[ ! "$name" =~ ^pr-([1-9][0-9]*)-([0-9a-f]{40})\.zip$ ]]; then
+              echo "::error::Unexpected filename in the benchmark history release"
+              exit 1
+            fi
+            pr=${BASH_REMATCH[1]}
+            head=${BASH_REMATCH[2]}
+            if [[ ! "$asset_id" =~ ^[1-9][0-9]*$ || "$state" != uploaded ]]; then
+              echo "::error::Incomplete asset in the benchmark history release: $name"
+              exit 1
+            fi
+            bundle="$restore_dir/$name"
+            gh api "$releases/assets/$asset_id" -H 'Accept: application/octet-stream' > "$bundle"
+            python3 -B -m referee.history restore \
+              --runtime "$restore_dir/ledger" --bundle "$bundle" --pr "$pr" --head "$head"
+          done < "$restore_dir/assets.tsv"
+
+          CR_BENCH_RUNTIME="$restore_dir/ledger" python3 -B -m referee.records --site "$pages"
+          {
+            echo "pages=$pages"
+            echo "artifact_name=github-pages-$GITHUB_RUN_ATTEMPT"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: ${{ steps.render.outputs.pages }}
+          name: ${{ steps.render.outputs.artifact_name }}
 
   deploy:
     needs: snapshot
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write
@@ -43,3 +75,5 @@ jobs:
       - name: Publish verified results
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+        with:
+          artifact_name: ${{ needs.snapshot.outputs.artifact_name }}

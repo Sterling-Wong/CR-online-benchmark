@@ -56,7 +56,7 @@
 2. 推送到我的 fork：`git push -u origin <分支名>`。
 3. 有 gh：运行 `gh pr create --repo Sterling-Wong/CR-online-benchmark --base main --title "<标题>" --body-file <正文文件>`（正文文件放在仓库外的临时路径，不要提交进去）。
    没有 gh：把推送后的创建 PR 链接、准备好的标题和正文发给我，教我在网页上选择目标仓库 `Sterling-Wong/CR-online-benchmark` 的 `main` 分支手动提交。
-4. 把 PR 链接发给我，并说明后续流程：PR 打开后会自动跑源码预检，维护者审查当前 commit 并加上 `benchmark-approved` 标签后，专用评测机会在隔离 Docker 中运行对局，完成后结果与 2D 回放会发布到 https://sterling-wong.github.io/CR-online-benchmark/ （S2 在 /s2-deckbuild/）。
+4. 把 PR 链接发给我，并说明后续流程：PR 打开后会自动跑源码预检，维护者审查当前 commit 并加上 `benchmark-approved` 标签后，GitHub 托管的 Ubuntu runner 会在隔离 Docker 容器中运行对局，完成后结果与 2D 回放会发布到 https://sterling-wong.github.io/CR-online-benchmark/ （S2 在 /s2-deckbuild/）。
 
 其他要求：不要替我做上面没提到的公开操作（例如发 Issue、发评论或向其他仓库提 PR）。
 ```

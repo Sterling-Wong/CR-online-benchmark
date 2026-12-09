@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+archive="$RUNNER_TEMP/bot-image.tar.gz"
+gh release download "$RUNTIME_RELEASE" --repo "$GITHUB_REPOSITORY" \
+  --pattern bot-image.tar.gz --output "$archive"
+docker load --input "$archive"
+expected=$(cat seasons/s0-preview/bot-image.txt)
+test "$(docker image inspect --format '{{.Id}}' "$expected")" = "$expected"
+docker tag "$expected" cr-benchmark-bot:s0
+
+export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 is required}"
+export CR_ARENA_CRFORGE_RUNTIME="$RUNNER_TEMP/crforge"
+venv="$RUNNER_TEMP/referee-venv"
+python3.12 -m venv "$venv"
+"$venv/bin/python" -m pip install -r engine/requirements.txt
+"$venv/bin/python" -B -m engine.build --assets cdn
+{
+  echo "JAVA_HOME=$JAVA_HOME"
+  echo "CR_ARENA_CRFORGE_RUNTIME=$CR_ARENA_CRFORGE_RUNTIME"
+  echo "CR_BENCH_PYTHON=$venv/bin/python"
+} >> "$GITHUB_ENV"

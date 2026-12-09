@@ -92,7 +92,7 @@ python workspace/play.py --bot-a submissions/alice__first --bot-b bots/strong --
    ```
 3. 确认 Git 改动只包含你这一个投稿目录，发起 Pull Request。
 
-**提交后会发生什么**：GitHub Actions 会先自动运行源码与格式预检；维护者审查当前 commit 并加上 `benchmark-approved` 标签后，自托管评测机会在隔离 Docker 容器中完成对局，并自动把状态、回执与回放发布到 GitHub Pages。来源声明、撤榜、复测与申诉流程见 [COMMUNITY.md](COMMUNITY.md)。
+**提交后会发生什么**：GitHub Actions 会先自动运行源码与格式预检；维护者审查当前 commit 并加上 `benchmark-approved` 标签后，GitHub 托管的 Ubuntu runner 会在隔离 Docker 容器中完成对局，并自动把状态、回执与回放发布到 GitHub Pages。来源声明、撤榜、复测与申诉流程见 [COMMUNITY.md](COMMUNITY.md)。
 
 ---
 
@@ -120,18 +120,24 @@ python workspace/play.py --bot-a submissions/alice__first --bot-b bots/strong --
 
 ---
 
-## 部署评测机与本地验证（维护者）
+## 部署线上评测与本地验证（维护者）
 
 <details>
-<summary>展开查看自托管评测机配置与完整测试命令</summary>
+<summary>展开查看 GitHub Actions、Pages 与完整测试命令</summary>
 
-### 部署自托管评测机
+### 启用线上评测
 
-1. 在仓库设置中保护默认分支、启用 Actions，并将 GitHub Pages 的 Source 设为 **GitHub Actions**。
-2. 在专用 Linux 机器安装 Docker、JDK 21 与裁判 Python 环境，完成 `engine.build`，注册带 `cr-benchmark` 标签的 self-hosted runner（一机一 runner）。
-3. 按 `seasons/s0-preview/bot-image.txt` 锁定完整镜像 ID（可用 `docker save` / `docker load` 迁移并用 `docker image inspect` 核对）。
-4. 为 runner 配置环境变量（目标目录均置于 checkout 之外）：`JAVA_HOME`、`CR_BENCH_PYTHON`、`CR_BENCH_RUNTIME`、`CR_ARENA_CRFORGE_RUNTIME`；在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。
-5. 创建 `benchmark-approved` 标签。PR 提交或更新后先在托管机预检，维护者审查并打标签后才触发专用 runner 评测（PR 更新后需移除并重新打标签以批准新 head）；评测完成后自动重新构建 S0/S2 页面并发布到 Pages。
+1. 保护默认分支 `main`，启用 Actions，将 **Settings → Pages → Build and deployment → Source** 设为 **GitHub Actions**。仓库的 `github-pages` 环境允许从默认分支部署。
+2. 创建 `cr-hosted-runtime-v1` Release 并上传 `bot-image.tar.gz`。从通过验收的机器按 `seasons/s0-preview/bot-image.txt` 锁定的镜像 ID 导出。托管机加载镜像后会检查该 ID，并从锁定版本、补丁和已验证的数据表冷构建 CRForge。
+3. 创建空的 `cr-benchmark-history-v1` Release 并将其作为评测台账。发布任务为每个有正式结果的 PR 提交新增一个 `pr-<编号>-<完整SHA>.zip` 资产。保留这些资产可重建完整门户。同一 PR 和 SHA 重跑会读取并使用已归档的结果。
+4. 创建 `benchmark-approved` 标签，在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。从 `main` 手动运行一次 **Publish results**，确认 S0 与 S2 页面可访问。
+5. 外部 Fork PR 的提交或更新先通过预检。维护者审核当前 SHA 后添加标签，触发 `ubuntu-24.04` 托管机上的评测、归档与发布。更新 PR 后移除标签，再审查新 SHA 并重新添加标签。
+
+首次上线与恢复时，用 **Publish results** 从 Release 台账重建 Pages。环境故障修复后可重跑相同的批准工作流；如当前 PR head 已更新，审核更新后的提交并重新打标签。
+
+### 线上结果与诊断
+
+公开 Release 只收录用于生成 Pages 的版本记录、正式回执与允许公开的回放。BOT 标准错误、逐步计时与裁判运行日志留在评测进程的本地工作目录。GitHub 托管机在 job 完成后回收该目录。受信任的本地评测可按 [社区运营说明](COMMUNITY.md#公开结果与诊断) 核验投稿人身份后导出席位诊断。
 
 单机调试可信 checkout 可直接运行：
 
