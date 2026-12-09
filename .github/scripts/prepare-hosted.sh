@@ -11,9 +11,9 @@ actual=$(sha256sum "$archive")
 test "${actual%% *}" = "$checksum"
 docker load --input "$archive"
 installed=$(python3.12 -Bc 'from referee.runner import official_image; print(official_image())')
-docker tag "$installed" cr-benchmark-bot:s0
+docker tag "$installed" cr-benchmark-bot:s1
 if [[ "${CR_BENCH_NEEDS_COMPILER:-true}" == true ]]; then
-  docker build -f Dockerfile.compiler -t cr-benchmark-compiler:s0 .
+  docker build -f Dockerfile.compiler -t cr-benchmark-compiler:s1 .
 fi
 
 export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 is required}"

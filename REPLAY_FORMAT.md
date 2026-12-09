@@ -2,7 +2,7 @@
 
 结果页的回放入口打开 `viewer.html`。可拖动进度、用播放键暂停、调整倍速，或点时间线跳到一次公开出牌或技能激活。下载 `.json.gz` 后也能用浏览器直接打开 `site/viewer.html`，再用文件选择器加载回放。浏览器需支持 gzip 解压的 `DecompressionStream`，也可用系统解压工具展开为 `.json` 再打开。
 
-链接形如 `viewer.html?replay=replays/<match_id>.json.gz&tick=400`，其中 `tick` 可省略。回放、回执和页面在同一赛季目录下，可用静态 HTTP 服务共同托管。例如运行 `python -m http.server 8000 --directory results/s0-preview`，然后从结果页打开回放。
+链接形如 `viewer.html?replay=replays/<match_id>.json.gz&tick=400`，其中 `tick` 可省略。回放、回执和页面在同一赛季目录下，可用静态 HTTP 服务共同托管。例如运行 `python -m http.server 8000 --directory results/s1-preview`，然后从结果页打开回放。
 
 ## 归档
 

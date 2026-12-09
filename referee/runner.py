@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE_TAG = "cr-benchmark-bot:s0"
+IMAGE_TAG = "cr-benchmark-bot:s1"
 LIMITS = {"memory_mb": 768, "cpus": 1, "pids": 48, "start_s": 30,
           "step_s": 2, "seat_s": 240, "match_s": 600, "reply_bytes": 8192, "stderr_bytes": 65536}
 CODE_LIMITS = {**LIMITS, "memory_mb": 192, "pids": 16, "start_s": 15, "step_s": 0.2, "seat_s": 60}
@@ -35,8 +35,8 @@ def image_id(tag):
 
 
 def official_image():
-    """Resolve the same frozen S0 image in Docker's OCI and classic image stores."""
-    season = ROOT / "seasons/s0-preview"
+    """Resolve the same frozen S1 image in Docker's OCI and classic image stores."""
+    season = ROOT / "seasons/s1-preview"
     manifest = (season / "bot-image.txt").read_text().strip()
     config = (season / "bot-image-config.txt").read_text().strip()
     for expected in (manifest, config):
@@ -47,7 +47,7 @@ def official_image():
     except subprocess.CalledProcessError:
         installed = image_id(config)
     if installed not in (manifest, config):
-        raise ValueError("installed Docker image differs from the S0 lock")
+        raise ValueError("installed Docker image differs from the S1 lock")
     return installed
 
 

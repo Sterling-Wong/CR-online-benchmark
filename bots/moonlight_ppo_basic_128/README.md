@@ -1,6 +1,6 @@
 # Moonlight PPO Basic 128
 
-PPO Basic 128 是 S0 官方网络 BOT，对应 MoonlightCR 的 `PPO_BASIC_128.pt`。输入张量沿用 `moonlightcr-full-fair-v3`，参赛入口收到与手写 BOT 相同的精简 `observation.v1`。运行依赖 Python 3.12、NumPy 2.2.6、ONNX Runtime 1.22.1 CPU 和参赛 SDK。
+PPO Basic 128 随 S0 发布，现为模型赛道的官方参考 BOT，对应 MoonlightCR 的 `PPO_BASIC_128.pt`。输入张量沿用 `moonlightcr-full-fair-v3`，参赛入口收到与手写 BOT 相同的精简 `observation.v1`。运行依赖 Python 3.12、NumPy 2.2.6、ONNX Runtime 1.22.1 CPU 和参赛 SDK。
 
 源权重及输入合同的 SHA-256 见 [model_lock.json](model_lock.json)。正式入口只接受该权重导出的运行包。
 

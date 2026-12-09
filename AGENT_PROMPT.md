@@ -12,7 +12,7 @@
 一、确认赛道与来源
 - 阅读 README.md、RULES.md、PROTOCOL.md 和 COMMUNITY.md。若当前还没有本仓库，在我的 GitHub 账号下创建 fork 后克隆。先确认实际 GitHub 登录名和作品标识。
 - 和我确认赛道、展示名称、源码位置、开发方式 method、源码与资产的来源及许可。已有 C++ 作品走 code，入口为 bot.cpp，填写 weights_source: null。已有 ONNX 作品走 model，需要 Python 入口与完整的 .onnx 文件，写清权重来源、版本与许可。
-- 确认选择 S0 固定牌池还是 S2 自组卡组。S2 需要阅读 seasons/s2-deckbuild/README.md 并提交 deck.json。
+- 确认选择 S1 固定牌池还是 S2 自组卡组。S2 需要阅读 seasons/s2-deckbuild/README.md 并提交 deck.json。
 
 二、打包
 - 从最新 main 新建分支，在 submissions/<GitHub登录名>__<作品标识>/ 放置作品。作品标识用 ASCII 字母、数字、下划线和连字符，并以字母或数字开头。
@@ -36,12 +36,12 @@
 
 ## 提示词 B 从零开发 C++ BOT
 
-把这段放在提示词 A 前面。默认参加 S0 固定牌池，也可指定 S2 自组卡组。
+把这段放在提示词 A 前面。默认参加 S1 固定牌池，也可指定 S2 自组卡组。
 
 ```text
-请从零实现一个 C++20 手写 BOT，参加 code 赛道的 S0 固定牌池试跑，完成验证后衔接下方的提示词 A。
+请从零实现一个 C++20 手写 BOT，参加 code 赛道的 S1 固定牌池试跑，完成验证后衔接下方的提示词 A。
 
-1. 读 README.md、RULES.md、PROTOCOL.md 和 seasons/s0-preview/CARDS.md。再读 workspace/cpp/cr_arena.hpp、workspace/cpp/cards.hpp、workspace/cpp/template.cpp 和 bots/cpp_baseline/bot.cpp。
+1. 读 README.md、RULES.md、PROTOCOL.md 和 seasons/s1-preview/CARDS.md。再读 workspace/cpp/cr_arena.hpp、workspace/cpp/cards.hpp、workspace/cpp/template.cpp 和 bots/cpp_baseline/bot.cpp。
 2. 按提示词 A 创建唯一的投稿目录，从 workspace/cpp/template.cpp 复制出 bot.cpp，参考 bots/cpp_baseline/meta.json 写元数据。仅在投稿目录内开发，源码来源写明使用了官方模板。
 3. 实现 void init(int seat) 和 cr::Action decide(const cr::Observation& obs)。从 obs.own_player() 读取本席，使用 obs.legal_cells(slot) 或 obs.is_legal_cell(slot, col, row) 选合法落点。0 席朝大 y 进攻，1 席朝小 y 进攻。需要技能时核对公开动作窗口及相应实体。有合法目标时返回 cr::play(slot, col, row) 或 cr::activate_ability(entity_id, ability_id)，其余局面返回 cr::wait()。日志写 stderr，stdout 由 SDK 管理。
 4. 先以能稳定完赛的简单策略起步。用 python workspace/cpp/build.py <投稿目录> --output <临时路径> 检查编译，再用 workspace/check.py --smoke 与官方 C++ 陪练对打。用 workspace/play.py 将双方席位互换，在相同卡组和种子下比较结果。单步预算为 200 ms。

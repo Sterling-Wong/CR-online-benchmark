@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 /docs/
 /results/s0-preview/
+/results/s1-preview/
 /site/dist/
 .omx/
 /bots/moonlight_ppo_basic_128/model/

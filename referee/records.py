@@ -79,7 +79,7 @@ def read_receipt(path):
     return {**payload, "sha256": checksum}
 
 
-def publish(runtime, output, season="s0-preview"):
+def publish(runtime, output, season=portal.PREVIEW_SEASON):
     from .replay import publish_replay
 
     if season not in portal.SEASONS:
@@ -89,7 +89,7 @@ def publish(runtime, output, season="s0-preview"):
         jobs = []
         for path in sorted((runtime / "versions").glob("*.json")):
             job = json.loads(path.read_bytes())
-            if job.get("season", "s0-preview") == season:
+            if portal.published_season(job) == season:
                 jobs.append(portal.version_record(job))
         entries = portal.operations(ROOT / "seasons" / season / "operations.json")
         withdrawn = portal.withdrawn_matches(entries)
@@ -108,7 +108,7 @@ def publish(runtime, output, season="s0-preview"):
             for bot in spec["bots"]:
                 if bot.get("official"):
                     official_versions[bot["sha256"], bot["official"]] = bot
-            if spec.get("season", "s0-preview") != season:
+            if portal.published_season(spec) != season:
                 continue
             mid = receipt["match_id"]
             replay = publish_replay(runtime, output, receipt)
@@ -145,7 +145,7 @@ def publish(runtime, output, season="s0-preview"):
 
 
 def publish_site(runtime, root):
-    publish(runtime, root, season="s0-preview")
+    publish(runtime, root, season=portal.PREVIEW_SEASON)
     publish(runtime, root / "s2-deckbuild", season="s2-deckbuild")
 
 
@@ -154,14 +154,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--season", choices=portal.SEASONS)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--site", type=Path, help="publish the S0 root and the S2 subdirectory")
+    parser.add_argument("--site", type=Path, help="publish the S1 root and the S2 subdirectory")
     args = parser.parse_args()
     if args.site is not None:
         if args.output is not None or args.season is not None:
             parser.error("--site cannot be combined with --season or --output")
         publish_site(RUNTIME, args.site)
     else:
-        season = args.season or "s0-preview"
-        root = ROOT / "results/s0-preview"
-        default = root if season == "s0-preview" else root / season
+        season = args.season or portal.PREVIEW_SEASON
+        root = ROOT / "results" / portal.PREVIEW_SEASON
+        default = root if season == portal.PREVIEW_SEASON else root / season
         publish(RUNTIME, args.output or default, season)

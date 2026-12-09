@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from referee.deckbuild import S0, S2
+from referee.deckbuild import S1, S2
 from referee.evaluate import evaluate
 from referee.packages import check_submission_slug, directory, inspect
 from referee.submission import trial_opponent
@@ -35,7 +35,7 @@ def main(argv=None):
     print(json.dumps(metadata, ensure_ascii=False))
     if not args.smoke:
         return 0
-    season = S2 if "deck.json" in files else S0
+    season = S2 if "deck.json" in files else S1
     result = evaluate(
         [(files, {}), trial_opponent(metadata.get("track"))], ["p01", "p01"], 1,
         local=args.local, season=season,

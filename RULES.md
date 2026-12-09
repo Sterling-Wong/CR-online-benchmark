@@ -1,8 +1,8 @@
 # 试跑规则
 
-S0 和 S2 各设手写 C++（`code`）和 ONNX 模型（`model`）两条赛道。双方在同一 tick 各自读取公开观测，裁判收齐动作后统一推进 CRForge。两赛道共用 [cr-benchmark.v1 协议](PROTOCOL.md)，按赛道匹配官方陪练和展示战绩。
+S1 和 S2 各设手写 C++（`code`）和 ONNX 模型（`model`）两条赛道。双方在同一 tick 各自读取公开观测，裁判收齐动作后统一推进 CRForge。两赛道共用 [cr-benchmark.v1 协议](PROTOCOL.md)，按赛道匹配官方陪练和展示战绩。
 
-S0 使用平台发牌。默认对局使用 p01 对 p02，种子为 1，手动试跑可选择 p01 至 p20。当前使用排位开局、16 级配置，每 5 tick 决策一次，最多运行 12,000 tick。牌组详见 [decks.json](seasons/s0-preview/decks.json)。正式赛程、评分和判罚待定。
+S1 使用平台发牌。默认对局使用 p01 对 p02，种子为 1，手动试跑可选择 p01 至 p20。当前使用排位开局、16 级配置，每 5 tick 决策一次，最多运行 12,000 tick。牌组详见 [decks.json](seasons/s1-preview/decks.json)。正式赛程、评分和判罚待定。
 
 ## 评测预算
 

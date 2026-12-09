@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from referee import packages
-from referee.deckbuild import S0, S2, match_decks, submitted_deck
+from referee.deckbuild import S1, S2, match_decks, submitted_deck
 from referee.evaluate import evaluate
 from referee.records import ROOT, digest
 
@@ -31,7 +31,7 @@ class DeckTests(unittest.TestCase):
     def test_deck_identity_uses_played_variant_and_order(self):
         deck = submitted_deck(self.example)
         self.assertEqual(deck, submitted_deck(json.dumps(self.deck)))
-        fixed = match_decks(self.inputs, ["p01", "p02"], S0)
+        fixed = match_decks(self.inputs, ["p01", "p02"], S1)
         self.assertEqual(fixed["deck_ids"], ["p01", "p02"])
         spec = match_decks(self.inputs, ["p01", "p02"], S2)
         self.assertEqual(spec["deck_versions"], [digest(d) for d in spec["decks"]])

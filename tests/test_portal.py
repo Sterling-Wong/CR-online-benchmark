@@ -16,6 +16,8 @@ def match(season):
     official = dict(name="Weak", official="weak", method="rule", sha256="2" * 64)
     spec = dict(season=season, bots=[alice, official], seed=1, deck_ids=["p01", "p02"],
                 decks=[{"card_keys": ["knight"]}, {"sp": [{"d": 28000001}]}])
+    if season is None:
+        del spec["season"]
     if season == "s2-deckbuild":
         spec["deck_versions"] = ["a" * 64, "b" * 64]
     return records.seal(spec, {"status": "completed", "result": {"winner": 0, "tick": 42}})
@@ -36,7 +38,7 @@ class PortalTests(unittest.TestCase):
             output = root / "public"
             expected = {}
             for bot_tracks, group in tracks:
-                fixture = match("s0-preview")
+                fixture = match("s1-preview")
                 for bot, track in zip(fixture["spec"]["bots"], bot_tracks, strict=True):
                     if track is not None:
                         bot["track"] = track
@@ -48,7 +50,7 @@ class PortalTests(unittest.TestCase):
                 expected[mid] = (bot_tracks, group)
                 records.write(runtime / "matches" / mid / "receipt.json", receipt)
             for pr, track in enumerate(("code", "model", None), start=1):
-                job = {"pr": pr, "commit": str(pr) * 40, "status": "completed"}
+                job = {"pr": pr, "commit": str(pr) * 40, "status": "completed", "season": "s1-preview"}
                 if track:
                     job["track"] = track
                 records.write(runtime / "versions" / f"{pr}.json", job)
@@ -57,6 +59,7 @@ class PortalTests(unittest.TestCase):
 
             document = (output / "index.html").read_text()
             data = json.loads(re.search(r'id="portal-data">(.*?)</script>', document, re.S).group(1))
+            self.assertEqual(data["season"], "s1-preview")
             self.assertEqual({
                 item["id"]: (tuple(bot.get("track") for bot in item["bots"]), item["track"])
                 for item in data["matches"]
@@ -115,25 +118,36 @@ class PortalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             runtime = root / "runtime"
-            old = match("s0-preview")
+            preview = [match(season) for season in ("s1-preview", "s0-preview", None)]
             current = match("s2-deckbuild")
             current_id = current["match_id"]
-            for receipt in (old, current):
+            for receipt in (*preview, current):
                 records.write(runtime / "matches" / receipt["match_id"] / "receipt.json", receipt)
             for i, version in enumerate((
                 {"pr": 1, "commit": "4" * 40, "status": "failed"},
+                {"pr": 2, "commit": "5" * 40, "status": "failed", "season": "s0-preview"},
+                {"pr": 3, "commit": "6" * 40, "status": "failed", "season": "s1-preview"},
                 {**current["spec"]["bots"][0], "season": "s2-deckbuild", "status": "completed",
                  "match_id": current_id, "diagnostics": "PRIVATE"},
             )):
                 records.write(runtime / "versions" / f"{i}.json", version)
             entries = [{"kind": "withdrawal", "matches": [current_id]}]
             with patch("referee.portal.operations", return_value=entries):
-                records.publish(runtime, root / "s0")
+                records.publish(runtime, root / "s1")
                 records.publish(runtime, root / "s2", season="s2-deckbuild")
 
-            self.assertTrue((root / "s0/receipts" / f'{old["match_id"]}.json').is_file())
-            self.assertFalse((root / "s0/receipts" / f"{current_id}.json").exists())
-            self.assertEqual(len(json.loads((root / "s0/versions.json").read_bytes())), 1)
+            with (root / "s1/matches.csv").open(newline="") as stream:
+                self.assertEqual(
+                    {row["match_id"]: row["sha256"] for row in csv.DictReader(stream)},
+                    {receipt["match_id"]: receipt["sha256"] for receipt in preview},
+                )
+            for receipt in preview:
+                published = root / "s1/receipts" / f'{receipt["match_id"]}.json'
+                self.assertEqual(json.loads(published.read_bytes()), receipt)
+            self.assertFalse((root / "s1/receipts" / f"{current_id}.json").exists())
+            versions = json.loads((root / "s1/versions.json").read_bytes())
+            self.assertEqual([version.get("season") for version in versions],
+                             [None, "s0-preview", "s1-preview"])
             with (root / "s2/matches.csv").open(newline="") as stream:
                 row, = csv.DictReader(stream)
             self.assertEqual(row["match_id"], current_id)

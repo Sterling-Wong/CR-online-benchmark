@@ -13,7 +13,7 @@
 
 ### 完整 observe 样例
 
-以下消息取自 CRForge 16.635.8 的 S0 固定对局。牌组为 p03 对 p19，种子为 160635801，样例来自席 1 在 tick 125 的观测。双方出牌生效后，观测包含六座塔、场上的野猪骑士与英雄骑士，以及本席刚收到的两条出牌事件。为便于阅读，这里展开了 JSON。在线传输时整条消息占一行。
+以下消息取自 CRForge 16.635.8 的一场固定牌池对局。牌组为 p03 对 p19，种子为 160635801，样例来自席 1 在 tick 125 的观测。双方出牌生效后，观测包含六座塔、场上的野猪骑士与英雄骑士，以及本席刚收到的两条出牌事件。为便于阅读，这里展开了 JSON。在线传输时整条消息占一行。
 
 ```json
 {
@@ -91,7 +91,7 @@
 
 ## 席位观测
 
-`observation` 取自当席 CRForge `PUBLIC`。观测包含 `version`、`owner`、`tick`、`phase`、`time`、`players`、`towers`、`entities`、`action_mask`、`events` 和 `pending_actions`。运行证据和来源跟踪由裁判持有。S0 的卡牌 ID、基础费用和可用形态见 [S0 卡牌速查](seasons/s0-preview/CARDS.md)。
+`observation` 取自当席 CRForge `PUBLIC`。观测包含 `version`、`owner`、`tick`、`phase`、`time`、`players`、`towers`、`entities`、`action_mask`、`events` 和 `pending_actions`。运行证据和来源跟踪由裁判持有。S1 的卡牌 ID、基础费用和可用形态见 [S1 卡牌速查](seasons/s1-preview/CARDS.md)。
 
 - `owner` 的取值为 0 或 1。坐标使用同一竞技场坐标系。席 0 从小 y 向大 y 进攻，席 1 从大 y 向小 y 进攻。x 从小到大对应相同的列。实体和事件位置以竞技场单位表示，每格 1000 单位。动作以网格整数表示。
 - 同一席内，同一对象的 `entity_id` 与可见事件中的实体引用对应。`native_data_global_id`、`card_id` 和 `tower_troop_id` 标识版本固定的游戏数据。`null` 代表显式未知或当前没有取值，已知的 0 值照常传输。条件字段随事实可见性出现，例如投射物的 `visible_aim`。

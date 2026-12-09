@@ -6,14 +6,14 @@ import time
 
 from . import packages
 from .compiler import COMPILER_TAG
-from .deckbuild import S0, S2
+from .deckbuild import S1, S2
 from .evaluate import evaluate
 from .runner import official_image
 from .records import ROOT, RUNTIME, lock, publish, write
 
 
 def trial_opponent(track):
-    trial = json.loads((ROOT / "seasons/s0-preview/trial.json").read_bytes())
+    trial = json.loads((ROOT / "seasons/s1-preview/trial.json").read_bytes())
     relative = trial["opponents"][track]
     packages.check_name(relative)
     path = ROOT / relative
@@ -29,13 +29,13 @@ def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=N
         raise ValueError("invalid PR identity")
     version_id = f"pr-{pr}-{head}"
     path = runtime / "versions" / (version_id + ".json")
-    state = {"pr":pr, "commit":head, "author":author, "slug":"", "season":S0}
+    state = {"pr":pr, "commit":head, "author":author, "slug":"", "season":S1}
 
     def update(status, **fields):
         state.update(status=status, updated_at=int(time.time()), **fields)
         write(path, state)
         season = state["season"]
-        output = ROOT / "results/s0-preview"
+        output = ROOT / "results/s1-preview"
         if season == S2:
             output = output / S2
         publish(runtime, public or output, season=season)
@@ -60,7 +60,7 @@ def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=N
             state.update(version)
             # The PR number and verified author are bound to the match, including retries.
             origin = {"pr":pr, "commit":head, "author":author, "slug":version["slug"]}
-            trial = json.loads((ROOT / "seasons/s0-preview/trial.json").read_bytes())
+            trial = json.loads((ROOT / "seasons/s1-preview/trial.json").read_bytes())
             opponent = trial_opponent(version["track"])
             if image is None:
                 image = official_image()

@@ -200,7 +200,7 @@ class LedgerTests(unittest.TestCase):
 class OfficialImageTests(unittest.TestCase):
     def test_classic_store_uses_frozen_config(self):
         from referee.runner import ROOT, official_image
-        config = (ROOT / "seasons/s0-preview/bot-image-config.txt").read_text().strip()
+        config = (ROOT / "seasons/s1-preview/bot-image-config.txt").read_text().strip()
         missing_manifest = subprocess.CalledProcessError(1, "docker inspect")
         with patch("referee.runner.image_id", side_effect=[missing_manifest, config]) as inspect:
             self.assertEqual(official_image(), config)

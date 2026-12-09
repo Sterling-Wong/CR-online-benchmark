@@ -5,5 +5,12 @@
     "kind": "referee_change",
     "summary": "结果门户新增按投稿版本查看的档案、按卡组和对手统计的战绩及公开回放。历史回执可继续查询。",
     "reference": "第二阶段结果门户发布"
+  },
+  {
+    "id": "s1-preview-rename-20261209",
+    "date": "2026-12-09",
+    "kind": "referee_change",
+    "summary": "固定牌池试跑赛季更名为 S1。新回执记录 s1-preview，原 S0 对局按原场次 ID 在同一门户查询。",
+    "reference": "阶段 2.5 双赛道发布"
   }
 ]

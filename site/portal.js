@@ -312,8 +312,8 @@ function render() {
 document.title = `${data.title} · CR Benchmark`;
 $("season-title").textContent = data.title;
 const seasonLink = $("switch-season");
-seasonLink.textContent = data.season === "s0-preview" ? "S2 自组卡组" : "S0 公开试跑";
-const seasonLocation = data.season === "s0-preview" ? "s2-deckbuild/index.html" : "../index.html";
+seasonLink.textContent = data.season === "s1-preview" ? "S2 自组卡组" : "S1 公开试跑";
+const seasonLocation = data.season === "s1-preview" ? "s2-deckbuild/index.html" : "../index.html";
 seasonLink.href = `${seasonLocation}?track=${track}`;
 seasonLink.hidden = false;
 for (const item of trackLinks) {

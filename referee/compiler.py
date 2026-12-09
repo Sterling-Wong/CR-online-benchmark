@@ -16,7 +16,7 @@ from .runner import ROOT, docker, image_id, remove_container
 
 SDK = ROOT / "workspace/cpp"
 SDK_FILES = ("cr_arena.hpp", "cards.hpp", "cr_main.cpp")
-COMPILER_TAG = "cr-benchmark-compiler:s0"
+COMPILER_TAG = "cr-benchmark-compiler:s1"
 COMPILE_TIMEOUT = 30
 MAX_EXECUTABLE = 4 * 1024**2
 MAX_DIAGNOSTICS = 256 * 1024

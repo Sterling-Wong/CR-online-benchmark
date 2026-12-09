@@ -7,7 +7,7 @@
 
 namespace cr::cards {
 
-// CRForge 16.635.8 S0 card pool, matching seasons/s0-preview/CARDS.md.
+// CRForge 16.635.8 S1 card pool, matching seasons/s1-preview/CARDS.md.
 // During play, read Placement::effective_cost for the actual cost.
 enum class Kind { troop, building, spell };
 
@@ -99,7 +99,7 @@ inline constexpr Card Snowball{28000017, "Snowball", 2, Kind::spell};
 inline constexpr Card RoyalDelivery{28000018, "RoyalDelivery", 3, Kind::spell};
 inline constexpr std::int64_t King_PrincessTowers = 159000000;
 
-inline constexpr std::array<Card, 79> s0_cards{
+inline constexpr std::array<Card, 79> s1_cards{
     Knight, Archer, Giant, Balloon, Witch,
     Barbarians, Golem, Skeletons, Valkyrie, SkeletonArmy,
     Bomber, Musketeer, BabyDragon, MiniPekka, GiantSkeleton,
@@ -119,7 +119,7 @@ inline constexpr std::array<Card, 79> s0_cards{
 };
 
 constexpr const Card* find(std::int64_t id) {
-    for (const auto& card : s0_cards) {
+    for (const auto& card : s1_cards) {
         if (card.id == id) {
             return &card;
         }

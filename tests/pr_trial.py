@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from referee import history, packages
 from referee.compiler import COMPILER_TAG
-from referee.deckbuild import S0, S2, submitted_deck
+from referee.deckbuild import S1, S2, submitted_deck
 from referee.records import ROOT, RUNTIME, digest
 from referee.submission import evaluate_pr
 from referee.runner import IMAGE_TAG
@@ -34,8 +34,8 @@ def main():
         git("-C", "fork", "push", "-q", "../upstream", "HEAD:refs/heads/main")
         git("clone", "-q", "-b", "main", "upstream", "trusted")
         for number, (label, template, season) in enumerate(
-                (("broken", "bots/cpp_baseline", S0), ("code", "bots/cpp_baseline", S0),
-                 ("model", "workspace/templates/onnx", S0),
+                (("broken", "bots/cpp_baseline", S1), ("code", "bots/cpp_baseline", S1),
+                 ("model", "workspace/templates/onnx", S1),
                  ("deck", "bots/cpp_baseline", S2)), 1):
             git("-C", "fork", "switch", "-q", "-c", label, base)
             slug = "fixture__" + label
@@ -51,7 +51,7 @@ def main():
             head = git("-C", "fork", "rev-parse", "HEAD")
             ref = f"refs/pull/{number}/head"
             git("-C", "fork", "push", "-q", "../upstream", "HEAD:" + ref)
-            site = public if season == S0 else public / S2
+            site = public if season == S1 else public / S2
             with chdir("trusted"):
                 git("fetch", "--no-tags", "origin", ref)
                 assert git("rev-parse", "FETCH_HEAD") == head
@@ -78,7 +78,7 @@ def main():
             expected_status = "failed" if label == "broken" else "completed"
             assert any(v["commit"] == head and v["status"] == expected_status and v["track"] == track
                        for v in versions)
-            assert all(v.get("season", S0) == season for v in versions)
+            assert all(v.get("season", S1) == season for v in versions)
             print(label, head, result["match_id"], result.get("result") or result["fault"], flush=True)
         # Advance the same fork ref after approval. An old event must fail the workflow SHA check.
         (folder / "deck.json").write_text('{"schema":"cr.deck.v1","cards":[],"tower":159000000}')

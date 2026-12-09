@@ -4,7 +4,7 @@
 
 在这里，参赛 BOT 使用同一套《皇室战争》引擎与公平席位视野。**手写 C++ 赛道（`code`）** 接受规则与搜索算法，**ONNX 模型赛道（`model`）** 使用 Python 和 ONNX Runtime CPU。两条赛道各有评测预算和官方陪练，可以按提交版本查看逐局回执与 2D 回放。
 
-- **线上结果与 2D 回放**：[S0 固定牌池结果页](https://sterling-wong.github.io/CR-online-benchmark/) · [S2 自组牌结果页](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/)
+- **线上结果与 2D 回放**：[S1 固定牌池结果页](https://sterling-wong.github.io/CR-online-benchmark/) · [S2 自组牌结果页](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/)
 
 ---
 
@@ -12,7 +12,7 @@
 
 | 赛季 | 目录 | 玩法与规则 | 线上结果页 |
 | --- | --- | --- | --- |
-| **S0 预览** | [`seasons/s0-preview/`](seasons/s0-preview/) | 平台发牌（20 套主流牌池 `p01`–`p20`），考察出牌、落点、时机与应对 | [S0 页面](https://sterling-wong.github.io/CR-online-benchmark/) |
+| **S1 预览** | [`seasons/s1-preview/`](seasons/s1-preview/) | 平台发牌（20 套主流牌池 `p01`–`p20`），考察出牌、落点、时机与应对 | [S1 页面](https://sterling-wong.github.io/CR-online-benchmark/) |
 | **S2 自组牌** | [`seasons/s2-deckbuild/`](seasons/s2-deckbuild/) | 在投稿目录放一份 `deck.json` 即可自组 8 张卡参赛，沿用同协议与预算 | [S2 页面](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/) |
 
 官方陪练和参考 BOT 均使用同一套公开协议。
@@ -30,13 +30,13 @@
 
 ### 1. 只想看结果与回放
 
-在 [S0 线上结果页](https://sterling-wong.github.io/CR-online-benchmark/) 或 [S2 线上结果页](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/) 选择「手写 C++」或「ONNX 模型」，即可按开发方式和提交版本筛选战绩并播放 2D 回放。带有两个不同赛道标记的场次显示在「跨赛道对照」，未标注赛道的记录可从「历史与未分类」查询。
+在 [S1 线上结果页](https://sterling-wong.github.io/CR-online-benchmark/) 或 [S2 线上结果页](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/) 选择「手写 C++」或「ONNX 模型」，即可按开发方式和提交版本筛选战绩并播放 2D 回放。带有两个不同赛道标记的场次显示在「跨赛道对照」，未标注赛道的记录可从「历史与未分类」查询。固定牌池原称 S0，旧记录可在 S1 页面查询，沿用原回执 ID 和发布资产。
 
 如果已经下载了单局回放文件，也可以直接用浏览器打开 [独立播放器](site/viewer.html)（格式说明见 [REPLAY_FORMAT.md](REPLAY_FORMAT.md)）。本地跑完对局后想逛结果页，运行：
 
 ```bash
-python -m referee.records --site results/s0-preview
-python -m http.server 8000 --bind 127.0.0.1 --directory results/s0-preview
+python -m referee.records --site results/s1-preview
+python -m http.server 8000 --bind 127.0.0.1 --directory results/s1-preview
 ```
 
 ### 2. 首次搭建本地裁判与试跑
@@ -50,12 +50,12 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r engine/requirements.txt
 python -m engine.build --assets cdn
-docker build --platform linux/amd64 -t cr-benchmark-bot:s0 .
-docker build --platform linux/amd64 -f Dockerfile.compiler -t cr-benchmark-compiler:s0 .
+docker build --platform linux/amd64 -t cr-benchmark-bot:s1 .
+docker build --platform linux/amd64 -f Dockerfile.compiler -t cr-benchmark-compiler:s1 .
 python workspace/play.py --bot-a bots/cpp_baseline --bot-b bots/cpp_baseline
 ```
 
-最后一条命令用官方 C++ 基线在双方席位试跑，输出胜方（`0` 为 A 席、`1` 为 B 席、`null` 为平局）、皇冠数、终局 tick 与回执摘要。结果保存在 `results/s0-preview/`，相同输入重跑会直接复用已有回执。只试跑模型赛道时只需 BOT 镜像，双方可指定 `workspace/templates/onnx`。
+最后一条命令用官方 C++ 基线在双方席位试跑，输出胜方（`0` 为 A 席、`1` 为 B 席、`null` 为平局）、皇冠数、终局 tick 与回执摘要。结果保存在 `results/s1-preview/`，相同输入重跑会直接复用已有回执。只试跑模型赛道时只需 BOT 镜像，双方可指定 `workspace/templates/onnx`。
 
 ### 3. 写自己的 BOT
 
@@ -80,7 +80,7 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 
 - 规则、资源预算与 `meta.json` 字段见 [RULES.md](RULES.md)
 - 进程协议、真实 `observe` 样例与落点位图见 [PROTOCOL.md](PROTOCOL.md)
-- S0 卡牌 ID、费用、觉醒与技能见 [S0 卡牌速查](seasons/s0-preview/CARDS.md)
+- S1 卡牌 ID、费用、觉醒与技能见 [S1 卡牌速查](seasons/s1-preview/CARDS.md)
 - 离线训练接入公开环境见 [workspace/training.py](workspace/training.py)
 
 ---
@@ -116,7 +116,7 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 | --- | --- |
 | [`engine/`](engine/README.md) | CRForge 锁定提交、Java 桥接补丁、资产清单与公开视野投影 |
 | [`referee/`](referee/) | 可信裁判：进程协议驱动、Docker 隔离运行器、PR 预检、回执与发布脚本 |
-| [`seasons/`](seasons/) | 赛季配置、S0 20 套牌池与 [卡牌速查](seasons/s0-preview/CARDS.md)、[S2 自组牌规则](seasons/s2-deckbuild/README.md) |
+| [`seasons/`](seasons/) | 赛季配置、S1 20 套牌池与 [卡牌速查](seasons/s1-preview/CARDS.md)、[S2 自组牌规则](seasons/s2-deckbuild/README.md) |
 | [`bots/`](bots/) | 官方 C++ 基线、PPO 模型和历史 Python 规则 BOT |
 | [`workspace/`](workspace/) | C++ 与 Python SDK、手写与 ONNX 模板、`play.py`、`check.py` 与 `training.py` |
 | [`submissions/`](submissions/README.md) | 社区公开投稿目录（外部 PR 唯一允许改动的目录） |
@@ -130,7 +130,7 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 - **统一视野与引擎**：手写 BOT 与网络 BOT 接收完全一致的 CRForge `PUBLIC`（`observation.v1`）公开席位观测，每 5 tick 同步决策一次。
 - **严格隔离**：手写赛道先在独立、断网、限资源的容器中编译。每席均在独立无特权 Docker 容器中运行（1 CPU、768 MiB 内存、48 进程上限、只读挂载、断网仅回环），启动、单步与累计耗时均受限。
 - **可追溯版本**：每次提交绑定 PR 作者、PR 编号、完整 commit SHA 与文件内容哈希；相同输入只产出并保留一份防篡改正式回执。
-- **预览说明**：当前 S0/S2 试跑用于验证裁判、协议、自组牌与回放闭环，正式赛程与评分公式待后续公布。
+- **预览说明**：当前 S1/S2 试跑用于验证裁判、协议、自组牌与回放闭环，正式赛程与评分公式待后续公布。
 
 ---
 
@@ -143,9 +143,9 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 
 1. 保护默认分支 `main`，启用 Actions，将 **Settings → Pages → Build and deployment → Source** 设为 **GitHub Actions**。仓库的 `github-pages` 环境允许从默认分支部署。
 2. 在公开仓库的 Actions 策略中，启用一条仅匹配 `.github/workflows/preview.yml` 的事件规则，允许 `pull_request_target` 和 `workflow_dispatch`。缺少这条规则时，GitHub 可能在预检启动前将 Fork PR 运行标为 `startup_failure`。[GitHub 事件安全说明](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
-3. 创建 `cr-hosted-runtime-v1` Release 并上传 `bot-image.tar.gz` 和在同一目录运行 `sha256sum bot-image.tar.gz > SHA256SUMS` 生成的 `SHA256SUMS`。从通过验收的机器按 `seasons/s0-preview/bot-image.txt` 锁定的镜像 ID 导出。托管机加载镜像后会检查该 ID，并从锁定版本、补丁和已验证的数据表冷构建 CRForge。C++ 评测还按 `Dockerfile.compiler` 中锁定的 GCC 镜像构建独立编译环境。
+3. 创建 `cr-hosted-runtime-v1` Release 并上传 `bot-image.tar.gz` 和在同一目录运行 `sha256sum bot-image.tar.gz > SHA256SUMS` 生成的 `SHA256SUMS`。从通过验收的机器按 `seasons/s1-preview/bot-image.txt` 锁定的镜像 ID 导出。托管机加载镜像后会检查该 ID，并从锁定版本、补丁和已验证的数据表冷构建 CRForge。C++ 评测还按 `Dockerfile.compiler` 中锁定的 GCC 镜像构建独立编译环境。
 4. 创建空的 `cr-benchmark-history-v1` Release 并将其作为评测台账。发布任务为每个有正式结果的 PR 提交新增一个 `pr-<编号>-<完整SHA>.zip` 资产。保留这些资产可重建完整门户。同一 PR 和 SHA 重跑会读取并使用已归档的结果。
-5. 创建 `benchmark-approved` 标签，在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。从 `main` 手动运行一次 **Publish results**，确认 S0 与 S2 页面可访问。
+5. 创建 `benchmark-approved` 标签，在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。从 `main` 手动运行一次 **Publish results**，确认 S1 与 S2 页面可访问。
 6. 外部 Fork PR 的提交或更新先通过预检。维护者审核当前 SHA 后添加标签，触发 `ubuntu-24.04` 托管机上的评测、归档与发布。更新 PR 后移除标签，再审查新 SHA 并重新添加标签。
 
 首次上线可从 `main` 手动运行 **Benchmark submission**，由托管机执行隔离对局并输出测试站点 artifact。正式投稿由真实 PR 及审批标签触发。用 **Publish results** 可以从 Release 台账重建 Pages。环境故障修复后可重跑相同的批准工作流；如当前 PR head 已更新，审核更新后的提交并重新打标签。
@@ -164,10 +164,12 @@ python -m referee.submission --pr 1 --author alice --base <完整SHA> --head <�
 
 ```bash
 python -B -m unittest discover -s tests -v
-CR_TEST_DOCKER=1 python -B -m unittest tests.test_referee -v
+CR_TEST_DOCKER=1 python -B -m unittest tests.test_compiler tests.test_referee -v
 python -B -m tests.pr_trial
 python -B -m tests.sandbox_acceptance
 ```
+
+双赛道的隔离对局、编译故障与门户验收见[阶段 2.5 验收记录](tests/STAGE2_5.md)。
 
 </details>
 

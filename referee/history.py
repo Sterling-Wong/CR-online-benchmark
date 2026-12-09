@@ -45,7 +45,7 @@ def _version(blob, pr, head, author):
     if (type(value.get("pr")) is not int or value["pr"] != pr or value.get("commit") != head
             or not isinstance(login, str) or not packages.GITHUB_LOGIN.fullmatch(login)
             or (author is not None and login != author)
-            or value.get("season") not in portal.SEASONS
+            or portal.published_season(value) not in portal.SEASONS
             or type(value.get("updated_at")) is not int):
         raise ValueError("version identity disagrees with the approved PR")
     if "track" in value and value["track"] not in ("code", "model"):
@@ -82,7 +82,10 @@ def _receipt(path, version):
     submitter = spec["bots"][0]
     fields = ("pr", "commit", "author", "slug", "sha256", "name", "method")
     expected = "completed" if version["status"] == "completed" else "bot_fault"
-    if (value["match_id"] != version["match_id"] or spec.get("season") != version["season"]
+    # Season-free receipts predate S1. Bind their version to the original preview season.
+    receipt_season = spec.get("season", portal.LEGACY_PREVIEW_SEASON)
+    version_season = version.get("season", portal.LEGACY_PREVIEW_SEASON)
+    if (value["match_id"] != version["match_id"] or receipt_season != version_season
             or spec.get("runtime") != "docker" or value["status"] != expected
             or submitter.get("track") != version.get("track")
             or any(key not in version or submitter.get(key) != version[key] for key in fields)):

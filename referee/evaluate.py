@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from . import packages
 from .compiler import COMPILER_TAG, compiler_identity
-from .deckbuild import S0, match_decks
+from .deckbuild import S1, match_decks
 from .records import ROOT, RUNTIME, digest, lock, read_receipt, seal, write
 from .replay import finalize_replay
 from .runner import IMAGE_TAG, LIMITS, image_id, limits_for, remove_container
@@ -67,7 +67,7 @@ def cleanup_attempt(attempt, job):
 
 
 def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RUNTIME,
-             on_start=None, season=S0, replay_public=True, compiler_image=COMPILER_TAG):
+             on_start=None, season=S1, replay_public=True, compiler_image=COMPILER_TAG):
     from engine.runtime import distribution_path, runtime_identity
     deck_spec = match_decks(inputs, deck_ids, season)
     versions = [{**packages.inspect(files, allow_legacy="pr" not in origin), **origin} for files, origin in inputs]

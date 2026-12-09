@@ -3,7 +3,7 @@ import json
 
 from .records import ROOT, digest
 
-S0 = "s0-preview"
+S1 = "s1-preview"
 S2 = "s2-deckbuild"
 
 
@@ -29,9 +29,9 @@ def submitted_deck(data):
 
 
 def match_decks(inputs, preset_ids, season):
-    if season not in (S0, S2):
+    if season not in (S1, S2):
         raise ValueError("unknown season")
-    pool = json.loads((ROOT / "seasons" / S0 / "decks.json").read_bytes())
+    pool = json.loads((ROOT / "seasons" / S1 / "decks.json").read_bytes())
     ids, decks = [], []
     if len(inputs) != 2 or len(preset_ids) != 2:
         raise ValueError("expected two seats and two deck choices")

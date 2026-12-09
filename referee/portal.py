@@ -3,11 +3,19 @@ import json
 import re
 from collections import defaultdict
 
-SEASONS = {"s0-preview": "S0 公开试跑", "s2-deckbuild": "S2 自组卡组"}
+PREVIEW_SEASON = "s1-preview"
+LEGACY_PREVIEW_SEASON = "s0-preview"
+SEASONS = {PREVIEW_SEASON: "S1 公开试跑", "s2-deckbuild": "S2 自组卡组"}
 VERSION_FIELDS = ("pr", "commit", "author", "slug", "name", "method", "sha256", "status",
                   "match_id", "reason", "season", "duplicate_of", "updated_at", "track")
 SUBMISSION_TRACKS = ("code", "model")
 OPERATION_KINDS = {"withdrawal", "reinstatement", "retest", "appeal", "referee_change"}
+
+
+def published_season(record):
+    """Select a public page without changing the sealed season of a record."""
+    season = record.get("season", LEGACY_PREVIEW_SEASON)
+    return PREVIEW_SEASON if season == LEGACY_PREVIEW_SEASON else season
 
 
 def bot_id(bot):

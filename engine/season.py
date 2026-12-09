@@ -1,4 +1,4 @@
-"""Openings for the S0 preview deck pool."""
+"""Openings for the S1 preview deck pool."""
 
 from copy import deepcopy
 import json
@@ -6,7 +6,7 @@ import json
 from .runtime import ENGINE, ROOT
 
 
-SEASON_PATH = ROOT / 'seasons/s0-preview/decks.json'
+SEASON_PATH = ROOT / 'seasons/s1-preview/decks.json'
 RANKED_MODE = (72000464, 54000163)
 
 
@@ -43,7 +43,7 @@ def _deck_entry(deck):
 
 def opening(deck_a, deck_b, settings):
     if settings['mode'] != 'ranked':
-        raise ValueError('S0 preview requires the ranked timeline and mode')
+        raise ValueError('S1 preview requires the ranked timeline and mode')
     document = json.loads((ENGINE / 'ranked-opening.json').read_bytes())
     battle = document['battle']
     battle['lvlcap'] = settings['card_level']

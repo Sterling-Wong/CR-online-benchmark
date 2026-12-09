@@ -145,8 +145,8 @@ def submission_identity(base, head, author):
         raise ValueError("one submission per PR")
     slug = dirs.pop()
     deck_path = "submissions/" + slug + "/deck.json"
-    from .deckbuild import S0, S2
-    season = S2 if git("ls-tree", "-z", head, "--", deck_path) else S0
+    from .deckbuild import S1, S2
+    season = S2 if git("ls-tree", "-z", head, "--", deck_path) else S1
     identity = {"slug": slug, "author": author, "commit": head, "season": season}
     # Even a rejected submission can be shown on its declared track.
     manifest = git("ls-tree", "-l", "-z", head, "--", f"submissions/{slug}/meta.json")

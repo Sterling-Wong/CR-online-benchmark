@@ -72,7 +72,7 @@ class ContestantCheckTests(unittest.TestCase):
             ) as evaluate:
                 flags = ["--smoke", "--local"] if local else ["--smoke"]
                 self.assertEqual(check.main([str(self.package), *flags]), 0)
-                self.assertEqual(evaluate.call_args.kwargs, {"local": local, "season": "s0-preview"})
+                self.assertEqual(evaluate.call_args.kwargs, {"local": local, "season": "s1-preview"})
 
     def test_s2_package_uses_deckbuild_for_smoke(self):
         (self.package / "deck.json").write_bytes((ROOT / "seasons/s2-deckbuild/example-deck.json").read_bytes())
@@ -102,8 +102,8 @@ class ContestantDocumentationTests(unittest.TestCase):
         action = json.loads(reply_line)["action"]
         self.assertEqual(validate_action(action, obs), action)
 
-    def test_card_reference_covers_the_whole_s0_pool(self):
-        reference = (ROOT / "seasons/s0-preview/CARDS.md").read_text()
+    def test_card_reference_covers_the_whole_s1_pool(self):
+        reference = (ROOT / "seasons/s1-preview/CARDS.md").read_text()
         rows = {
             int(row.split("|")[1].strip()): [field.strip() for field in row.split("|")[2:-1]]
             for row in reference.splitlines()
