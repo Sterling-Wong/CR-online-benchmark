@@ -1,0 +1,75 @@
+{
+  "schema": "cr.lineup.v1",
+  "decks": [
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "cannon",
+        "dart-goblin",
+        "goblin-barrel-ev1",
+        "ice-spirit",
+        "princess",
+        "skeleton-army-ev1",
+        "valkyrie-hero",
+        "wall-breakers"
+      ],
+      "tower": 159000000
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "arrows",
+        "bowler-hero",
+        "giant",
+        "giant-snowball-ev1",
+        "graveyard",
+        "guards",
+        "witch-ev1",
+        "zappies"
+      ],
+      "tower": 159000001
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "archers-ev1",
+        "electro-spirit",
+        "fireball",
+        "knight-hero",
+        "skeletons",
+        "tesla-ev1",
+        "the-log",
+        "x-bow"
+      ],
+      "tower": 159000002
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "barbarian-barrel",
+        "berserker-hero",
+        "electro-dragon-ev1",
+        "elite-barbarians-ev1",
+        "elixir-collector",
+        "golem",
+        "skeleton-dragons",
+        "tornado"
+      ],
+      "tower": 159000004
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "goblin-giant-ev1",
+        "sparky",
+        "dark-prince-hero",
+        "electro-wizard",
+        "mega-minion",
+        "zap-ev1",
+        "rage",
+        "heal-spirit"
+      ],
+      "tower": 159000000
+    }
+  ]
+}

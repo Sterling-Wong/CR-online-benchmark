@@ -1,0 +1,75 @@
+{
+  "schema": "cr.lineup.v1",
+  "decks": [
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "arrows",
+        "bomber",
+        "elite-barbarians-ev1",
+        "golem",
+        "mini-pekka-hero",
+        "night-witch",
+        "phoenix",
+        "zap-ev1"
+      ],
+      "tower": 159000000
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "archer-queen",
+        "cannon-ev1",
+        "earthquake",
+        "ice-spirit",
+        "royal-delivery",
+        "royal-hogs-ev1",
+        "skeletons",
+        "the-log"
+      ],
+      "tower": 159000001
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "barbarian-barrel",
+        "cannon-cart",
+        "fireball",
+        "goblin-gang",
+        "ice-wizard-hero",
+        "mortar-ev1",
+        "rascals",
+        "skeleton-barrel-ev1"
+      ],
+      "tower": 159000002
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "pekka-ev1",
+        "royal-ghost-ev1",
+        "magic-archer-hero",
+        "ram-rider",
+        "bandit",
+        "mother-witch",
+        "giant-snowball",
+        "lightning"
+      ],
+      "tower": 159000004
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "elixir-golem",
+        "battle-healer",
+        "electro-dragon-ev1",
+        "wizard-ev1",
+        "monk",
+        "skeleton-dragons",
+        "rage",
+        "tornado"
+      ],
+      "tower": 159000000
+    }
+  ]
+}

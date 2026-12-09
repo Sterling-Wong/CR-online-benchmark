@@ -1,0 +1,110 @@
+import unittest
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from engine.runtime import LOCK
+from referee import packages
+from referee.anchors import anchor_opponent
+from referee.calibration_audit import recover_manifest, release_checks, release_metrics
+from referee.deckbuild import S1, match_decks
+from referee.records import digest, seal, write
+from referee.runner import LIMITS, limits_for
+
+
+class CalibrationReleaseTests(unittest.TestCase):
+    def test_manifest_binds_the_actual_packages_decks_and_complete_schedule(self):
+        ids = ("weak", "mid")
+        entries = {name: anchor_opponent({"id": name, "package": "bots/" + name}) for name in ids}
+        inputs = [entries[name] for name in ids]
+        deck_ids = ["p01", "p02"]
+        competition = {"deck_ids": deck_ids, "challenger_seat": 0}
+        jobs = [(inputs, deck_ids, seed, {"competition": competition}) for seed in (17, 23)]
+        bots = [{**packages.inspect(entries[name][0]), "official": name} for name in ids]
+        spec = {**match_decks(inputs, deck_ids, S1, preset_only=True), "bots": bots,
+                "competition": competition, "crforge_lock": LOCK, "replay_public": False,
+                "limits": LIMITS, "seat_limits": [limits_for("code")] * 2}
+        with TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            manifest = runtime / "manifest.json"
+
+            def receipt(seed, **changes):
+                result = seal({**spec, "seed": seed, **changes},
+                              {"status": "completed", "result": {"winner": 0, "tick": 100}})
+                write(runtime / "matches" / result["match_id"] / "receipt.json", result)
+                return result
+
+            def recover(rows, checksum=None):
+                records = [{k: row[k] for k in ("match_id", "sha256")} for row in rows]
+                write(manifest, {"receipts": records,
+                                 "receipts_sha256": checksum or digest(sorted(r["sha256"] for r in rows))})
+                return recover_manifest(manifest, runtime, jobs, entries, S1)
+
+            first, second = receipt(17), receipt(23)
+            self.assertEqual(recover([second, first]), [second, first])
+            for rows in ([first], [first, first], [first, receipt(24)],
+                         [first, receipt(23, deck_ids=list(reversed(deck_ids)))],
+                         [first, receipt(23, bots=[{**bots[0], "entrypoint": "other.cpp"}, bots[1]])],
+                         [first, receipt(23, seat_limits=[LIMITS, LIMITS])],
+                         [first, receipt(23, bots=[{**bots[0], "sha256": "changed"}, bots[1]])]):
+                with self.assertRaises(ValueError):
+                    recover(rows)
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                recover([first, second], "wrong")
+
+    def test_adjacent_results_external_reference_and_deck_coverage(self):
+        tiers = ("weak", "mid", "strong")
+        ratings = {n: {"rating": score, "low": score - 8, "high": score + 8}
+                   for n, score in zip(tiers, (0, 240, 480), strict=True)}
+        evidence = {"matchups": {}, "timeouts": {}, "decision_timings": {
+            n: {"p95_us": 1000} for n in tiers}}
+        decks = {}
+        def record(name, opponent, wins):
+            key = "/".join(sorted((name, opponent)))
+            evidence["matchups"][key] = {"win": wins if name < opponent else 100 - wins,
+                                         "loss": 100 - wins if name < opponent else wins}
+
+        for low, high in zip(tiers, tiers[1:]):
+            record(high, low, 80)
+            decks[high + "/" + low] = {f"p{i:02}": {"score": 4, "games": 5} for i in range(1, 25)}
+        for name, wins in zip(tiers, (9, 26, 51), strict=True):
+            record(name, "moonlight_ppo_basic_128", wins)
+        self.assertEqual(release_checks(S1, evidence, ratings, decks)["failed_checks"], [])
+        record("strong", "moonlight_ppo_basic_128", 26)
+        record("strong", "mid", 95)
+        ratings["mid"]["high"] = ratings["strong"]["low"]
+        evidence["timeouts"]["strong"] = 1
+        evidence["decision_timings"]["strong"]["p95_us"] = 15000
+        for i in range(1, 6):
+            decks["strong/mid"][f"p{i:02}"]["score"] = 1
+        failures = release_checks(S1, evidence, ratings, decks)["failed_checks"]
+        for condition in ("75–85%", "intervals overlap", "19/24", "PPO", "timed out", "15 ms"):
+            self.assertTrue(any(condition in error for error in failures), failures)
+
+    def test_p95_counts_every_step_on_both_seats_and_binds_the_sdk(self):
+        def game(ns):
+            return {"spec": {"bots": [{"official": "a", "track": "code"}, {"official": "b", "track": "model"}], "referee_sha256": "f",
+                             "image": "image", "runtime": "docker", "engine_build": {}, "crforge_lock": {},
+                             "limits": LIMITS, "seat_limits": [limits_for("code"), limits_for("model")],
+                             "compiler": "gcc14"},
+                    "metrics": [{"steps": len(xs), "ranked_decision_ns": xs} for xs in ns]}
+        with TemporaryDirectory() as tmp:
+            sdk = Path(tmp) / "cards.hpp"
+            sdk.write_bytes(b"fixture")
+            evidence = release_metrics([game(([1320] * 95, [3000])),
+                                        game(([1_000_000] * 5, [4001]))], Path(tmp), [sdk])
+            first = game(([1200], [3500]))
+            for key, value, error in (
+                    ("compiler", "gcc15", r"multiple C\+\+ compilers"),
+                    ("local_runtime", {"kernel": "another-machine"}, "inconsistent referee, engine or runtime"),
+                    ("limits", {**LIMITS, "match_s": 1}, "timing or resource limits"),
+                    ("seat_limits", [limits_for("model")] * 2, "timing or resource limits")):
+                second = deepcopy(first)
+                second["spec"][key] = value
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, error):
+                    release_metrics([first, second], Path(tmp), [sdk])
+        self.assertEqual(evidence["environment"]["limits"], LIMITS)
+        self.assertEqual(evidence["environment"]["track_limits"]["code"], limits_for("code"))
+        self.assertEqual(evidence["decision_timings"], {"a": {"steps": 100, "p95_us": 2},
+                                                       "b": {"steps": 2, "p95_us": 5}})
+        self.assertEqual(len(evidence["environment"]["sdk_files_sha256"]["cards.hpp"]), 64)

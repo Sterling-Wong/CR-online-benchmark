@@ -34,3 +34,5 @@ python -B -m tests.pr_trial
 ```
 
 [锚点定标](../guide/CONDITIONS.md) · [赛季决赛与矩阵](STAGE3_FINALS.md)
+
+阶段 3.5 在真实 GitHub 外部 Fork 上复验了双阶段流程。S2 投稿完成 120 局资格赛和 180 局补赛，受保护主分支的榜单由自动 PR 更新。运行链接、故障恢复经过和逐字节回执核验见[发布验收记录](STAGE3_5.md#外部-fork-发布验收)。

@@ -3,8 +3,29 @@
   "reference": "weak",
   "salt": "cr-benchmark-16.635.8-s2.v1",
   "anchors": [
-    {"id": "weak-duel", "package": "bots/weak", "rating": null, "lineup": "seasons/s2-deckbuild/example-deck.json"},
-    {"id": "mid-duel", "package": "bots/mid", "rating": null, "lineup": "seasons/s2-deckbuild/example-deck.json"},
-    {"id": "strong-duel", "package": "bots/strong", "rating": null, "lineup": "seasons/s2-deckbuild/example-deck.json"}
+    {
+      "id": "weak-duel",
+      "package": "bots/weak",
+      "rating": null,
+      "lineup": "seasons/s2-deckbuild/lineups/weak/decks.json"
+    },
+    {
+      "id": "mid-duel",
+      "package": "bots/mid",
+      "rating": null,
+      "lineup": "seasons/s2-deckbuild/lineups/mid/decks.json"
+    },
+    {
+      "id": "strong-duel",
+      "package": "bots/strong",
+      "rating": null,
+      "lineup": "seasons/s2-deckbuild/lineups/strong/decks.json"
+    },
+    {
+      "id": "ppo-duel",
+      "package": "bots/moonlight_ppo_basic_128",
+      "rating": null,
+      "lineup": "seasons/s2-deckbuild/lineups/ppo/decks.json"
+    }
   ]
 }

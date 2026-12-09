@@ -38,31 +38,35 @@ flowchart LR
 参考 `meow-ai-arena` 的 `workspace/` 选手工作区与社区投稿隔离方式，把多游戏分集结构调整为“单游戏 + 多赛季”，并将可信裁判代码与外部投稿目录在顶层分开：
 
 ```text
-cr-arena/                              # 新公开子项目根目录（名称待定）
+CR-online-benchmark/                   # 独立公开评测项目
 ├── .github/
-│   └── workflows/                     # PR 预检与自托管评测机发布流程
+│   └── workflows/                     # PR 预检、GitHub 托管矩阵评测与 Pages 发布
 ├── engine/                            # CRForge 锁定版本、构建入口与公开视野桥接
 │   └── patches/                       # Java 桥接补丁
 ├── referee/                           # 可信裁判：协议驱动、沙箱运行、回执校验与发布
 ├── seasons/                           # 按赛季管理的规则、卡组池与公开对照种子
-│   ├── s1-preview/                    # 首发试跑配置
-│   └── s2-deckbuild/                  # S2 组牌配置（阶段 2 预留）
+│   ├── s1-preview/                    # S1 固定 24 套卡组
+│   └── s2-deckbuild/                  # S2 自组牌与五套决斗配置
 ├── bots/                              # 官方 BOT（与社区投稿同协议、同目录规范）
 │   ├── weak/                          # 弱档基线
 │   ├── mid/                           # 中档基线
 │   ├── strong/                        # 强档基线
-│   └── moonlight_b128/                # 网络 · B128（公开权重、ONNX 产物与推理入口）
+│   └── moonlight_ppo_basic_128/                # 网络 · B128（公开权重、ONNX 产物与推理入口）
 ├── workspace/                         # 选手开发套件（规则、协议、本地对战与体检）
 │   ├── sdk/                           # 首发 Python 协议 SDK
-│   └── templates/                     # 手写规则与 ONNX 模型起步模板
+│   ├── cpp/                           # C++20 SDK、属性与手写模板
+│   └── templates/onnx/                # ONNX 训练与提交模板
 ├── submissions/                       # 社区公开投稿区（外部 PR 唯一允许改动的目录）
-│   └── <github_user>__<bot_name>/     # 单份投稿目录
+│   ├── s1/、s2/                       # 每季独立的 <login>__<bot>/ 投稿包
+│   └── _example/                      # 两季可运行示例
 ├── results/                           # 已核验的公开对局结果与版本记录
 │   └── <season_id>/                   # 按赛季归档结果
 ├── site/                              # 静态结果页与（阶段 2）网页回放门户
-├── docs/                              # 本地维护（不随公开仓库发布）
-│   ├── develop/                       # 开发计划与验收记录
-│   └── architecture.md                # 模块职责与调用链说明
+├── docs/                              # 公开跟踪计划、指南、赛制与验收资料
+│   ├── plan.md                        # 路线图
+│   ├── guide/                         # 参赛、协议与 Agent 指南
+│   ├── design/                        # S1–S5 赛制方案
+│   └── develop/                       # 各阶段验收记录
 ├── tests/                             # CRForge 回归、协议契约、沙箱与 B128 双观测测试
 └── .runtime/                          # 本地与评测机持久运行目录（不入 Git）
 ```
