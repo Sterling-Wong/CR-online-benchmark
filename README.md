@@ -128,10 +128,11 @@ python workspace/play.py --bot-a submissions/alice__first --bot-b bots/strong --
 ### 启用线上评测
 
 1. 保护默认分支 `main`，启用 Actions，将 **Settings → Pages → Build and deployment → Source** 设为 **GitHub Actions**。仓库的 `github-pages` 环境允许从默认分支部署。
-2. 创建 `cr-hosted-runtime-v1` Release 并上传 `bot-image.tar.gz` 和在同一目录运行 `sha256sum bot-image.tar.gz > SHA256SUMS` 生成的 `SHA256SUMS`。从通过验收的机器按 `seasons/s0-preview/bot-image.txt` 锁定的镜像 ID 导出。托管机加载镜像后会检查该 ID，并从锁定版本、补丁和已验证的数据表冷构建 CRForge。
-3. 创建空的 `cr-benchmark-history-v1` Release 并将其作为评测台账。发布任务为每个有正式结果的 PR 提交新增一个 `pr-<编号>-<完整SHA>.zip` 资产。保留这些资产可重建完整门户。同一 PR 和 SHA 重跑会读取并使用已归档的结果。
-4. 创建 `benchmark-approved` 标签，在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。从 `main` 手动运行一次 **Publish results**，确认 S0 与 S2 页面可访问。
-5. 外部 Fork PR 的提交或更新先通过预检。维护者审核当前 SHA 后添加标签，触发 `ubuntu-24.04` 托管机上的评测、归档与发布。更新 PR 后移除标签，再审查新 SHA 并重新添加标签。
+2. 在公开仓库的 Actions 策略中，启用一条仅匹配 `.github/workflows/preview.yml` 的事件规则，允许 `pull_request_target` 和 `workflow_dispatch`。缺少这条规则时，GitHub 可能在预检启动前将 Fork PR 运行标为 `startup_failure`。[GitHub 事件安全说明](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
+3. 创建 `cr-hosted-runtime-v1` Release 并上传 `bot-image.tar.gz` 和在同一目录运行 `sha256sum bot-image.tar.gz > SHA256SUMS` 生成的 `SHA256SUMS`。从通过验收的机器按 `seasons/s0-preview/bot-image.txt` 锁定的镜像 ID 导出。托管机加载镜像后会检查该 ID，并从锁定版本、补丁和已验证的数据表冷构建 CRForge。
+4. 创建空的 `cr-benchmark-history-v1` Release 并将其作为评测台账。发布任务为每个有正式结果的 PR 提交新增一个 `pr-<编号>-<完整SHA>.zip` 资产。保留这些资产可重建完整门户。同一 PR 和 SHA 重跑会读取并使用已归档的结果。
+5. 创建 `benchmark-approved` 标签，在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。从 `main` 手动运行一次 **Publish results**，确认 S0 与 S2 页面可访问。
+6. 外部 Fork PR 的提交或更新先通过预检。维护者审核当前 SHA 后添加标签，触发 `ubuntu-24.04` 托管机上的评测、归档与发布。更新 PR 后移除标签，再审查新 SHA 并重新添加标签。
 
 首次上线可从 `main` 手动运行 **Benchmark submission**，由托管机执行隔离对局并输出测试站点 artifact。正式投稿由真实 PR 及审批标签触发。用 **Publish results** 可以从 Release 台账重建 Pages。环境故障修复后可重跑相同的批准工作流；如当前 PR head 已更新，审核更新后的提交并重新打标签。
 

@@ -1,6 +1,6 @@
-# 阶段 2 本地验收
+# 阶段 2 验收
 
-2026-12-09 在 Linux / WSL 的独立 checkout 验证实现提交 `b1daf0e`。运行环境使用仓库锁定的 CRForge、Java 21、Python 3.12 及 S0 BOT 镜像。真实外部账号 Fork PR、自托管 runner 和 GitHub Pages 部署留待线上环境就绪后验收。
+2026-12-09 在 Linux / WSL 的独立 checkout 验证实现提交 `b1daf0e`。运行环境使用仓库锁定的 CRForge、Java 21、Python 3.12 及 S0 BOT 镜像。下列本地记录保留该提交的结果。线上评测使用 GitHub 托管的 Ubuntu 24.04，联调记录见文末。
 
 ## 投稿与评测
 
@@ -27,3 +27,16 @@ S2 回执中的 A 席牌组与投稿文件解析后的八张卡、形态、顺�
 ```bash
 python -m http.server 8000 --bind 127.0.0.1 --directory "${CR_BENCH_RUNTIME:-.runtime}/pr-trial/site"
 ```
+
+## 真实 Fork PR 线上验收
+
+2026-12-09，外部账号 `edges-wagers8c-gc6vv6x` 在同一个草稿 PR 连续提交两版 S0 手写 BOT。第一版优先在左路下牌，第二版改为右路。主仓维护者分别审核两个提交并添加 `benchmark-approved`。[投稿 PR #2](https://github.com/Sterling-Wong/CR-online-benchmark/pull/2)
+
+| 提交 | 审批前 | 审批后 | 终局 tick | 帧数 | 事件 |
+| --- | --- | --- | ---: | ---: | ---: |
+| [`c8bf683`](https://sterling-wong.github.io/CR-online-benchmark/?version=c8bf6830a8f80cd2fdd5d8b696e3f321ae07d115) | [只运行预检](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48234502916) | [评测、归档、发布成功](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48235027272/attempts/1) | 3188 | 639 | 54 |
+| [`eb8caf1`](https://sterling-wong.github.io/CR-online-benchmark/?version=eb8caf1fe7235e889055c93d27c85a1f65d6d2cc) | [只运行预检](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48235525211) | [评测、归档、发布成功](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48235626241/attempts/1) | 3601 | 722 | 64 |
+
+第二版推送时保留着第一版的审批标签。更新事件只运行预检，维护者移除并重新添加标签后才启动评测。两版在 Pages 各有一条场次记录，公开回执与归档相符，gzip 回放与归档逐字节一致。在 Chromium 中打开两版回放，均可跳转到事件并以四倍速播放、暂停。[线上门户](https://sterling-wong.github.io/CR-online-benchmark/) · [历史 Release](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/cr-benchmark-history-v1)
+
+重跑第二版的完整审批工作流时，裁判从 Release 恢复已验证的回执，跳过了运行环境构建和对局。重跑前后两份 Release 资产的 ID、ZIP 摘要、回执摘要和回放摘要相同，Pages 仍显示两个版本、两场对局。[第二次运行](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48235626241/attempts/2)
