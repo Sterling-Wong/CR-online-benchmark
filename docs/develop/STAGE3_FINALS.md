@@ -15,3 +15,5 @@ python -m referee.finals publish --plan "$event/plan.json" --runtime "$event/led
 同一赛事保留原计划。重跑评测时按场次回执续跑。机器之间可按 `--shard 0/6` 至 `--shard 5/6` 分配赛程，把各机器 `ledger/matches/` 下的 `receipt.json` 和公开 `replay.json.gz` 合入同一台账后发布。
 
 发布目录包含胜／负／平矩阵、逐局回执和每个对阵首组的公开回放。直接浏览 `index.html` 可查看矩阵，通过静态 HTTP 服务打开页面可播放回放。数据同时写到 `matrix.json`。赛季循环决赛使用独立台账，常规排行分数沿用正式档成绩。
+
+线上完成一场赛事后，工作流将冻结的赛程、回执和公开回放归档到 `cr-benchmark-finals-v1` Release。每次 Pages 刷新从这些数据重新渲染 `finals/<season>/<event>/`。历届赛事按季列在 `finals/index.html`；没有已完赛赛事时，索引显示空状态。

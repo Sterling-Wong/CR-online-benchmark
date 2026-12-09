@@ -24,3 +24,7 @@ python -m referee.diagnostics --match <完整场次ID> --owner <核验过的登�
 4. 申诉在原投稿 PR 中说明结果争议，附回执 ID、版本及可公开的证据。涉及评测机或选手私有日志时使用运营人员提供的私下渠道。维护者在 PR 回复结论，并增加 `appeal` 记录公开处理时间、受影响场次和可公开结论。
 
 维护者通过受信任分支编辑各赛季的 `seasons/<赛季>/operations.json`，再由标准发布工作流更新门户。记录按处理顺序追加，每条包含唯一 `id`、`date`、`kind`、公开 `summary`、可查的 `reference` 文本和可选的 `matches` 场次 ID 数组。撤榜、恢复成绩及复测记录须填写场次 ID。最终评分以赛季正式规则为准。
+
+## 受保护分支上的榜单发布
+
+每次评测归档后，Pages 从历史 Release 重建。仓库内的榜单由 Actions 向默认分支提交更新 PR，改动仅限 `LEADERBOARD.md`。启用仓库的 Actions 创建 PR 设置；自动合并遵守分支保护，要求人工评审时由维护者审核。工作流保留同一条投稿成绩评论，资格赛与完整赛程共用该评论。决赛数据从独立的 `cr-benchmark-finals-v1` Release 还原至 Pages 的 `finals/`。
