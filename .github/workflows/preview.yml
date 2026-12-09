@@ -14,6 +14,7 @@ jobs:
     outputs:
       validation: ${{ steps.inspect.outcome }}
       submission: ${{ steps.classify.outputs.submission }}
+      pull_request: ${{ steps.classify.outputs.pull_request }}
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -22,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch approved source as Git blobs
@@ -34,6 +35,8 @@ jobs:
         env:
           INTERNAL: ${{ github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) || github.event.pull_request.user.login == 'github-actions[bot]') }}
         run: |
+          metadata=$(jq -c '.pull_request | {number,base:{sha:.base.sha},head:{sha:.head.sha},user:{login:.user.login},merge_commit_sha,merged_at,updated_at}' "$GITHUB_EVENT_PATH")
+          echo "pull_request=$metadata" >> "$GITHUB_OUTPUT"
           paths="$RUNNER_TEMP/changed-paths"
           git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$paths"
           if [[ $INTERNAL == true ]] && ! grep -Eq '^submissions/(s[12]/)?[^/]+__[^/]+/' "$paths"; then
@@ -52,6 +55,7 @@ jobs:
     uses: ./.github/workflows/ranked.yml
     with:
       stage: preview
+      pull_request: ${{ needs.preflight.outputs.pull_request }}
     permissions:
       contents: write
       pull-requests: write
@@ -74,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - env:

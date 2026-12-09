@@ -28,3 +28,5 @@ python -m referee.diagnostics --match <完整场次ID> --owner <核验过的登�
 ## 受保护分支上的榜单发布
 
 每次评测归档后，Pages 从历史 Release 重建。仓库内的榜单由 Actions 向默认分支提交更新 PR，改动仅限 `LEADERBOARD.md`。启用仓库的 Actions 创建 PR 设置；自动合并遵守分支保护，要求人工评审时由维护者审核。工作流保留同一条投稿成绩评论，资格赛与完整赛程共用该评论。决赛数据从独立的 `cr-benchmark-finals-v1` Release 还原至 Pages 的 `finals/`。
+
+如果一次已合并投稿在裁判启动前遇到基础设施故障，维护者可在默认分支运行 `gh workflow run leaderboard.yml -f pr_number=<编号>`。工作流向 GitHub 核对实际合并提交、作者和资格标签，并要求与已归档的资格赛、投稿摘要及最终合并文件一致。四片资格赛和六片补赛均使用与工作流版本一致的可信裁判代码。
