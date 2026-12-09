@@ -1,96 +1,858 @@
 {
   "schema": "cr.deck-rules.v1",
+  "data_version": "16.635.8",
+  "tables_sha256": "0f79187ab5234d194abfbc352110152e67ea7a895020b4040581db9b7f224459",
   "card_count": 8,
   "max_evolutions": 2,
-  "max_heroes": 1,
-  "tower": {"d": 159000000, "l": 15},
+  "max_heroes_or_champions": 2,
+  "max_special_slots": 3,
+  "champions": [
+    26000065,
+    26000069,
+    26000072,
+    26000074,
+    26000077,
+    26000093,
+    26000099,
+    26000103
+  ],
+  "towers": {
+    "159000000": {
+      "d": 159000000,
+      "l": 15
+    },
+    "159000001": {
+      "d": 159000001,
+      "l": 10
+    },
+    "159000002": {
+      "d": 159000002,
+      "l": 7
+    },
+    "159000004": {
+      "d": 159000004,
+      "l": 7
+    }
+  },
+  "signature_names": {
+    "hog-rider": "野猪骑士",
+    "golem": "戈仑石人",
+    "x-bow": "X 连弩",
+    "balloon": "气球兵",
+    "goblin-barrel": "哥布林飞桶",
+    "miner": "掘地矿工",
+    "graveyard": "骷髅召唤",
+    "pekka": "皮卡超人",
+    "mega-knight": "超级骑士",
+    "sparky": "电磁炮"
+  },
   "cards": {
-    "archer-queen": {"d": 26000072, "l": 5},
-    "archers-ev1": {"d": 26000001, "l": 15, "el": 1},
-    "arrows": {"d": 28000001, "l": 15},
-    "baby-dragon-ev1": {"d": 26000015, "l": 10, "el": 1},
-    "balloon": {"d": 26000006, "l": 10},
-    "bandit": {"d": 26000046, "l": 7},
-    "barbarian-barrel": {"d": 28000015, "l": 10},
-    "barbarian-barrel-hero": {"d": 28000015, "l": 10, "el": 2},
-    "barbarians": {"d": 26000008, "l": 15},
-    "bats-ev1": {"d": 26000049, "l": 15, "el": 1},
-    "battle-ram-ev1": {"d": 26000036, "l": 13, "el": 1},
-    "berserker-hero": {"d": 26000102, "l": 15, "el": 2},
-    "bomber": {"d": 26000013, "l": 15},
-    "bowler-hero": {"d": 26000034, "l": 10, "el": 2},
-    "cannon": {"d": 27000000, "l": 15},
-    "cannon-cart": {"d": 26000054, "l": 10},
-    "cannon-ev1": {"d": 27000000, "l": 15, "el": 1},
-    "dart-goblin": {"d": 26000040, "l": 13},
-    "earthquake": {"d": 28000014, "l": 13},
-    "electro-dragon-ev1": {"d": 26000063, "l": 10, "el": 1},
-    "electro-giant-ev1": {"d": 26000085, "l": 10, "el": 1},
-    "electro-spirit": {"d": 26000084, "l": 15},
-    "electro-wizard": {"d": 26000042, "l": 7},
-    "electro-wizard-hero": {"d": 26000042, "l": 7, "el": 2},
-    "elite-barbarians-ev1": {"d": 26000043, "l": 15, "el": 1},
-    "elixir-collector": {"d": 27000007, "l": 13},
-    "fire-spirit": {"d": 26000031, "l": 15},
-    "fireball": {"d": 28000000, "l": 13},
-    "firecracker-ev1": {"d": 26000064, "l": 15, "el": 1},
-    "fisherman": {"d": 26000061, "l": 7},
-    "furnace": {"d": 27000010, "l": 13},
-    "furnace-ev1": {"d": 27000010, "l": 13, "el": 1},
-    "giant": {"d": 26000003, "l": 13},
-    "giant-skeleton": {"d": 26000020, "l": 10},
-    "giant-snowball-ev1": {"d": 28000017, "l": 15, "el": 1},
-    "goblin-barrel-ev1": {"d": 28000004, "l": 10, "el": 1},
-    "goblin-demolisher": {"d": 26000095, "l": 13},
-    "goblin-drill-ev1": {"d": 27000013, "l": 10, "el": 1},
-    "goblin-gang": {"d": 26000041, "l": 15},
-    "goblin-hut": {"d": 27000001, "l": 13},
-    "golem": {"d": 26000009, "l": 10},
-    "graveyard": {"d": 28000010, "l": 7},
-    "guards": {"d": 26000025, "l": 10},
-    "heal-spirit": {"d": 28000016, "l": 13},
-    "hog-rider": {"d": 26000021, "l": 13},
-    "hunter": {"d": 26000044, "l": 10},
-    "ice-golem": {"d": 26000038, "l": 13},
-    "ice-spirit": {"d": 26000030, "l": 15},
-    "ice-wizard-hero": {"d": 26000023, "l": 7, "el": 2},
-    "inferno-tower": {"d": 27000003, "l": 13},
-    "knight": {"d": 26000000, "l": 15},
-    "knight-ev1": {"d": 26000000, "l": 15, "el": 1},
-    "knight-hero": {"d": 26000000, "l": 15, "el": 2},
-    "lava-hound": {"d": 26000029, "l": 7},
-    "lightning": {"d": 28000007, "l": 10},
-    "lumberjack-ev1": {"d": 26000035, "l": 7, "el": 1},
-    "mega-minion-hero": {"d": 26000039, "l": 13, "el": 2},
-    "mighty-miner": {"d": 26000065, "l": 5},
-    "mini-pekka-hero": {"d": 26000018, "l": 13, "el": 2},
-    "minion-giant": {"d": 26000107, "l": 13},
-    "mortar-ev1": {"d": 27000002, "l": 15, "el": 1},
-    "musketeer-hero": {"d": 26000014, "l": 13, "el": 2},
-    "night-witch": {"d": 26000048, "l": 7},
-    "phoenix": {"d": 26000087, "l": 7},
-    "poison": {"d": 28000009, "l": 10},
-    "princess": {"d": 26000026, "l": 7},
-    "rascals": {"d": 26000053, "l": 15},
-    "royal-delivery": {"d": 28000018, "l": 15},
-    "royal-ghost-ev1": {"d": 26000050, "l": 7, "el": 1},
-    "royal-giant-ev1": {"d": 26000024, "l": 15, "el": 1},
-    "royal-hogs-ev1": {"d": 26000059, "l": 13, "el": 1},
-    "skeleton-army-ev1": {"d": 26000012, "l": 10, "el": 1},
-    "skeleton-barrel-ev1": {"d": 26000056, "l": 15, "el": 1},
-    "skeleton-dragons": {"d": 26000080, "l": 15},
-    "skeletons": {"d": 26000010, "l": 15},
-    "skeletons-ev1": {"d": 26000010, "l": 15, "el": 1},
-    "tesla": {"d": 27000006, "l": 15},
-    "tesla-ev1": {"d": 27000006, "l": 15, "el": 1},
-    "the-log": {"d": 28000011, "l": 7},
-    "tombstone": {"d": 27000009, "l": 13},
-    "tornado": {"d": 28000012, "l": 10},
-    "valkyrie-hero": {"d": 26000011, "l": 13, "el": 2},
-    "wall-breakers": {"d": 26000058, "l": 10},
-    "witch-ev1": {"d": 26000007, "l": 10, "el": 1},
-    "x-bow": {"d": 27000008, "l": 10},
-    "zap-ev1": {"d": 28000008, "l": 15, "el": 1},
-    "zappies": {"d": 26000052, "l": 13}
+    "archer-queen": {
+      "d": 26000072,
+      "l": 5
+    },
+    "archers": {
+      "d": 26000001,
+      "l": 15
+    },
+    "archers-ev1": {
+      "d": 26000001,
+      "l": 15,
+      "el": 1
+    },
+    "arrows": {
+      "d": 28000001,
+      "l": 15
+    },
+    "baby-dragon": {
+      "d": 26000015,
+      "l": 10
+    },
+    "baby-dragon-ev1": {
+      "d": 26000015,
+      "l": 10,
+      "el": 1
+    },
+    "balloon": {
+      "d": 26000006,
+      "l": 10
+    },
+    "balloon-hero": {
+      "d": 26000006,
+      "l": 10,
+      "el": 2
+    },
+    "bandit": {
+      "d": 26000046,
+      "l": 7
+    },
+    "barbarian-barrel": {
+      "d": 28000015,
+      "l": 10
+    },
+    "barbarian-barrel-hero": {
+      "d": 28000015,
+      "l": 10,
+      "el": 2
+    },
+    "barbarian-hut": {
+      "d": 27000005,
+      "l": 13
+    },
+    "barbarians": {
+      "d": 26000008,
+      "l": 15
+    },
+    "barbarians-ev1": {
+      "d": 26000008,
+      "l": 15,
+      "el": 1
+    },
+    "bats": {
+      "d": 26000049,
+      "l": 15
+    },
+    "bats-ev1": {
+      "d": 26000049,
+      "l": 15,
+      "el": 1
+    },
+    "battle-healer": {
+      "d": 26000068,
+      "l": 13
+    },
+    "battle-ram": {
+      "d": 26000036,
+      "l": 13
+    },
+    "battle-ram-ev1": {
+      "d": 26000036,
+      "l": 13,
+      "el": 1
+    },
+    "berserker": {
+      "d": 26000102,
+      "l": 15
+    },
+    "berserker-hero": {
+      "d": 26000102,
+      "l": 15,
+      "el": 2
+    },
+    "bomb-tower": {
+      "d": 27000004,
+      "l": 13
+    },
+    "bomber": {
+      "d": 26000013,
+      "l": 15
+    },
+    "bomber-ev1": {
+      "d": 26000013,
+      "l": 15,
+      "el": 1
+    },
+    "boss-bandit": {
+      "d": 26000103,
+      "l": 5
+    },
+    "bowler": {
+      "d": 26000034,
+      "l": 10
+    },
+    "bowler-hero": {
+      "d": 26000034,
+      "l": 10,
+      "el": 2
+    },
+    "cannon": {
+      "d": 27000000,
+      "l": 15
+    },
+    "cannon-cart": {
+      "d": 26000054,
+      "l": 10
+    },
+    "cannon-ev1": {
+      "d": 27000000,
+      "l": 15,
+      "el": 1
+    },
+    "clone": {
+      "d": 28000013,
+      "l": 10
+    },
+    "dark-prince": {
+      "d": 26000027,
+      "l": 10
+    },
+    "dark-prince-hero": {
+      "d": 26000027,
+      "l": 10,
+      "el": 2
+    },
+    "dart-goblin": {
+      "d": 26000040,
+      "l": 13
+    },
+    "dart-goblin-ev1": {
+      "d": 26000040,
+      "l": 13,
+      "el": 1
+    },
+    "earthquake": {
+      "d": 28000014,
+      "l": 13
+    },
+    "electro-dragon": {
+      "d": 26000063,
+      "l": 10
+    },
+    "electro-dragon-ev1": {
+      "d": 26000063,
+      "l": 10,
+      "el": 1
+    },
+    "electro-giant": {
+      "d": 26000085,
+      "l": 10
+    },
+    "electro-giant-ev1": {
+      "d": 26000085,
+      "l": 10,
+      "el": 1
+    },
+    "electro-spirit": {
+      "d": 26000084,
+      "l": 15
+    },
+    "electro-wizard": {
+      "d": 26000042,
+      "l": 7
+    },
+    "electro-wizard-hero": {
+      "d": 26000042,
+      "l": 7,
+      "el": 2
+    },
+    "elite-barbarians": {
+      "d": 26000043,
+      "l": 15
+    },
+    "elite-barbarians-ev1": {
+      "d": 26000043,
+      "l": 15,
+      "el": 1
+    },
+    "elixir-collector": {
+      "d": 27000007,
+      "l": 13
+    },
+    "elixir-golem": {
+      "d": 26000067,
+      "l": 13
+    },
+    "executioner": {
+      "d": 26000045,
+      "l": 10
+    },
+    "executioner-ev1": {
+      "d": 26000045,
+      "l": 10,
+      "el": 1
+    },
+    "fire-spirit": {
+      "d": 26000031,
+      "l": 15
+    },
+    "fireball": {
+      "d": 28000000,
+      "l": 13
+    },
+    "firecracker": {
+      "d": 26000064,
+      "l": 15
+    },
+    "firecracker-ev1": {
+      "d": 26000064,
+      "l": 15,
+      "el": 1
+    },
+    "fisherman": {
+      "d": 26000061,
+      "l": 7
+    },
+    "flying-machine": {
+      "d": 26000057,
+      "l": 13
+    },
+    "freeze": {
+      "d": 28000005,
+      "l": 10
+    },
+    "furnace": {
+      "d": 27000010,
+      "l": 13
+    },
+    "furnace-ev1": {
+      "d": 27000010,
+      "l": 13,
+      "el": 1
+    },
+    "giant": {
+      "d": 26000003,
+      "l": 13
+    },
+    "giant-ev1": {
+      "d": 26000003,
+      "l": 13,
+      "el": 1
+    },
+    "giant-hero": {
+      "d": 26000003,
+      "l": 13,
+      "el": 2
+    },
+    "giant-skeleton": {
+      "d": 26000020,
+      "l": 10
+    },
+    "giant-snowball": {
+      "d": 28000017,
+      "l": 15
+    },
+    "giant-snowball-ev1": {
+      "d": 28000017,
+      "l": 15,
+      "el": 1
+    },
+    "goblin-barrel": {
+      "d": 28000004,
+      "l": 10
+    },
+    "goblin-barrel-ev1": {
+      "d": 28000004,
+      "l": 10,
+      "el": 1
+    },
+    "goblin-cage": {
+      "d": 27000012,
+      "l": 13
+    },
+    "goblin-cage-ev1": {
+      "d": 27000012,
+      "l": 13,
+      "el": 1
+    },
+    "goblin-curse": {
+      "d": 28000024,
+      "l": 10
+    },
+    "goblin-demolisher": {
+      "d": 26000095,
+      "l": 13
+    },
+    "goblin-drill": {
+      "d": 27000013,
+      "l": 10
+    },
+    "goblin-drill-ev1": {
+      "d": 27000013,
+      "l": 10,
+      "el": 1
+    },
+    "goblin-gang": {
+      "d": 26000041,
+      "l": 15
+    },
+    "goblin-giant": {
+      "d": 26000060,
+      "l": 10
+    },
+    "goblin-giant-ev1": {
+      "d": 26000060,
+      "l": 10,
+      "el": 1
+    },
+    "goblin-hut": {
+      "d": 27000001,
+      "l": 13
+    },
+    "goblin-machine": {
+      "d": 26000096,
+      "l": 7
+    },
+    "goblins": {
+      "d": 26000002,
+      "l": 15
+    },
+    "goblins-hero": {
+      "d": 26000002,
+      "l": 15,
+      "el": 2
+    },
+    "goblinstein": {
+      "d": 26000099,
+      "l": 5
+    },
+    "golden-knight": {
+      "d": 26000074,
+      "l": 5
+    },
+    "golem": {
+      "d": 26000009,
+      "l": 10
+    },
+    "graveyard": {
+      "d": 28000010,
+      "l": 7
+    },
+    "guards": {
+      "d": 26000025,
+      "l": 10
+    },
+    "heal-spirit": {
+      "d": 28000016,
+      "l": 13
+    },
+    "hog-rider": {
+      "d": 26000021,
+      "l": 13
+    },
+    "hunter": {
+      "d": 26000044,
+      "l": 10
+    },
+    "hunter-ev1": {
+      "d": 26000044,
+      "l": 10,
+      "el": 1
+    },
+    "ice-golem": {
+      "d": 26000038,
+      "l": 13
+    },
+    "ice-golem-hero": {
+      "d": 26000038,
+      "l": 13,
+      "el": 2
+    },
+    "ice-spirit": {
+      "d": 26000030,
+      "l": 15
+    },
+    "ice-spirit-ev1": {
+      "d": 26000030,
+      "l": 15,
+      "el": 1
+    },
+    "ice-wizard": {
+      "d": 26000023,
+      "l": 7
+    },
+    "ice-wizard-hero": {
+      "d": 26000023,
+      "l": 7,
+      "el": 2
+    },
+    "inferno-dragon": {
+      "d": 26000037,
+      "l": 7
+    },
+    "inferno-dragon-ev1": {
+      "d": 26000037,
+      "l": 7,
+      "el": 1
+    },
+    "inferno-tower": {
+      "d": 27000003,
+      "l": 13
+    },
+    "knight": {
+      "d": 26000000,
+      "l": 15
+    },
+    "knight-ev1": {
+      "d": 26000000,
+      "l": 15,
+      "el": 1
+    },
+    "knight-hero": {
+      "d": 26000000,
+      "l": 15,
+      "el": 2
+    },
+    "lava-hound": {
+      "d": 26000029,
+      "l": 7
+    },
+    "lightning": {
+      "d": 28000007,
+      "l": 10
+    },
+    "little-prince": {
+      "d": 26000093,
+      "l": 5
+    },
+    "lumberjack": {
+      "d": 26000035,
+      "l": 7
+    },
+    "lumberjack-ev1": {
+      "d": 26000035,
+      "l": 7,
+      "el": 1
+    },
+    "magic-archer": {
+      "d": 26000062,
+      "l": 7
+    },
+    "magic-archer-hero": {
+      "d": 26000062,
+      "l": 7,
+      "el": 2
+    },
+    "mega-knight": {
+      "d": 26000055,
+      "l": 7
+    },
+    "mega-knight-ev1": {
+      "d": 26000055,
+      "l": 7,
+      "el": 1
+    },
+    "mega-minion": {
+      "d": 26000039,
+      "l": 13
+    },
+    "mega-minion-hero": {
+      "d": 26000039,
+      "l": 13,
+      "el": 2
+    },
+    "merge-maiden": {
+      "d": 28000025,
+      "l": 7
+    },
+    "mighty-miner": {
+      "d": 26000065,
+      "l": 5
+    },
+    "miner": {
+      "d": 26000032,
+      "l": 7
+    },
+    "mini-pekka": {
+      "d": 26000018,
+      "l": 13
+    },
+    "mini-pekka-hero": {
+      "d": 26000018,
+      "l": 13,
+      "el": 2
+    },
+    "minion-giant": {
+      "d": 26000107,
+      "l": 13
+    },
+    "minion-horde": {
+      "d": 26000022,
+      "l": 15
+    },
+    "minion-horde-ev1": {
+      "d": 26000022,
+      "l": 15,
+      "el": 1
+    },
+    "minions": {
+      "d": 26000005,
+      "l": 15
+    },
+    "mirror": {
+      "d": 28000006,
+      "l": 10
+    },
+    "mirror-ev1": {
+      "d": 28000006,
+      "l": 10,
+      "el": 1
+    },
+    "monk": {
+      "d": 26000077,
+      "l": 5
+    },
+    "mortar": {
+      "d": 27000002,
+      "l": 15
+    },
+    "mortar-ev1": {
+      "d": 27000002,
+      "l": 15,
+      "el": 1
+    },
+    "mother-witch": {
+      "d": 26000083,
+      "l": 7
+    },
+    "musketeer": {
+      "d": 26000014,
+      "l": 13
+    },
+    "musketeer-ev1": {
+      "d": 26000014,
+      "l": 13,
+      "el": 1
+    },
+    "musketeer-hero": {
+      "d": 26000014,
+      "l": 13,
+      "el": 2
+    },
+    "night-witch": {
+      "d": 26000048,
+      "l": 7
+    },
+    "pekka": {
+      "d": 26000004,
+      "l": 10
+    },
+    "pekka-ev1": {
+      "d": 26000004,
+      "l": 10,
+      "el": 1
+    },
+    "phoenix": {
+      "d": 26000087,
+      "l": 7
+    },
+    "poison": {
+      "d": 28000009,
+      "l": 10
+    },
+    "prince": {
+      "d": 26000016,
+      "l": 10
+    },
+    "princess": {
+      "d": 26000026,
+      "l": 7
+    },
+    "princess-ev1": {
+      "d": 26000026,
+      "l": 7,
+      "el": 1
+    },
+    "rage": {
+      "d": 28000002,
+      "l": 10
+    },
+    "ram-rider": {
+      "d": 26000051,
+      "l": 7
+    },
+    "rascals": {
+      "d": 26000053,
+      "l": 15
+    },
+    "rocket": {
+      "d": 28000003,
+      "l": 13
+    },
+    "royal-delivery": {
+      "d": 28000018,
+      "l": 15
+    },
+    "royal-ghost": {
+      "d": 26000050,
+      "l": 7
+    },
+    "royal-ghost-ev1": {
+      "d": 26000050,
+      "l": 7,
+      "el": 1
+    },
+    "royal-giant": {
+      "d": 26000024,
+      "l": 15
+    },
+    "royal-giant-ev1": {
+      "d": 26000024,
+      "l": 15,
+      "el": 1
+    },
+    "royal-hogs": {
+      "d": 26000059,
+      "l": 13
+    },
+    "royal-hogs-ev1": {
+      "d": 26000059,
+      "l": 13,
+      "el": 1
+    },
+    "royal-recruits": {
+      "d": 26000047,
+      "l": 15
+    },
+    "royal-recruits-ev1": {
+      "d": 26000047,
+      "l": 15,
+      "el": 1
+    },
+    "rune-giant": {
+      "d": 26000101,
+      "l": 10
+    },
+    "skeleton-army": {
+      "d": 26000012,
+      "l": 10
+    },
+    "skeleton-army-ev1": {
+      "d": 26000012,
+      "l": 10,
+      "el": 1
+    },
+    "skeleton-barrel": {
+      "d": 26000056,
+      "l": 15
+    },
+    "skeleton-barrel-ev1": {
+      "d": 26000056,
+      "l": 15,
+      "el": 1
+    },
+    "skeleton-dragons": {
+      "d": 26000080,
+      "l": 15
+    },
+    "skeleton-king": {
+      "d": 26000069,
+      "l": 5
+    },
+    "skeletons": {
+      "d": 26000010,
+      "l": 15
+    },
+    "skeletons-ev1": {
+      "d": 26000010,
+      "l": 15,
+      "el": 1
+    },
+    "sparky": {
+      "d": 26000033,
+      "l": 7
+    },
+    "spear-goblins": {
+      "d": 26000019,
+      "l": 15
+    },
+    "spirit-empress": {
+      "d": 26000106,
+      "l": 7
+    },
+    "suspicious-bush": {
+      "d": 26000097,
+      "l": 13
+    },
+    "tesla": {
+      "d": 27000006,
+      "l": 15
+    },
+    "tesla-ev1": {
+      "d": 27000006,
+      "l": 15,
+      "el": 1
+    },
+    "the-log": {
+      "d": 28000011,
+      "l": 7
+    },
+    "three-musketeers": {
+      "d": 26000028,
+      "l": 13
+    },
+    "tombstone": {
+      "d": 27000009,
+      "l": 13
+    },
+    "tombstone-hero": {
+      "d": 27000009,
+      "l": 13,
+      "el": 2
+    },
+    "tornado": {
+      "d": 28000012,
+      "l": 10
+    },
+    "valkyrie": {
+      "d": 26000011,
+      "l": 13
+    },
+    "valkyrie-ev1": {
+      "d": 26000011,
+      "l": 13,
+      "el": 1
+    },
+    "valkyrie-hero": {
+      "d": 26000011,
+      "l": 13,
+      "el": 2
+    },
+    "vines": {
+      "d": 28000026,
+      "l": 10
+    },
+    "voodoo-spell": {
+      "d": 28000023,
+      "l": 10
+    },
+    "wall-breakers": {
+      "d": 26000058,
+      "l": 10
+    },
+    "wall-breakers-ev1": {
+      "d": 26000058,
+      "l": 10,
+      "el": 1
+    },
+    "witch": {
+      "d": 26000007,
+      "l": 10
+    },
+    "witch-ev1": {
+      "d": 26000007,
+      "l": 10,
+      "el": 1
+    },
+    "wizard": {
+      "d": 26000017,
+      "l": 13
+    },
+    "wizard-ev1": {
+      "d": 26000017,
+      "l": 13,
+      "el": 1
+    },
+    "wizard-hero": {
+      "d": 26000017,
+      "l": 13,
+      "el": 2
+    },
+    "x-bow": {
+      "d": 27000008,
+      "l": 10
+    },
+    "zap": {
+      "d": 28000008,
+      "l": 15
+    },
+    "zap-ev1": {
+      "d": 28000008,
+      "l": 15,
+      "el": 1
+    },
+    "zappies": {
+      "d": 26000052,
+      "l": 13
+    }
   }
 }

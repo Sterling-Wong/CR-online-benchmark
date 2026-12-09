@@ -1,0 +1,75 @@
+{
+  "schema": "cr.lineup.v1",
+  "decks": [
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "hog-rider",
+        "cannon-ev1",
+        "musketeer-hero",
+        "ice-golem",
+        "ice-spirit",
+        "skeletons-ev1",
+        "fireball",
+        "the-log"
+      ],
+      "tower": 159000000
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "golem",
+        "night-witch",
+        "electro-dragon-ev1",
+        "mega-minion",
+        "lumberjack-ev1",
+        "baby-dragon",
+        "lightning",
+        "tornado"
+      ],
+      "tower": 159000001
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "goblin-barrel-ev1",
+        "princess",
+        "knight-hero",
+        "goblin-gang",
+        "inferno-tower",
+        "rocket",
+        "dart-goblin",
+        "guards"
+      ],
+      "tower": 159000002
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "pekka-ev1",
+        "royal-ghost-ev1",
+        "magic-archer-hero",
+        "ram-rider",
+        "bandit",
+        "mother-witch",
+        "giant-snowball",
+        "poison"
+      ],
+      "tower": 159000004
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "royal-recruits-ev1",
+        "royal-hogs-ev1",
+        "golden-knight",
+        "goblin-cage",
+        "barbarian-barrel",
+        "arrows",
+        "flying-machine",
+        "zappies"
+      ],
+      "tower": 159000000
+    }
+  ]
+}

@@ -12,6 +12,7 @@ from engine.runtime import DATA_VERSION, distribution_path
 from engine.season import load_season
 
 
+FIXTURE = json.loads(Path(__file__).with_name('crforge-regression.json').read_bytes())
 WAIT = {'kind': 'wait'}
 FIXTURE_STEP = {
     100: (
@@ -24,7 +25,7 @@ FIXTURE_STEP = {
 
 def fixed_replay():
     digest = hashlib.sha256()
-    with Game('p03', 'p19', 160635801, episode_id='fixed-seed') as game:
+    with Game(*FIXTURE['opening_decks'], 160635801, episode_id='fixed-seed') as game:
         while game.result() is None:
             left, right = game.views()
             if left['tick'] <= 450:
@@ -101,10 +102,18 @@ class CRForgeRegression(unittest.TestCase):
             expected_cards = tuple(card['d'] for card in deck['sp'])
             self.assertEqual(observed[seat], [(tick, expected_cards) for tick in (0, 3, 6)])
 
-    def test_top_twenty_openings(self):
+    def test_s1_openings(self):
         season = load_season()
         panel = list(season['decks'])
-        self.assertEqual(panel, [f'p{rank:02d}' for rank in range(1, 21)])
+        self.assertEqual(panel, [f'p{rank:02d}' for rank in range(1, 25)])
+        from itertools import combinations
+        from referee.deckbuild import load_rules
+
+        bases = [{card['d'] for card in deck['sp']} for deck in season['decks'].values()]
+        self.assertEqual(len(set.union(*bases)), 106)
+        self.assertEqual(len(set.union(*bases).intersection(load_rules()['champions'])), 5)
+        self.assertEqual(max(len(left & right) for left, right in combinations(bases, 2)), 4)
+        self.assertEqual(len({(r['d'], r.get('el', 0)) for d in season['decks'].values() for r in d['sp']}), 122)
         for deck_a, deck_b in zip(panel, panel[::-1], strict=True):
             with self.subTest(deck_a=deck_a, deck_b=deck_b), Game(deck_a, deck_b, 42, max_ticks=5) as game:
                 for seat, view in enumerate(game.views()):

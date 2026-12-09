@@ -2,7 +2,7 @@
 
 ## 连接和进程
 
-每席每场启动一个常驻 Python 进程。裁判向进程的 stdin 写入一行 UTF-8 JSON，BOT 向 stdout 回复一行 UTF-8 JSON 并刷新缓冲区。调试日志写往 stderr。裁判收到完整回复后才发送下一条请求。
+每席每场启动一个常驻 BOT 进程（C++ 可执行文件或 Python 入口）。裁判向进程的 stdin 写入一行 UTF-8 JSON，BOT 向 stdout 回复一行 UTF-8 JSON 并刷新缓冲区。调试日志写往 stderr。裁判整行读取回复并保持请求对应关系。决策超过单步时限时，裁判按 wait() 推进并丢弃迟到的回复。
 
 裁判发送 `start`，`seat` 是固定席位编号。BOT 先加载模型和重置本局状态，再回复 `ready`。裁判发出 `observe` 后，BOT 在同一决策窗口回复 `action`。进程在 EOF 或收到可选的 `end` 消息后结束。
 
@@ -129,8 +129,9 @@
 | `illegal_action` | 动作未通过当步合法性校验 |
 | `unsolicited_output` | 同一请求收到多条输出或提前发出回复 |
 | `output_limit` / `stderr_limit` | stdout 回复或 stderr 日志超限 |
-| `startup_timeout` / `decision_timeout` | 初始化或单步决策超时 |
-| `seat_time_limit` | 本席累计决策应答等待超过试跑预算 |
+| `startup_timeout` | 启动握手超时 |
+| `timeout_limit` | 单局累计 15 次决策超时，前 14 次各降级为 wait() |
+| `seat_time_limit` | 本席累计决策应答等待超过赛道预算 |
 | `out_of_memory` / `process_exit` | 隔离进程内存超限或进程退出 |
 
 C++ 入口实现 `init(int seat)` 和 `decide(const cr::Observation&)`，由官方主循环负责协议收发。Python 入口可调用 `cr_benchmark.serve(decide, start=None)`。SDK 负责逐行读取、回复和刷缓冲区。每次调用 `decide(observation)` 返回 SDK 的 `wait()`、`play(...)` 或 `activate_ability(...)`。
