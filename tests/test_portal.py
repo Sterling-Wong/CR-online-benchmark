@@ -1,0 +1,137 @@
+import csv
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from referee import portal, records
+from referee.diagnostics import owner_report
+
+
+def match(season):
+    alice = dict(name="=</script><script>alert(1)</script>", method="search",
+                 sha256="1" * 64, pr=6, author="Alice", slug="alice__demo", commit="3" * 40)
+    official = dict(name="Weak", official="weak", method="rule", sha256="2" * 64)
+    spec = dict(season=season, bots=[alice, official], seed=1, deck_ids=["p01", "p02"],
+                decks=[{"card_keys": ["knight"]}, {"sp": [{"d": 28000001}]}])
+    if season == "s2-deckbuild":
+        spec["deck_versions"] = ["a" * 64, "b" * 64]
+    return records.seal(spec, {"status": "completed", "result": {"winner": 0, "tick": 42}})
+
+
+class PortalTests(unittest.TestCase):
+    def test_legacy_official_profiles_use_confirmed_package_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = root / "runtime"
+
+            def add(season, bot, seed):
+                fixture = match(season)
+                spec = {**fixture["spec"], "bots": [fixture["spec"]["bots"][0], bot], "seed": seed}
+                receipt = records.seal(spec, {"status": "completed", "result": fixture["result"]})
+                mid = receipt["match_id"]
+                records.write(runtime / "matches" / mid / "receipt.json", receipt)
+                return mid
+
+            known_sha = "2" * 64
+            unknown_sha = "a" * 64
+            ambiguous_sha = "b" * 64
+            historical = {"name": "Weak", "sha256": known_sha}
+            legacy_id = add("s0-preview", historical, 1)
+            namesake_id = add("s0-preview", {**historical, "sha256": unknown_sha}, 1)
+            community_id = add("s0-preview", {**historical, "author": "Bob", "slug": "Bob__weak"}, 1)
+            ambiguous_id = add("s0-preview", {**historical, "sha256": ambiguous_sha}, 1)
+            explicit_id = add("s0-preview", {**historical, "official": "weak", "method": "rule"}, 2)
+            add("s2-deckbuild", {**historical, "sha256": ambiguous_sha, "official": "weak"}, 1)
+            add("s2-deckbuild", {**historical, "sha256": ambiguous_sha, "official": "mid"}, 2)
+            cross_season_sha = "c" * 64
+            cross_season_id = add("s0-preview", {**historical, "sha256": cross_season_sha}, 3)
+            add("s2-deckbuild", {**historical, "sha256": cross_season_sha, "official": "weak"}, 3)
+
+            records.publish(runtime, root / "public")
+            document = (root / "public/index.html").read_text()
+            data = json.loads(re.search(r'id="portal-data">(.*?)</script>', document, re.S).group(1))
+            bots = {row["id"]: row["bots"][1] for row in data["matches"]}
+            self.assertEqual(bots[legacy_id]["id"], bots[explicit_id]["id"])
+            self.assertEqual(bots[legacy_id]["method"], "rule")
+            self.assertEqual(bots[cross_season_id]["id"], "official:weak")
+            self.assertEqual(bots[namesake_id]["id"], "digest:" + unknown_sha)
+            self.assertEqual(bots[community_id]["id"], "pr:bob__weak")
+            self.assertEqual(bots[ambiguous_id]["id"], "digest:" + ambiguous_sha)
+            receipt = json.loads((root / "public/receipts" / f"{legacy_id}.json").read_bytes())
+            self.assertEqual(receipt["spec"]["bots"][1], historical)
+
+    def test_public_season_projection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = root / "runtime"
+            old = match("s0-preview")
+            current = match("s2-deckbuild")
+            current_id = current["match_id"]
+            for receipt in (old, current):
+                records.write(runtime / "matches" / receipt["match_id"] / "receipt.json", receipt)
+            for i, version in enumerate((
+                {"pr": 1, "commit": "4" * 40, "status": "failed"},
+                {**current["spec"]["bots"][0], "season": "s2-deckbuild", "status": "completed",
+                 "match_id": current_id, "diagnostics": "PRIVATE"},
+            )):
+                records.write(runtime / "versions" / f"{i}.json", version)
+            entries = [{"kind": "withdrawal", "matches": [current_id]}]
+            with patch("referee.portal.operations", return_value=entries):
+                records.publish(runtime, root / "s0")
+                records.publish(runtime, root / "s2", season="s2-deckbuild")
+
+            self.assertTrue((root / "s0/receipts" / f'{old["match_id"]}.json').is_file())
+            self.assertFalse((root / "s0/receipts" / f"{current_id}.json").exists())
+            self.assertEqual(len(json.loads((root / "s0/versions.json").read_bytes())), 1)
+            with (root / "s2/matches.csv").open(newline="") as stream:
+                row, = csv.DictReader(stream)
+            self.assertEqual(row["match_id"], current_id)
+            self.assertEqual(row["deck_a_version"], "a" * 64)
+            self.assertTrue(row["a"].startswith("'="))
+            self.assertEqual(row["withdrawn"], "True")
+
+            document = (root / "s2/index.html").read_text()
+            self.assertNotIn("PRIVATE", document)
+            self.assertNotIn("<script>alert(1)</script>", document)
+            data = json.loads(re.search(r'id="portal-data">(.*?)</script>', document, re.S).group(1))
+            record, = data["matches"]
+            self.assertEqual(record["bots"][0]["name"], current["spec"]["bots"][0]["name"])
+            self.assertEqual(record["bots"][0]["id"], data["versions"][0]["id"])
+            self.assertEqual(record["decks"][1]["cards"], [28000001])
+            self.assertTrue(record["withdrawn"])
+            self.assertEqual((root / "s2/portal.js").read_bytes(),
+                             (records.ROOT / "site/portal.js").read_bytes())
+            self.assertNotIn("PRIVATE", (root / "s2/versions.json").read_text())
+
+    def test_withdrawal_then_reinstatement(self):
+        self.assertEqual(portal.withdrawn_matches([
+            {"kind": "withdrawal", "matches": ["one", "two"]},
+            {"kind": "reinstatement", "matches": ["two"]},
+        ]), {"one"})
+
+    def test_owner_diagnostics_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            spec = {"bots": [{"author": "Alice"}, {"author": "Bob"}]}
+            mid = records.digest(spec)
+            attempt = runtime / "matches" / mid / "attempt-00001"
+            records.write(attempt / "job.json", {"spec": spec})
+            records.write(attempt / "status.json", {"status": "environment_fault", "reason": "private"})
+            (attempt / "seat-0.log").write_text("Alice\n")
+            (attempt / "seat-1.log").write_text("Bob\n")
+            (attempt / "decisions.jsonl").write_text("[1,0,18,1,1,1]\n[0,5,43,2,2,2]\n[0")
+            report = owner_report(runtime, mid, "alice")
+            self.assertEqual(report["seats"], {0: {"stderr": "Alice\n", "decisions": [[5, 43, 2, 2, 2]]}})
+            self.assertEqual(report["status"], "environment_fault")
+            self.assertNotIn("private", json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "no seats belong"):
+                owner_report(runtime, mid, "Carol")
+            with self.assertRaisesRegex(ValueError, "expected a full match ID"):
+                owner_report(runtime, "../outside", "Alice")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,6 +13,18 @@ MAX_FILES = 256
 SUFFIXES = {".py", ".json", ".txt", ".md", ".onnx", ".pt", ".npz", ".npy"}
 FIELDS = ("name", "entrypoint", "method", "code_source", "license")
 HEX = re.compile(r"[0-9a-f]{40}")
+GITHUB_LOGIN = re.compile(r"(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
+BOT_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
+def check_submission_slug(slug, author=None):
+    if author is not None and not GITHUB_LOGIN.fullmatch(author):
+        raise ValueError("invalid GitHub author")
+    login, separator, bot = slug.partition("__")
+    if not separator or not GITHUB_LOGIN.fullmatch(login) or not BOT_SLUG.fullmatch(bot):
+        raise ValueError("expected submissions/<GitHub login>__<bot slug>")
+    if author is not None and login.lower() != author.lower():
+        raise ValueError("submission directory must match the GitHub author")
 
 
 def check_name(name):
@@ -60,7 +72,11 @@ def inspect(files):
         if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
             raise ValueError(f"LFS pointer without asset: {name}")
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
-    return {"name": meta["name"], "entrypoint": meta["entrypoint"], "sha256": digest.hexdigest()}
+    if "deck.json" in files:
+        from .deckbuild import submitted_deck
+        submitted_deck(files["deck.json"])
+    return {"name": meta["name"], "entrypoint": meta["entrypoint"], "method": meta["method"],
+            "sha256": digest.hexdigest()}
 
 
 def directory(path):
@@ -84,24 +100,29 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
-def pull_request(base, head, author):
+def submission_identity(base, head, author):
     if not HEX.fullmatch(base) or not HEX.fullmatch(head):
         raise ValueError("require full commit SHAs")
-    if not re.fullmatch("[a-zA-Z0-9-]{1,39}", author):
-        raise ValueError("invalid GitHub author")
     changed = git("diff", "--no-renames", "--name-only", "-z", base + "..." + head)
     dirs = set()
     for raw in changed.rstrip(b"\0").split(b"\0"):
         name = raw.decode()
         parts = name.split("/")
-        if len(parts) < 3 or parts[0] != "submissions" or not re.fullmatch(
-            re.escape(author) + r"__[A-Za-z0-9][A-Za-z0-9_-]{0,63}", parts[1], flags=re.I
-        ):
+        if len(parts) < 3 or parts[0] != "submissions":
             raise ValueError("PR may only change the author's submission")
+        check_submission_slug(parts[1], author)
         dirs.add(parts[1])
     if len(dirs) != 1:
         raise ValueError("one submission per PR")
     slug = dirs.pop()
+    deck_path = "submissions/" + slug + "/deck.json"
+    from .deckbuild import S0, S2
+    season = S2 if git("ls-tree", "-z", head, "--", deck_path) else S0
+    return {"slug": slug, "author": author, "commit": head, "season": season}
+
+
+def read_submission(identity):
+    head, slug = identity["commit"], identity["slug"]
     listing = git("ls-tree", "-r", "-z", "-l", head + ":submissions/" + slug)
     blobs, sizes = {}, {}
     for record in listing.rstrip(b"\0").split(b"\0"):
@@ -114,7 +135,11 @@ def pull_request(base, head, author):
     check_files(sizes)
     files = {name: git("cat-file", "blob", oid) for name, oid in blobs.items()}
     version = inspect(files)
-    return files, {**version, "slug": slug, "author": author, "commit": head}
+    return files, {**version, **identity}
+
+
+def pull_request(base, head, author):
+    return read_submission(submission_identity(base, head, author))
 
 
 def materialize(files, dest):

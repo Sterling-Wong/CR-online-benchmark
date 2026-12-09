@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>对局回放 · CR Online Benchmark</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 "Instrument Sans", "Noto Sans SC", sans-serif; }
+    body { background: #0e1721; color: #edf3f8; max-width: 970px; margin: auto; padding: 20px; }
+    header, main, .controls { display: flex; flex-wrap: wrap; gap: 16px; }
+    header { align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    [hidden] { display: none !important; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 1.45rem; }
+    h2 { font-size: 1rem; }
+    .board { flex: 0 1 360px; min-width: 0; max-width: 450px; }
+    .detail { flex: 1 1 280px; min-width: 0; }
+    canvas { background: #182a34; border: 1px solid #394f5b; border-radius: 8px; width: 100%; display: block; }
+    .score, .controls, label { display: flex; align-items: center; gap: 8px; }
+    .score { justify-content: space-between; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+    .seat-a { color: #86d5ff; }
+    .seat-b { color: #ffb88a; }
+    .controls { margin-top: 12px; }
+    .position { display: block; margin-top: 12px; }
+    input[type=range] { width: 100%; accent-color: #86d5ff; }
+    #clock { min-width: 7ch; text-align: center; font-variant-numeric: tabular-nums; }
+    button, select, ::file-selector-button {
+      background: #213647; color: #edf3f8; padding: 6px 10px; border: 1px solid #536b7c;
+      border-radius: 5px; font: inherit;
+    }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #86d5ff; outline-offset: 2px; }
+    #status, #events-empty { color: #bacbda; }
+    #events { max-height: 540px; overflow: auto; list-style: none; padding: 0; }
+    #events button { display: block; text-align: left; width: 100%; margin-bottom: 4px; }
+    #events button[aria-current=true] { outline: 2px solid #86d5ff; outline-offset: -2px; }
+    time { margin-right: 8px; font-variant-numeric: tabular-nums; }
+    @media (max-width: 695px) { main { display: block; } .detail { margin-top: 24px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>对局回放</h1>
+    <label for="file">打开回放文件</label>
+    <input id="file" type="file" accept=".gz,.json,application/gzip,application/json">
+  </header>
+  <p id="status" role="status">请选择一个回放文件。</p>
+  <main id="player" hidden>
+    <section class="board" aria-label="棋盘和播放控制">
+      <div class="score" aria-label="皇冠">
+        <strong id="score-a" class="seat-a"></strong>
+        <span id="clock"></span>
+        <strong id="score-b" class="seat-b"></strong>
+      </div>
+      <canvas id="board" width="450" height="800" role="img" aria-label="竞技场棋盘，A 席在下方，B 席在上方"></canvas>
+      <label class="position" for="seek">对局进度</label>
+      <input id="seek" type="range" min="0" value="0">
+      <div class="controls">
+        <button type="button" id="toggle">播放</button>
+        <label>倍速
+          <select id="speed">
+            <option value=".5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+        </label>
+      </div>
+    </section>
+    <section class="detail" aria-label="事件和塔血">
+      <h2>对局结果</h2>
+      <p id="result"></p>
+      <h2>塔血</h2>
+      <p id="tower-a" class="seat-a"></p>
+      <p id="tower-b" class="seat-b"></p>
+      <h2>时间线</h2>
+      <p id="events-empty" hidden>无公开出牌或技能事件。</p>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    const find = (id) => document.getElementById(id);
+    const canvas = find("board");
+    const ctx = canvas.getContext("2d");
+    const seek = find("seek");
+    const toggle = find("toggle");
+    const colors = ["#86d5ff", "#ffb88a"];
+    const seats = ["A", "B"];
+    const eventLabels = {play: "出牌", reveal: "揭示牌名", position_revealed: "揭示落点", ability: "技能"};
+    const towerNames = {king: "国王塔", princess_left: "左塔", princess_right: "右塔"};
+    const params = new URLSearchParams(location.search);
+    let replay, frameIndex = 0, tick = 0, elapsed = 0, lastPaint = 0, playing = false;
+    let animationFrame = null;
+    let eventButtons = [], activeEvent = -1, hovered = null, loadGeneration = 0;
+
+    function clock(ms) {
+      const seconds = Math.floor(ms / 1000);
+      return String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+    }
+
+    function latestAt(list, field, value) {
+      let low = 0, high = list.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (list[mid][field] <= value) low = mid + 1;
+        else high = mid;
+      }
+      return low - 1;
+    }
+
+    function point(position) {
+      const {cols, rows, units_per_cell: size} = replay.board;
+      return [position[0] * canvas.width / (cols * size),
+        canvas.height - position[1] * canvas.height / (rows * size)];
+    }
+
+    function drawBoard(frame, currentEvent) {
+      const {cols, rows} = replay.board;
+      const tile = canvas.width / cols;
+      ctx.fillStyle = "#1b313b";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#293337";
+      ctx.fillRect(0, 0, canvas.width, canvas.height / 2);
+      ctx.strokeStyle = "#73909a30";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 1; x < cols; x++) { ctx.moveTo(x * tile, 0); ctx.lineTo(x * tile, canvas.height); }
+      for (let y = 1; y < rows; y++) { ctx.moveTo(0, y * tile); ctx.lineTo(canvas.width, y * tile); }
+      ctx.stroke();
+      ctx.fillStyle = "#1c516b";
+      ctx.fillRect(0, canvas.height / 2 - tile / 2, canvas.width, tile);
+      ctx.fillStyle = "#b5aba1";
+      for (const col of [3.5, 14.5]) ctx.fillRect((col - .85) * tile, canvas.height / 2 - tile / 2, 1.7 * tile, tile);
+
+      for (const row of [...frame.towers, ...frame.entities]) {
+        const [x, y] = point(row.position);
+        const radius = row.tower_kind ? 15 : row.entity_kind === "projectile" ? 3 : 7;
+        ctx.fillStyle = colors[row.owner];
+        ctx.globalAlpha = row.active === false ? .3 : row.entity_kind === "area" ? .55 : .95;
+        ctx.beginPath();
+        if (row.tower_kind || row.entity_kind === "building") {
+          ctx.rect(x - radius, y - radius, radius * 2, radius * 2);
+        } else {
+          ctx.arc(x, y, radius, 0, 2 * Math.PI);
+        }
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        if (row.hitpoints !== null && row.max_hitpoints > 0) {
+          const ratio = Math.max(0, Math.min(1, row.hitpoints / row.max_hitpoints));
+          ctx.fillStyle = "#070d14";
+          ctx.fillRect(x - radius, y - radius - 6, radius * 2, 4);
+          ctx.fillStyle = colors[row.owner];
+          ctx.fillRect(x - radius, y - radius - 6, radius * 2 * ratio, 4);
+        }
+      }
+      if (currentEvent?.position && tick - currentEvent.tick <= 12) {
+        const [x, y] = point(currentEvent.position);
+        ctx.strokeStyle = colors[currentEvent.owner];
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y, 18, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
+      if (hovered) {
+        const marker = [...frame.towers, ...frame.entities].reverse().find((row) => {
+          const [x, y] = point(row.position);
+          return Math.hypot(x - hovered[0], y - hovered[1]) < 16;
+        });
+        if (marker) {
+          const tooltip = marker.name + (marker.hitpoints === null ? "" : " · " + marker.hitpoints);
+          ctx.font = "15px sans-serif";
+          const width = Math.ceil(ctx.measureText(tooltip).width) + 16;
+          const x = Math.max(0, Math.min(canvas.width - width, hovered[0] + 8));
+          const y = Math.max(24, hovered[1] - 16);
+          ctx.fillStyle = "#0b1420";
+          ctx.fillRect(x, y - 22, width, 26);
+          ctx.fillStyle = "#edf3f8";
+          ctx.fillText(tooltip, x + 8, y - 4);
+        }
+      }
+    }
+
+    function paint() {
+      const frame = replay.frames[frameIndex];
+      const eventIndex = latestAt(replay.events, "tick", tick);
+      drawBoard(frame, replay.events[eventIndex]);
+      find("clock").textContent = clock(elapsed);
+      ["a", "b"].forEach((side, owner) => {
+        find("score-" + side).textContent = seats[owner] + " 席 " + frame.crowns[owner];
+        const towers = frame.towers.filter((row) => row.owner === owner);
+        find("tower-" + side).textContent = seats[owner] + " 席 · " + towers
+          .map((row) => towerNames[row.tower_kind] + " " + (row.hitpoints ?? "未知")).join("　");
+      });
+      seek.value = tick;
+      seek.setAttribute("aria-valuetext", clock(elapsed) + " · tick " + tick);
+      if (eventIndex !== activeEvent) {
+        eventButtons[activeEvent]?.removeAttribute("aria-current");
+        eventButtons[eventIndex]?.setAttribute("aria-current", "true");
+        activeEvent = eventIndex;
+      }
+    }
+
+    function goTo(requestedTick) {
+      tick = Math.min(replay.result.tick, Math.max(0, requestedTick));
+      frameIndex = latestAt(replay.frames, "tick", tick);
+      const frame = replay.frames[frameIndex];
+      const next = replay.frames[frameIndex + 1];
+      elapsed = next ? frame.elapsed_ms + (tick - frame.tick) * (next.elapsed_ms - frame.elapsed_ms)
+        / (next.tick - frame.tick) : frame.elapsed_ms;
+      paint();
+    }
+
+    function pause() {
+      playing = false;
+      toggle.textContent = "播放";
+      if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+      animationFrame = null;
+    }
+
+    function animate(now) {
+      if (!playing) return;
+      elapsed += (now - lastPaint) * Number(find("speed").value);
+      lastPaint = now;
+      frameIndex = latestAt(replay.frames, "elapsed_ms", elapsed);
+      const frame = replay.frames[frameIndex];
+      const next = replay.frames[frameIndex + 1];
+      if (!next) {
+        elapsed = frame.elapsed_ms;
+        tick = frame.tick;
+        pause();
+      } else {
+        tick = frame.tick + Math.floor((elapsed - frame.elapsed_ms) * (next.tick - frame.tick)
+          / (next.elapsed_ms - frame.elapsed_ms));
+      }
+      paint();
+      if (playing) animationFrame = requestAnimationFrame(animate);
+    }
+
+    function jump(to, updateUrl) {
+      pause();
+      goTo(to);
+      if (updateUrl && params.has("replay") && location.protocol !== "file:") {
+        params.set("tick", String(tick));
+        history.replaceState(null, "", "?" + params);
+      }
+    }
+
+    async function decode(buffer) {
+      const bytes = new Uint8Array(buffer);
+      const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+      if (!isGzip) return JSON.parse(new TextDecoder().decode(bytes));
+      if (typeof DecompressionStream === "undefined") throw new Error("请用支持 gzip 解压的浏览器，或先解压回放文件。");
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      return JSON.parse(await new Response(stream).text());
+    }
+
+    function openReplay(data, initialTick, expectedId) {
+      if (data?.schema !== "cr-benchmark.replay.v1" || data.board?.cols !== 18 || data.board?.rows !== 32
+          || data.board?.units_per_cell !== 1000 || !Array.isArray(data.frames) || !Array.isArray(data.events)
+          || data.frames[0]?.tick !== 0 || data.frames.at(-1)?.tick !== data.result?.tick
+          || (expectedId && expectedId !== data.match_id)) {
+        throw new Error("回放版本、棋盘或终局索引无效。");
+      }
+      replay = data;
+      find("result").textContent = data.result.winner === null ? "平局" : seats[data.result.winner] + " 席胜";
+      seek.max = data.result.tick;
+      const timeline = find("events");
+      const items = document.createDocumentFragment();
+      activeEvent = -1;
+      eventButtons = data.events.map((event) => {
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        const label = document.createElement("time");
+        const frame = data.frames[latestAt(data.frames, "tick", event.tick)];
+        label.textContent = clock(frame.elapsed_ms);
+        const card = data.card_names?.[event.card_id] ?? event.card_id ?? "";
+        const suffix = event.ability_id ? " · " + event.ability_id : "";
+        const description = seats[event.owner] + " · " + eventLabels[event.kind] + " · " + card + suffix;
+        button.append(label, document.createTextNode(description));
+        button.addEventListener("click", () => jump(event.tick, true));
+        row.append(button);
+        items.append(row);
+        return button;
+      });
+      timeline.replaceChildren(items);
+      find("events-empty").hidden = eventButtons.length > 0;
+      find("player").hidden = false;
+      jump(initialTick, false);
+    }
+
+    async function load(read, initialTick = 0, expectedId = null) {
+      pause();
+      const generation = ++loadGeneration;
+      const status = find("status");
+      status.hidden = false;
+      status.textContent = "正在加载回放…";
+      find("player").hidden = true;
+      try {
+        const data = await decode(await read());
+        if (generation !== loadGeneration) return;
+        openReplay(data, initialTick, expectedId);
+        status.hidden = true;
+      } catch (error) {
+        if (generation !== loadGeneration) return;
+        find("player").hidden = true;
+        status.textContent = "无法打开回放 · " + error.message;
+      }
+    }
+
+    find("file").addEventListener("change", (event) => {
+      if (event.target.files[0]) {
+        params.delete("replay");
+        load(() => event.target.files[0].arrayBuffer());
+      }
+    });
+    seek.addEventListener("input", () => jump(Number(seek.value), false));
+    toggle.addEventListener("click", () => {
+      if (playing) return pause();
+      if (tick >= replay.result.tick) goTo(0);
+      playing = true;
+      toggle.textContent = "暂停";
+      lastPaint = performance.now();
+      animationFrame = requestAnimationFrame(animate);
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      const bounds = canvas.getBoundingClientRect();
+      hovered = [(event.clientX - bounds.left) * canvas.width / bounds.width,
+        (event.clientY - bounds.top) * canvas.height / bounds.height];
+      paint();
+    });
+    canvas.addEventListener("pointerleave", () => {
+      hovered = null;
+      paint();
+    });
+
+    const requested = params.get("replay");
+    if (requested && location.protocol !== "file:") {
+      const match = /^replays\/([0-9a-f]{64})\.json\.gz$/.exec(requested);
+      if (match) {
+        const start = params.get("tick") ?? "0";
+        load(async () => {
+          const response = await fetch(requested);
+          if (!response.ok) throw new Error("读取回放失败（HTTP " + response.status + "）。");
+          return response.arrayBuffer();
+        }, /^\d{1,8}$/.test(start) ? Number(start) : 0, match[1]);
+      } else {
+        find("status").textContent = "回放链接格式无效。";
+      }
+    }
+  </script>
+</body>
+</html>

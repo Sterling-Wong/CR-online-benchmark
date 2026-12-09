@@ -32,3 +32,7 @@
 允许 Python、JSON、TXT、Markdown、ONNX、PT、NPY、NPZ、LICENSE 和 NOTICE，最多 256 个文件，共 100 MiB。路径使用 ASCII 字母、数字、下划线、点和连字符，详情见 [预检实现](referee/packages.py)。权重作为完整文件随投稿提供。选手代码直接使用镜像内的依赖。投稿不会触发依赖安装或自定义镜像构建。
 
 公开版本绑定 PR 作者、PR 编号、完整 Git commit 和逐文件内容摘要。更新 PR 会生成新的出战版本。GitHub 检查提供排队与预检状态。评测机记录 checking、evaluating、completed 或 failed，静态页面按 commit 列出最终状态并链接正式回执。
+
+## S2 自组牌与社区运营
+
+在投稿根目录添加 `deck.json` 可参加 S2 自组牌试跑。赛季采用相同的 BOT 协议和资源预算。选牌、校验、固定陪练和回执字段见 [S2 组牌说明](seasons/s2-deckbuild/README.md)。作品来源声明、重复投稿、撤榜、复测与申诉流程见 [社区运营规则](COMMUNITY.md)。

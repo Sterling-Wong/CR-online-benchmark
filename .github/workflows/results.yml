@@ -1,8 +1,6 @@
-name: Publish S0 results
+name: Publish results
 on:
-  workflow_run:
-    workflows: [S0 submission]
-    types: [completed]
+  workflow_call:
   workflow_dispatch:
 
 # Only snapshots coalesce; every submission is evaluated separately.
@@ -22,12 +20,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Regenerate from the current verified ledger
+        id: render
         run: |
           : "${CR_BENCH_RUNTIME:?configure the persistent match directory}"
-          "$CR_BENCH_PYTHON" -B -m referee.records
+          pages=$(mktemp -d "$RUNNER_TEMP/cr-pages.XXXXXXXX")
+          echo "pages=$pages" >> "$GITHUB_OUTPUT"
+          "$CR_BENCH_PYTHON" -B -m referee.records --site "$pages"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
-          path: results/s0-preview
+          path: ${{ steps.render.outputs.pages }}
 
   deploy:
     needs: snapshot

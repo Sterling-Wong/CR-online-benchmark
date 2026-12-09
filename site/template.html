@@ -1,12 +1,111 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>S0 试跑 · CR Benchmark</title>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对局结果 · CR Benchmark</title>
 <style>
-:root{color-scheme:light dark;font:16px/1.55 "Atkinson Hyperlegible Next",system-ui,sans-serif}
-body{max-width:76rem;margin:auto;padding:clamp(1rem,4vw,3rem)}header{border-bottom:2px solid;padding-bottom:1rem}
-h1{font-size:clamp(2rem,5vw,3.6rem);margin:.25em 0}h2{margin:2rem 0 .6rem}section{overflow-x:auto}
-table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:.65rem .8rem;border-bottom:1px solid #8888}
-a{color:inherit;text-underline-offset:.2em}td:nth-child(3){overflow-wrap:anywhere}
-</style><header><h1>CR Benchmark</h1><p>S0 公开试跑</p><nav><a href="matches.csv">下载逐局 CSV</a> · <a href="versions.json">下载版本记录</a></nav></header>
-<main><section><h2>投稿版本</h2><table><thead><tr><th>PR</th><th>投稿目录</th><th>提交 SHA</th><th>状态</th><th>场次</th></tr></thead><tbody><!--versions--></tbody></table></section>
-<section><h2>逐局结果</h2><table><thead><tr><th>场次回执</th><th>A 席</th><th>B 席</th><th>状态</th><th>胜方</th></tr></thead><tbody><!--matches--></tbody></table></section></main></html>
+:root {
+  color-scheme: light dark;
+  font: 16px/1.55 "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --paper: light-dark(#f5f7fa, #111820);
+  --panel: light-dark(#fff, #18232d);
+  --ink: light-dark(#152231, #e9eff5);
+  --faint: light-dark(#495869, #a9bbca);
+  --line: light-dark(#d9e2ea, #3b4e61);
+  --accent: light-dark(#025e63, #86e2d8);
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--paper); color: var(--ink) }
+header, main { max-width: 80rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem) }
+header { border-bottom: 1px solid var(--line) }
+header p { margin: .3rem 0 .8rem; color: var(--faint) }
+h1 { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.045em; margin: 0 }
+h2 { font-size: 1.38rem; margin: 0 0 .9rem }
+h3 { font-size: 1rem; margin: 0 0 .55rem }
+a { color: var(--accent); text-underline-offset: .17em }
+nav { display: flex; flex-wrap: wrap; gap: .45rem 1.1rem }
+section, fieldset {
+  min-width: 0; margin: 0 0 1.25rem; padding: clamp(.9rem, 3vw, 1.45rem);
+  background: var(--panel); border: 1px solid var(--line); border-radius: .55rem;
+}
+fieldset { display: flex; flex-wrap: wrap; gap: .75rem 1.15rem }
+legend, label { font-weight: 600 }
+label { display: grid; align-content: start; gap: .3rem }
+input, select, button {
+  font: inherit; padding: .42rem .55rem; color: inherit; background: var(--paper);
+  border: 1px solid var(--line); border-radius: .28rem; max-width: 100%;
+}
+button { color: var(--accent); cursor: pointer }
+.table { overflow: auto }
+table { width: 100%; border-collapse: collapse; text-align: left }
+td, th { padding: .55rem .75rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+th { color: var(--faint); font-size: .9rem }
+td:first-child, th:first-child { padding-left: .1rem }
+code { overflow-wrap: anywhere; font-size: .82rem }
+#profile-panel { display: grid; gap: 1.2rem }
+@media (min-width: 60rem) { #profile-panel { grid-template-columns: 1fr 1fr } }
+#profile-version { grid-column: 1 / -1 }
+#replay-panel iframe { width: 100%; min-height: 46rem; border: 1px solid var(--line); margin-top: .7rem }
+#replay-panel nav { align-items: center }
+.empty { color: var(--faint) }
+</style>
+<script defer src="portal.js"></script>
+</head>
+<body>
+<header>
+  <h1>CR Benchmark</h1>
+  <p id="season-title">对局结果</p>
+  <nav aria-label="赛季和数据">
+    <a id="switch-season" hidden></a>
+    <a href="matches.csv">下载逐局 CSV</a>
+    <a href="versions.json">下载版本记录</a>
+  </nav>
+</header>
+<main>
+  <noscript>启用 JavaScript 可筛选对局和浏览档案。也可下载上方的赛季数据。</noscript>
+  <fieldset>
+    <legend>筛选结果</legend>
+    <label>开发方式 <select id="method"><option value="">全部</option></select></label>
+    <label>BOT 档案 <select id="bot"><option value="">全部</option></select></label>
+    <label>名称、PR 或版本
+      <input id="query" type="search" placeholder="例如作品名或 SHA" autocomplete="off">
+    </label>
+  </fieldset>
+  <section id="profile" hidden>
+    <h2 id="profile-title">BOT 档案</h2>
+    <div id="profile-panel">
+      <div id="profile-version" class="table"></div>
+      <div id="profile-decks" class="table"></div>
+      <div id="profile-opponents" class="table"></div>
+    </div>
+  </section>
+  <section>
+    <h2>投稿版本</h2>
+    <div id="versions" class="table"></div>
+  </section>
+  <section>
+    <h2>对阵矩阵</h2>
+    <p>每行按该 BOT 的视角计胜／负／平，场次计入已完成且有效的结果。</p>
+    <div id="matrix" class="table"></div>
+  </section>
+  <section>
+    <h2>逐局结果</h2>
+    <div id="matches" class="table"></div>
+  </section>
+  <section id="replay-panel" hidden>
+    <h2>公开回放</h2>
+    <nav aria-label="回放操作">
+      <a id="replay-open" target="_blank" rel="noopener">单独打开回放</a>
+      <button id="replay-close" type="button">关闭回放</button>
+    </nav>
+    <iframe id="replay-frame" title="对局回放" loading="lazy"></iframe>
+  </section>
+  <section>
+    <h2>赛季变更与运营记录</h2>
+    <div id="operations" class="table"></div>
+  </section>
+</main>
+<script type="application/json" id="portal-data"><!--data--></script>
+</body>
+</html>

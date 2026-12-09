@@ -1,0 +1,74 @@
+"""Export only the requesting author's seat diagnostics from a trusted evaluator."""
+import argparse
+import json
+import re
+from pathlib import Path
+
+from .records import RUNTIME, digest, lock, write
+
+
+def owner_report(runtime, match_id, owner, attempt=None):
+    if not re.fullmatch(r"[0-9a-f]{64}", match_id):
+        raise ValueError("expected a full match ID")
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", owner):
+        raise ValueError("expected a verified GitHub login")
+    folder = runtime / "matches" / match_id
+    if not folder.is_dir():
+        raise ValueError("unknown match")
+    if attempt is not None and attempt < 1:
+        raise ValueError("attempt must be positive")
+
+    with lock(folder):
+        if attempt is None:
+            # Choose the most recent initialized attempt, including environment failures.
+            attempts = sorted(path.parent for path in folder.glob("attempt-*/job.json"))
+            if not attempts:
+                raise ValueError("match has no initialized attempts")
+            attempt_dir = attempts[-1]
+        else:
+            attempt_dir = folder / f"attempt-{attempt:05d}"
+
+        job = json.loads((attempt_dir / "job.json").read_bytes())
+        spec = job["spec"]
+        if digest(spec) != match_id:
+            raise ValueError("attempt identity mismatch")
+        owned_seats = [i for i, bot in enumerate(spec["bots"])
+                       if bot.get("author", "").lower() == owner.lower()]
+        if not owned_seats:
+            raise ValueError("no seats belong to this author")
+
+        status_path = attempt_dir / "status.json"
+        status = json.loads(status_path.read_bytes()) if status_path.is_file() else {}
+        seats = {}
+        for seat in owned_seats:
+            stderr = attempt_dir / f"seat-{seat}.log"
+            seats[seat] = {
+                "stderr": stderr.read_text(errors="replace") if stderr.is_file() else "",
+                "decisions": [],
+            }
+        timings = attempt_dir / "decisions.jsonl"
+        if timings.is_file():
+            for line in timings.read_bytes().splitlines():
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if row[0] in seats:
+                    seats[row[0]]["decisions"].append(row[1:])
+        return {"match_id": match_id, "attempt": attempt_dir.name, "status": status.get("status"),
+                "seats": seats}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--match", required=True)
+    parser.add_argument("--owner", required=True, help="GitHub login verified by a trusted operator")
+    parser.add_argument("--attempt", type=int)
+    parser.add_argument("--output", required=True, type=Path, help="private destination")
+    args = parser.parse_args()
+    report = owner_report(RUNTIME, args.match, args.owner, args.attempt)
+    write(args.output, report)
+
+
+if __name__ == "__main__":
+    main()
