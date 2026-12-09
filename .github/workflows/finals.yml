@@ -34,6 +34,14 @@ jobs:
           python3 -m referee.finals plan --event "$GITHUB_RUN_ID" --season "$SEASON" --output "$RUNNER_TEMP/final.json"
           jq -r '"status="+.status' "$RUNNER_TEMP/final.json" >> "$GITHUB_OUTPUT"
           jq -r '.reason // (.games | length | tostring + " games")' "$RUNNER_TEMP/final.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        if: steps.plan.outputs.status == 'scheduled'
+        with:
+          path: ${{ runner.temp }}/crforge
+          key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
+      - name: Prepare verified CRForge for the scheduled finals
+        if: steps.plan.outputs.status == 'scheduled'
+        run: bash .github/scripts/prepare-crforge.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: finals-plan

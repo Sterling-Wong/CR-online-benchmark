@@ -40,6 +40,30 @@ elif args == ["pr", "create"]:
     def calls(self):
         return [json.loads(line) for line in (self.root / "calls").read_text().splitlines()]
 
+    def test_cold_build_retries_rate_limit_and_validates_cache_hit(self):
+        python = self.root / "python3.12"
+        python.write_text("""#!/bin/sh
+if [ "$2" = "-m" ]; then
+    if [ ! -e "$RUNNER_TEMP/completed-once" ]; then
+        touch "$RUNNER_TEMP/completed-once"
+        echo 'Received status code 429 from server: Too Many Requests'
+        exit 1
+    fi
+    mkdir -p "$RUNNER_TEMP/crforge"
+    touch "$RUNNER_TEMP/crforge/build.json"
+else
+    echo verified >> "$RUNNER_TEMP/verifications"
+fi
+""")
+        python.chmod(0o755)
+        sleep = self.root / "sleep"
+        sleep.write_text("#!/bin/sh\nexit 0\n")
+        sleep.chmod(0o755)
+        self.env["JAVA_HOME_21_X64"] = "/available-jdk"
+        for _ in range(2):
+            self.execute("bash", SCRIPTS / "prepare-crforge.sh")
+        self.assertEqual((self.root / "verifications").read_text().splitlines(), ["verified", "verified"])
+
     def test_comment_creation_and_update(self):
         body = self.root / "score.md"
         body.write_text("120 games\n")
