@@ -125,7 +125,7 @@ class CppSdkTests(unittest.TestCase):
                 )
 
     def test_protocol_example_has_towers_entities_and_events(self):
-        example = (ROOT / "PROTOCOL.md").read_text(encoding="utf-8").split("\n```json\n", 1)[1]
+        example = (ROOT / "docs/guide/PROTOCOL.md").read_text(encoding="utf-8").split("\n```json\n", 1)[1]
         data = json.loads(example.split("\n```", 1)[0])
         self.assertEqual(
             self.play(1, [data["observation"]]),

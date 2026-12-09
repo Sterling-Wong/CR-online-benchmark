@@ -16,12 +16,12 @@
 
 ## 本地试战
 
-    mkdir -p submissions/alice__deckbot
-    cp workspace/cpp/template.cpp submissions/alice__deckbot/bot.cpp
-    cp submissions/_example/s1-code/meta.json submissions/alice__deckbot/meta.json
-    cp seasons/s2-deckbuild/example-decks.json submissions/alice__deckbot/decks.json
-    python workspace/check.py submissions/alice__deckbot --author alice --smoke
-    python workspace/challenge.py submissions/alice__deckbot --fast --workers 2
+    mkdir -p submissions/s2/alice__deckbot
+    cp workspace/cpp/template.cpp submissions/s2/alice__deckbot/bot.cpp
+    cp submissions/_example/s1/code/meta.json submissions/s2/alice__deckbot/meta.json
+    cp seasons/s2-deckbuild/example-decks.json submissions/s2/alice__deckbot/decks.json
+    python workspace/check.py submissions/s2/alice__deckbot --author alice --smoke
+    python workspace/challenge.py submissions/s2/alice__deckbot --fast --workers 2
 
 将 alice 换成自己的 GitHub 登录名，并按实际作品填写 meta.json。模型赛道使用 [ONNX 模板](../../workspace/templates/onnx/)。用 workspace/play.py 的 --deck-a 和 --deck-b 可为提交阵容的席位选择 0 至 4 号牌组。普通参赛者每赛道保留一个 S2 作品，同一投稿目录提交新版时替换该赛道的在榜版本。
 

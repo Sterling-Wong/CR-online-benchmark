@@ -87,7 +87,9 @@ jobs:
           path: ${{ runner.temp }}/public/
           overwrite: true
           retention-days: 3
-  publish:
+  archive:
+    permissions:
+      contents: write
     needs: evaluate
     runs-on: ubuntu-24.04
     steps:
@@ -103,9 +105,23 @@ jobs:
           pattern: finals-shard-*
           merge-multiple: true
           path: ${{ runner.temp }}/public
-      - run: python3 -m referee.finals publish --plan "$RUNNER_TEMP/plan/final.json" --runtime "$RUNNER_TEMP/public" --output "$RUNNER_TEMP/site"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: finals-matrix-and-replays
-          path: ${{ runner.temp }}/site
-          overwrite: true
+      - name: Archive complete finals data for Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          plan="$RUNNER_TEMP/plan/final.json"
+          asset="$(jq -r '.season+"-"+.event' "$plan").zip"
+          python3 -B -m referee.finals_archive pack --plan "$plan" --runtime "$RUNNER_TEMP/public" --output "$RUNNER_TEMP/$asset"
+          tag=cr-benchmark-finals-v1
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title 'Season finals data' --notes 'Verified finals matrices and selected replays.' --latest=false
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+            gh release upload "$tag" "$RUNNER_TEMP/$asset" --repo "$GITHUB_REPOSITORY"
+          fi
+  publish:
+    needs: archive
+    uses: ./.github/workflows/results.yml
+    permissions:
+      contents: write
+      pull-requests: write
+      pages: write
+      id-token: write

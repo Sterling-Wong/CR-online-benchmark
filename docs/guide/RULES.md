@@ -2,7 +2,7 @@
 
 S1 和 S2 各设手写 C++（`code`）和 ONNX 模型（`model`）两条赛道。双方在同一 tick 各自读取公开观测，裁判收齐动作后统一推进 CRForge。两赛道共用 [cr-benchmark.v1 协议](PROTOCOL.md)，以共用锚点定标，并支持按赛道筛选。
 
-S1 使用平台发牌。默认对局使用 p01 对 p02，种子为 1，手动试跑可选择 p01 至 p24。当前使用排位开局、16 级配置，每 5 tick 决策一次，最多运行 12,000 tick。牌组详见 [decks.json](seasons/s1-preview/decks.json)。S1 资格赛抽取四轮非镜像及一轮镜像，144 局。合并后补跑 456 局。S2 决斗赛资格赛 120 局，合并后补跑 180 局。总榜对两项正式 BT 分各取 50%。
+S1 使用平台发牌。默认对局使用 p01 对 p02，种子为 1，手动试跑可选择 p01 至 p24。当前使用排位开局、16 级配置，每 5 tick 决策一次，最多运行 12,000 tick。牌组详见 [decks.json](../../seasons/s1-preview/decks.json)。S1 资格赛抽取四轮非镜像及一轮镜像，144 局。合并后补跑 456 局。S2 决斗赛资格赛 120 局，合并后补跑 180 局。总榜对两项正式 BT 分各取 50%。
 
 ## 评测预算
 
@@ -23,7 +23,7 @@ S1 使用平台发牌。默认对局使用 p01 对 p02，种子为 1，手动试
 
 ## 公开投稿
 
-每个 PR 只改 `submissions/<GitHub登录名>__<作品标识>/` 下的一份作品。手写赛道用 [C++ 模板](workspace/cpp/template.cpp) 和 [官方 C++ 基线元数据](submissions/_example/s1-code/meta.json) 起步，模型赛道沿用 [ONNX 模板](workspace/templates/onnx)。
+每个 PR 只改 `submissions/<s1或s2>/<GitHub登录名>__<作品标识>/` 下的一份作品。手写赛道用 [C++ 模板](../../workspace/cpp/template.cpp) 和 [官方 C++ 基线元数据](../../submissions/_example/s1/code/meta.json) 起步，模型赛道沿用 [ONNX 模板](../../workspace/templates/onnx)。
 
 | `meta.json` 字段 | 用途 |
 | --- | --- |
@@ -39,13 +39,13 @@ S1 使用平台发牌。默认对局使用 p01 对 p02，种子为 1，手动试
 
 手写包最多 32 个文件，共 1 MiB。可用 `bot.cpp`、`.h`、`.hpp`、`.txt`、`.md`、`LICENSE`、`NOTICE`、`meta.json` 及 S2 的 `deck.json` 或 `decks.json`。使用官方 SDK 头文件、标准库和本包相对路径的头文件。禁用模型权重。
 
-模型包最多 256 个文件，共 100 MiB。可用 `.py`、`.json`、`.txt`、`.md`、`.onnx`、`.pt`、`.npy`、`.npz`、`LICENSE` 和 `NOTICE`，至少提供一个完整的 ONNX 模型。投稿不能带 Git LFS 指针、依赖安装清单或自定义镜像。路径使用 ASCII 字母、数字、下划线、点和连字符，细节见 [预检实现](referee/packages.py)。
+模型包最多 256 个文件，共 100 MiB。可用 `.py`、`.json`、`.txt`、`.md`、`.onnx`、`.pt`、`.npy`、`.npz`、`LICENSE` 和 `NOTICE`，至少提供一个完整的 ONNX 模型。投稿不能带 Git LFS 指针、依赖安装清单或自定义镜像。路径使用 ASCII 字母、数字、下划线、点和连字符，细节见 [预检实现](../../referee/packages.py)。
 
 公开版本绑定 PR 作者、PR 编号、完整 Git commit 和逐文件内容摘要。更新 PR 会生成新的出战版本。GitHub 检查提供排队与预检状态，评测结束后可在相应赛道按 commit 查找版本和场次回执。未标注赛道的记录可在「历史与未分类」查询。
 
 ## S2 自组牌与社区运营
 
-在包根目录添加 `deck.json` 或 `decks.json` 可参加 S2 决斗赛。S2 沿用相同协议及各赛道预算。选牌、校验和回执字段见 [S2 组牌说明](seasons/s2-deckbuild/README.md)。普通作者在 S2 的每条赛道限一份作品，更新原目录即可替换参赛版本。可附 64 KiB 以内的 UTF-8 NOTES.md。作品来源声明、重复投稿、撤榜、复测与申诉流程见 [社区运营规则](COMMUNITY.md)。
+在包根目录添加 `deck.json` 或 `decks.json` 可参加 S2 决斗赛。S2 沿用相同协议及各赛道预算。选牌、校验和回执字段见 [S2 组牌说明](../../seasons/s2-deckbuild/README.md)。普通作者在 S2 的每条赛道限一份作品，更新原目录即可替换参赛版本。可附 64 KiB 以内的 UTF-8 NOTES.md。作品来源声明、重复投稿、撤榜、复测与申诉流程见 [社区运营规则](COMMUNITY.md)。
 
 ## 赛季决赛
 

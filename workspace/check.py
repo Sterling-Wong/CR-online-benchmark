@@ -8,26 +8,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from engine.season import load_decks
 from referee.anchors import anchor_opponent, load_anchors
-from referee.deckbuild import LINEUP_FILES, S1, S2
+from referee.deckbuild import S1
 from referee.evaluate import evaluate_many
-from referee.packages import check_submission_slug, directory, inspect
+from referee.packages import check_submission_path, directory, inspect
 from referee.records import RUNTIME
 from referee.schedule import smoke_schedule
 from workspace.challenge import fault_diagnostics, match_jobs
 
 
 def submission_files(path, author=None):
+    root = ROOT / "submissions"
     parent = path.parent
-    if parent.is_symlink() or parent.resolve() != ROOT / "submissions":
-        raise ValueError("submission must be directly under this checkout's submissions/ directory")
-    check_submission_slug(path.name, author)
+    if root.is_symlink() or parent.is_symlink() or parent.parent.resolve() != root:
+        raise ValueError("submission must be under this checkout's submissions/<open season>/ directory")
+    relative = f"submissions/{parent.name}/{path.name}"
+    season, _ = check_submission_path(relative, author)
     files = directory(path)
-    return files, inspect(files, require_profile=True)
+    return files, {**inspect(files, require_profile=True, season=season), "season": season}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path, help="submissions/<GitHub login>__<bot slug>")
+    parser.add_argument("package", type=Path, help="submissions/<s1 or s2>/<GitHub login>__<bot slug>")
     parser.add_argument("--author", help="check the submission against this GitHub login")
     parser.add_argument("--smoke", action="store_true", help="play four symmetric matches against mid")
     parser.add_argument("--local", action="store_true", help="run --smoke with host Python or g++ for trusted bots")
@@ -43,7 +45,7 @@ def main(argv=None):
     print(json.dumps(metadata, ensure_ascii=False))
     if not args.smoke:
         return 0
-    season = S2 if LINEUP_FILES.intersection(files) else S1
+    season = metadata["season"]
     try:
         mid = next(entry for entry in load_anchors(S1)["anchors"] if entry["id"] == "mid")
         opponent = anchor_opponent(mid)

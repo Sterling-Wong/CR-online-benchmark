@@ -34,19 +34,20 @@ def main():
         git("-C", "fork", "push", "-q", "../upstream", "HEAD:refs/heads/main")
         git("clone", "-q", "-b", "main", "upstream", "trusted")
         for number, (label, template, season) in enumerate(
-                (("broken", "submissions/_example/s1-code", S1), ("code", "submissions/_example/s1-code", S1),
+                (("broken", "submissions/_example/s1/code", S1), ("code", "submissions/_example/s1/code", S1),
                  ("model", "workspace/templates/onnx", S1),
-                 ("deck", "submissions/_example/s2-one-trick", S2)), 1):
+                 ("deck", "submissions/_example/s2/one-trick", S2)), 1):
             git("-C", "fork", "switch", "-q", "-c", label, base)
             slug = "fixture__" + label
-            folder = Path("fork/submissions") / slug
+            relative = f"submissions/{'s2' if season == S2 else 's1'}/{slug}"
+            folder = Path("fork") / relative
             shutil.copytree(ROOT / template, folder,
                             ignore=shutil.ignore_patterns("__pycache__"))
             if label == "broken":
                 (folder / "bot.cpp").write_text('#error "intentional compiler diagnostic"\n')
             if season == S2:
                 shutil.copyfile(ROOT / "seasons" / S2 / "example-deck.json", folder / "deck.json")
-            git("-C", "fork", "add", "submissions/" + slug)
+            git("-C", "fork", "add", relative)
             git("-C", "fork", "commit", "-qm", "add " + label)
             head = git("-C", "fork", "rev-parse", "HEAD")
             ref = f"refs/pull/{number}/head"
@@ -82,7 +83,7 @@ def main():
             print(label, head, result["match_id"], result.get("result") or result["fault"], flush=True)
         # Advance the same fork ref after approval. An old event must fail the workflow SHA check.
         (folder / "deck.json").write_text('{"schema":"cr.deck.v1","cards":[],"tower":159000000}')
-        git("-C", "fork", "add", "submissions/" + slug)
+        git("-C", "fork", "add", relative)
         git("-C", "fork", "commit", "-qm", "incomplete S2 deck")
         newer = git("-C", "fork", "rev-parse", "HEAD")
         git("-C", "fork", "push", "-q", "../upstream", "HEAD:" + ref)

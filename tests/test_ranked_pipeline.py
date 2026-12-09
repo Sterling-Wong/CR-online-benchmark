@@ -50,9 +50,9 @@ class RankedPipelineTests(unittest.TestCase):
     def open_pr(self, pr, *, lineup=False, slug=SLUG):
         base = self.git("-C", "fork", "rev-parse", "main")
         self.git("-C", "fork", "switch", "-q", "-c", f"fixture-{pr}", base)
-        folder = Path("fork", "submissions", slug)
+        folder = Path("fork", "submissions", "s2" if lineup else "s1", slug)
         folder.mkdir(parents=True, exist_ok=True)
-        source = records.ROOT / "submissions/_example/s1-code"
+        source = records.ROOT / "submissions/_example/s1/code"
         (folder / "bot.cpp").write_bytes((source / "bot.cpp").read_bytes())
         meta = json.loads((source / "meta.json").read_bytes())
         meta["name"] = "Ranked integration fixture"
@@ -71,12 +71,13 @@ class RankedPipelineTests(unittest.TestCase):
         self.assertEqual(self.git("-C", "trusted", "rev-parse", "FETCH_HEAD"), head)
         return base, head
 
-    def merge(self, pr, head):
+    def merge(self, pr, head, season):
         self.assertEqual(self.git("-C", "fork", "rev-parse", f"fixture-{pr}"), head)
         self.git("-C", "fork", "switch", "-q", "main")
         self.git("-C", "fork", "merge", "-q", "--no-ff", "--no-edit", head)
         merge = self.git("-C", "fork", "rev-parse", "HEAD")
-        self.assertEqual(self.git("-C", "fork", "diff", head, merge, "--", f"submissions/{self.SLUG}"), "")
+        relative = f"submissions/{'s2' if season == S2 else 's1'}/{self.SLUG}"
+        self.assertEqual(self.git("-C", "fork", "diff", head, merge, "--", relative), "")
         self.git("-C", "fork", "push", "-q", "origin", "HEAD:refs/heads/main")
         self.git("-C", "trusted", "fetch", "-q", "origin", "main")
 
@@ -142,6 +143,8 @@ class RankedPipelineTests(unittest.TestCase):
                 competition.plan(base, head, self.AUTHOR, pr, "merged", 43, self.ledger)
             preview_plan = competition.plan(base, head, self.AUTHOR, pr, "preview", 42, self.ledger)
             self.assertEqual(preview_plan["version"]["season"], season)
+            relative = f"submissions/{'s2' if season == S2 else 's1'}/{self.SLUG}"
+            self.assertEqual(preview_plan["version"]["submission_path"], relative)
             self.assertEqual(len(preview_plan["games"]), pr_count)
             previews = []
             if season == S1:
@@ -181,9 +184,16 @@ class RankedPipelineTests(unittest.TestCase):
         restored = self.folder / "atomic-release"
         release.restore(bundle, restored)
         self.assertEqual(history.stage_manifest(restored, pr, head, "preview"), approved)
-        self.assertIn(f"{pr_count} games", competition.stage_summary(restored, pr, head, "preview"))
+        summary = competition.stage_summary(restored, pr, head, "preview", "https://example.org/arena")
+        self.assertIn(f"{pr_count} games", summary)
+        self.assertIn("P95 0.050", summary)
+        self.assertIn("Featured replay", summary)
+        if "First candidate fault" in summary:
+            self.assertIn("[redacted]", summary)
+            self.assertNotIn("private-test-token", summary)
+            self.assertNotIn("/run/private", summary)
 
-        self.merge(pr, head)
+        self.merge(pr, head, season)
         with chdir(self.folder / "trusted"):
             merge_sha = self.git("rev-parse", "FETCH_HEAD")
             merged = competition.plan(base, head, self.AUTHOR, pr, "merged", 43, self.ledger, merged_commit=merge_sha)

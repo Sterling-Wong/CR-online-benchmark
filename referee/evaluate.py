@@ -197,6 +197,9 @@ def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RU
                 prepared.prepare(job, inputs, versions, attempt, job_path)
                 write(job_path, job)
             outcome = run_worker(attempt)
+            if competition and competition.get("phase") in ("pr", "full"):
+                from .diagnostics import ranked_metrics
+                ranked_metrics(outcome, attempt, competition["challenger_seat"])
             final = seal(spec, outcome)
             finalize_replay(attempt, folder, final)
             write(receipt, final)

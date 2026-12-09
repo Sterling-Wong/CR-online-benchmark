@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from referee import finals, records
+from referee import finals, finals_archive, records
 from referee.deckbuild import S1, S2
 
 
@@ -55,6 +55,8 @@ class FinalsTests(unittest.TestCase):
 
             plan = finals.make_plan(root, S2, "2026-12")
             plan["games"] = [{**row, "selected_replay": False} for row in plan["games"][:2]]
+            del plan["plan_id"]
+            plan["plan_id"] = records.digest(plan)
             for row in plan["games"]:
                 game = {**row, "event_plan": plan["plan_id"]}
                 spec = {"competition": game, "bots": [plan["roster"][i] for i in row["players"]],
@@ -67,3 +69,12 @@ class FinalsTests(unittest.TestCase):
             self.assertEqual(matrix[0][1], [2, 0, 0])
             self.assertEqual(matrix[1][0], [0, 2, 0])
             self.assertIn("Entrant &lt;1&gt;", (root / "public/index.html").read_text())
+            records.write(root / "plan.json", plan)
+            bundle = root / f"{S2}-2026-12.zip"
+            finals_archive.pack(root / "plan.json", root, bundle)
+            site = root / "pages/finals"
+            finals_archive.restore(bundle, site)
+            finals_archive.index(site)
+            self.assertIn(f'{S2}/2026-12/index.html', (site / "index.html").read_text())
+            self.assertEqual((site / S2 / "2026-12/matrix.json").read_bytes(),
+                             (root / "public/matrix.json").read_bytes())

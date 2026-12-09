@@ -1,4 +1,4 @@
-"""Starter policy. Replace decide() to try a different rule."""
+"""Legacy protocol fixture used by training parity and archive regressions."""
 
 from cr_benchmark import legal_cells, play, serve, wait
 

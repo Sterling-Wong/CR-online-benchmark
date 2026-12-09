@@ -21,13 +21,16 @@ class ReleaseHistoryTests(unittest.TestCase):
         self.author = "Alice"
         self.pr = 6
 
-    def version(self, head, *, status="completed", public_replay=True, track=None, season="s1-preview"):
+    def version(self, head, *, status="completed", public_replay=True, track=None,
+                season="s1-preview", submission_path=None):
         receipt = match(season)
         spec = {**receipt["spec"], "runtime": "docker", "replay_public": public_replay}
         if track:
             for bot in spec["bots"]:
                 bot["track"] = track
-        version = {key: value for key, value in spec["bots"][0].items()}
+        if submission_path:
+            spec["bots"][0]["submission_path"] = submission_path
+        version = spec["bots"][0].copy()
         version.update(commit=head, status=status, updated_at=42)
         if season is not None:
             version["season"] = season
@@ -117,6 +120,21 @@ class ReleaseHistoryTests(unittest.TestCase):
         self.overwrite(bundle, members)
         with self.assertRaisesRegex(ValueError, "disagrees"):
             history.restore(self.root / "invalid", bundle)
+
+    def test_archive_retains_the_candidate_submission_tree(self):
+        head = "7" * 40
+        version = self.version(head, track="code", submission_path="submissions/s1/alice__demo")
+        bundle = self.pack(head)
+        self.assertEqual(history.restore(self.root / "current", bundle), version)
+        members = self.members(bundle)
+        members[history.VERSION] = records.canonical({**version, "submission_path": "submissions/s2/alice__demo"})
+        self.overwrite(bundle, members)
+        with self.assertRaisesRegex(ValueError, "frozen version identity"):
+            history.restore(self.root / "wrong-season", bundle)
+        members[history.VERSION] = records.canonical({k: v for k, v in version.items() if k != "submission_path"})
+        self.overwrite(bundle, members)
+        with self.assertRaisesRegex(ValueError, "receipt disagrees"):
+            history.restore(self.root / "missing-path", bundle)
 
     def test_private_replay_and_bot_fault_have_no_replay_asset(self):
         for status, public_replay, head in (("completed", False, "5" * 40), ("failed", True, "8" * 40)):

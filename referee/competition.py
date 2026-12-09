@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 
 from . import history, packages, portal, schedule
+from .battle import decision_percentiles
 from .anchors import anchor_opponent, load_anchors
 from .deckbuild import S1, S2, submitted_lineup
 from .diagnostics import owner_report, public_log_tail
@@ -32,14 +33,14 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
         if original is None:
             raise ValueError("Complete the approved preview before ranking the merged head")
         approved = original["version"]
-        identity = {key: approved[key] for key in ("slug", "author", "commit", "season")}
+        identity = {**_origin(approved), "season": approved["season"]}
         if identity["author"] != login or identity["commit"] != head:
             raise ValueError("archived PR identity differs from merge event")
         files, version = packages.read_submission(identity)
         if merged_commit is not None:
             if not packages.HEX.fullmatch(merged_commit):
                 raise ValueError("expected a full merge SHA")
-            path = "submissions/" + identity["slug"]
+            path = packages.submission_source(identity)
             if packages.git("diff", "--name-only", head, merged_commit, "--", path):
                 raise ValueError("merged submission differs from the approved head")
             packages.check_quota(merged_commit, version)
@@ -57,8 +58,9 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
     if archived:
         return archived
     table = portal.leaderboard(runtime, bootstrap=0)["s1" if season == S1 else "s2"]
-    ranked = {opponent_key(r["version"]): r["rating"] for r in table
-              if r["version"].get("pr") and r["version"]["slug"].lower() != version["slug"].lower()}
+    peers = {opponent_key(r["version"]): r for r in table if r["version"].get("pr")
+             and portal.bot_id(r["version"]) != portal.bot_id(version)}
+    ranked = {key: r["rating"] for key, r in peers.items()}
     pool = list(json.loads((ROOT / "seasons" / S1 / "decks.json").read_bytes())["decks"])
     config = load_anchors(season)
     gate_config = anchors(S1)
@@ -90,8 +92,7 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
         key = row["opponent"]
         row["opponent_rating"] = ranked.get(key, gate_config.get(key, {}).get("rating"))
         if key.startswith("pr/"):
-            _, number, commit, slug = key.split("/", 3)
-            row["opponent_version"] = {"pr": int(number), "commit": commit, "slug": slug}
+            row["opponent_version"] = _origin(peers[key]["version"])
         else:
             row["opponent_version"] = {"official": key}
     if stage == "merged":
@@ -100,22 +101,31 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
 
 
 def _origin(version):
-    return {k: version[k] for k in ("pr", "commit", "author", "slug")}
+    origin = {k: version[k] for k in ("pr", "commit", "author", "slug")}
+    if "submission_path" in version:
+        origin["submission_path"] = version["submission_path"]
+    return origin
 
 
-def load_opponent(key, season, *, duel):
+def load_opponent(key, season, *, duel, frozen=None):
     if not key.startswith("pr/"):
         # S2 official duel anchors can have custom lineups. S1 breadth games always use presets.
         group = anchors(season if duel else S1)
         return anchor_opponent(group[key])
     _, number, commit, slug = key.split("/", 3)
-    login = slug.split("__", 1)[0]
+    login = (frozen or {}).get("author", slug.split("__", 1)[0])
     packages.check_submission_slug(slug, login)
     if not number.isdecimal() or not packages.HEX.fullmatch(commit):
         raise ValueError("invalid frozen opponent identity")
+    origin = {"pr": int(number), "commit": commit, "slug": slug, "author": login}
+    if frozen is not None:
+        if any(frozen.get(key) != origin[key] for key in ("pr", "commit", "slug")):
+            raise ValueError("opponent differs from the frozen assignment")
+        if "submission_path" in frozen:
+            origin["submission_path"] = frozen["submission_path"]
+    packages.submission_source({**origin, "season": season})
     if subprocess.run(["git", "cat-file", "-e", commit+"^{commit}"], capture_output=True).returncode:
         subprocess.run(["git", "fetch", "--no-tags", "origin", commit], check=True)
-    origin = {"pr": int(number), "commit": commit, "slug": slug, "author": login}
     files, _ = packages.read_submission(origin, require_profile=False)
     return files, origin
 
@@ -130,7 +140,7 @@ def shard_indices(shard, count):
 def evaluate_shard(document, shard, workers, runtime=RUNTIME):
     version = document["version"]
     season = version["season"]
-    files, actual = packages.read_submission(_origin(version))
+    files, actual = packages.read_submission({**_origin(version), "season": season})
     if actual["sha256"] != version["sha256"]:
         raise ValueError("candidate differs from plan")
     entrant = (files, _origin(version))
@@ -142,6 +152,7 @@ def evaluate_shard(document, shard, workers, runtime=RUNTIME):
             receipt = read_receipt(runtime / "matches" / mid / "receipt.json")
             bot = receipt["spec"]["bots"][entry["challenger_seat"]]
             if (bot["sha256"] != actual["sha256"] or bot.get("commit") != version["commit"]
+                    or bot.get("submission_path") != version.get("submission_path")
                     or receipt["spec"].get("competition") != entry):
                 raise ValueError("restored receipt differs from frozen assignment")
             reused.append((entry, receipt))
@@ -149,7 +160,7 @@ def evaluate_shard(document, shard, workers, runtime=RUNTIME):
         duel = entry["category"] == "duel"
         key = (entry["opponent"], duel)
         if key not in opponents:
-            opponents[key] = load_opponent(key[0], season, duel=duel)
+            opponents[key] = load_opponent(key[0], season, duel=duel, frozen=entry.get("opponent_version"))
         inputs = [entrant, opponents[key]]
         if entry["challenger_seat"]:
             inputs.reverse()
@@ -189,7 +200,7 @@ def evaluate_shard(document, shard, workers, runtime=RUNTIME):
         print(summary)
 
 
-def stage_summary(runtime, pr, head, stage):
+def stage_summary(runtime, pr, head, stage, pages_url=None):
     manifest = history.stage_manifest(runtime, pr, head, stage)
     if not manifest:
         raise ValueError("stage summary requires all sealed shards")
@@ -197,9 +208,23 @@ def stage_summary(runtime, pr, head, stage):
     archetypes = defaultdict(Counter)
     decks = defaultdict(Counter)
     scores, ratings = [], {}
+    samples = []
+    first_fault = None
+    timed_games = 0
+    timeouts = 0
+    replay_id = None
     for game in manifest["games"]:
         mid, seat = game["match_id"], game["challenger_seat"]
         receipt = read_receipt(runtime / "matches" / mid / "receipt.json")
+        metric = receipt["metrics"][seat]
+        if "ranked_decision_ns" in metric:
+            samples.extend(metric["ranked_decision_ns"])
+            timed_games += 1
+        timeouts += metric.get("timeouts", 0)
+        if first_fault is None and receipt.get("fault", {}).get("seat") == seat:
+            first_fault = receipt["fault"], metric.get("public_fault_tail", "")
+        if replay_id is None and receipt.get("replay") and receipt["spec"].get("replay_public"):
+            replay_id = mid
         key = game["opponent"]
         score = seat_score(receipt, seat)
         totals[key][score] += 1
@@ -217,6 +242,26 @@ def stage_summary(runtime, pr, head, stage):
             lines += ["", f"| {label} | Wins | Draws | Losses |", "|---|---:|---:|---:|"]
             for key, counts in sorted(values.items()):
                 lines.append(f"| {key} | {counts[1]} | {counts[0.5]} | {counts[0]} |")
+    counts = sum(totals.values(), Counter())
+    lines += ["", f"W / D / L: {counts[1]} / {counts[0.5]} / {counts[0]} · timeouts: {timeouts}"]
+    if samples:
+        times = decision_percentiles(samples)
+        lines.append("Decision latency (ms): " + " · ".join(
+            f"{name.upper()} {ns / 1e6:.3f}" for name, ns in times.items())
+            + f" ({len(samples)} decisions from {timed_games} games)")
+    if first_fault:
+        fault, tail = first_fault
+        lines += ["", f"First candidate fault: {fault['code']} · tick {fault.get('tick', '—')}"]
+        if tail:
+            lines.append(f"<pre>{html.escape(tail).replace('@', '&#64;')}</pre>")
+    if pages_url:
+        site = pages_url.rstrip("/") + "/"
+        if manifest["version"]["season"] == S2:
+            site += S2 + "/"
+        links = f"[Season standings]({site})"
+        if replay_id:
+            links += f" · [Featured replay]({site}viewer.html?replay=replays/{replay_id}.json.gz)"
+        lines += ["", links]
     return "\n".join(lines)
 
 
@@ -238,12 +283,13 @@ def main():
     summary.add_argument("--pr", type=int, required=True)
     summary.add_argument("--head", required=True)
     summary.add_argument("--stage", choices=("preview", "merged"), required=True)
+    summary.add_argument("--pages-url")
     args = parser.parse_args()
     if args.cmd == "plan":
         timestamp = int(datetime.fromisoformat(args.date).timestamp())
         write(args.output, plan(args.base, args.head, args.author, args.pr, args.stage, timestamp, merged_commit=args.merge_commit))
     elif args.cmd == "summary":
-        print(stage_summary(RUNTIME, args.pr, args.head, args.stage))
+        print(stage_summary(RUNTIME, args.pr, args.head, args.stage, args.pages_url))
     else:
         evaluate_shard(json.loads(args.plan.read_bytes()), args.shard, args.workers)
 

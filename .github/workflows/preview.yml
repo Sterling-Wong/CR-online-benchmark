@@ -9,7 +9,7 @@ env:
   RUNTIME_RELEASE: cr-hosted-runtime-v1
 jobs:
   preflight:
-    if: github.event.pull_request.base.ref == 'main'
+    if: github.event.pull_request.base.ref == 'main' && !(github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'automation/benchmark-standings')
     runs-on: ubuntu-24.04
     outputs:
       validation: ${{ steps.inspect.outcome }}
@@ -40,6 +40,7 @@ jobs:
       stage: preview
     permissions:
       contents: write
+      pull-requests: write
       pages: write
       id-token: write
 
@@ -81,6 +82,7 @@ jobs:
     uses: ./.github/workflows/results.yml
     permissions:
       contents: write
+      pull-requests: write
       pages: write
       id-token: write
 
@@ -92,6 +94,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/crforge
+          key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
       - name: Prepare pinned BOT image, CRForge and Python dependencies
         env:
           GH_TOKEN: ${{ github.token }}

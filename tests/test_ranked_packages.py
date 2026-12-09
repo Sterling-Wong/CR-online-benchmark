@@ -1,5 +1,6 @@
 """Ranked package preflight against real Git trees and public submission templates."""
 
+from contextlib import chdir
 import json
 from pathlib import Path
 import subprocess
@@ -7,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from referee import packages
+from referee import competition, packages
 from referee.deckbuild import S1, S2, submitted_lineup
 from referee.records import ROOT
 
@@ -26,7 +27,7 @@ def with_metadata(files, **changes):
 
 class RankedPackageChecks(unittest.TestCase):
     def test_profile_fields_required_for_ranked_submissions(self):
-        files = example("s1-code")
+        files = example("s1/code")
         profile = dict(written_by="human+ai", model="Example AI", tool="Example editor",
                        description="Reads the visible board.", based_on="Official C++ template")
         candidate = with_metadata(files, **profile)
@@ -54,7 +55,7 @@ class RankedPackageChecks(unittest.TestCase):
     def test_notes_limit_is_in_bytes_and_requires_utf8(self):
         exact = ("裁" * 21845 + "x").encode()
         self.assertEqual(len(exact), 64 * 1024)
-        for name in ("s1-code", "s1-model"):
+        for name in ("s1/code", "s1/model"):
             files = example(name)
             with self.subTest(name=name):
                 full = packages.inspect({**files, "NOTES.md": exact}, require_profile=True)
@@ -66,8 +67,8 @@ class RankedPackageChecks(unittest.TestCase):
                     packages.inspect({**files, "NOTES.md": b"bad UTF-8: \xff"}, require_profile=True)
 
     def test_s2_rejects_both_lineup_formats_in_one_package(self):
-        one = example("s2-one-trick")
-        five = example("s2-five-deck")
+        one = example("s2/one-trick")
+        five = example("s2/five-deck")
         with self.assertRaisesRegex(ValueError, "exactly one"):
             packages.inspect({**one, "decks.json": five["decks.json"]}, require_profile=True)
 
@@ -90,86 +91,143 @@ class GitRankedPackageChecks(unittest.TestCase):
         self.git("commit", "-qm", title)
         return self.git("rev-parse", "HEAD").decode().strip()
 
-    def write(self, slug, files):
-        packages.materialize(files, self.repo / "submissions" / slug)
+    def write(self, relative, files):
+        packages.materialize(files, self.repo / "submissions" / relative)
 
     def test_examples_pass_pr_preflight(self):
         samples = {
-            "s1-code": (S1, "code", None),
-            "s1-model": (S1, "model", None),
-            "s2-one-trick": (S2, "code", "one-trick"),
-            "s2-five-deck": (S2, "code", "5-deck"),
+            "s1/code": (S1, "code", None),
+            "s1/model": (S1, "model", None),
+            "s2/one-trick": (S2, "code", "one-trick"),
+            "s2/five-deck": (S2, "code", "5-deck"),
         }
-        self.assertSetEqual({path.name for path in EXAMPLES.iterdir() if path.is_dir()}, set(samples))
+        self.assertSetEqual({path.relative_to(EXAMPLES).as_posix() for path in EXAMPLES.glob("*/*")
+                             if path.is_dir()}, set(samples))
         (self.repo / "submissions").mkdir()
         self.git("commit", "--allow-empty", "-qm", "base")
         base = self.git("rev-parse", "HEAD").decode().strip()
         for name, (season, track, mode) in samples.items():
             with self.subTest(name=name):
                 self.git("checkout", "-q", "--detach", base)
-                slug = f"alice__{name}"
+                season_dir, example_id = name.split("/")
+                slug = f"alice__{example_id}"
                 expected = example(name)
-                self.write(slug, expected)
+                self.write(f"{season_dir}/{slug}", expected)
                 head = self.commit(name)
                 files, version = packages.pull_request(base, head, "Alice")
                 self.assertEqual(files, expected)
                 self.assertEqual((version["slug"], version["season"], version["track"]), (slug, season, track))
                 self.assertEqual(version["commit"], head)
+                self.assertEqual(version["submission_path"], f"submissions/{season_dir}/{slug}")
                 if mode:
                     self.assertEqual(submitted_lineup(files)["mode"], mode)
 
     def test_s2_quota_uses_base_tree_and_allows_same_slug_updates(self):
-        self.write("alice__first", example("s2-one-trick"))
-        self.write("Sterling-Wong__first", example("s2-five-deck"))
+        self.write("s2/alice__first", example("s2/one-trick"))
+        self.write("s2/Sterling-Wong__first", example("s2/five-deck"))
         base = self.commit("existing S2 entries")
-        self.write("Alice__second", example("s2-five-deck"))
+        self.write("s2/Alice__second", example("s2/five-deck"))
         head = self.commit("same author and track with a new slug")
         with self.assertRaisesRegex(ValueError, "slot already belongs to alice__first"):
             packages.pull_request(base, head, "alice")
 
         self.git("checkout", "-q", "--detach", base)
-        (self.repo / "submissions/alice__first/NOTES.md").write_text("Updated the original bot.")
+        (self.repo / "submissions/s2/alice__first/NOTES.md").write_text("Updated the original bot.")
         updated = self.commit("update original")
         files, version = packages.pull_request(base, updated, "Alice")
         self.assertEqual(version["slug"], "alice__first")
         self.assertIn("NOTES.md", files)
 
         self.git("checkout", "-q", "--detach", base)
-        model = {**example("s1-model"), "deck.json": example("s2-one-trick")["deck.json"]}
-        self.write("alice__model", model)
+        model = {**example("s1/model"), "deck.json": example("s2/one-trick")["deck.json"]}
+        self.write("s2/alice__model", model)
         other_track = self.commit("choose the open model slot")
         _, version = packages.pull_request(base, other_track, "Alice")
         self.assertEqual((version["season"], version["track"]), (S2, "model"))
 
         self.git("checkout", "-q", "--detach", base)
-        self.write("alice__s1", example("s1-code"))
+        self.write("s1/alice__first", example("s1/code"))
         other_season = self.commit("submit to S1")
         _, version = packages.pull_request(base, other_season, "Alice")
         self.assertEqual(version["season"], S1)
 
         self.git("checkout", "-q", "--detach", base)
-        self.write("Sterling-Wong__second", example("s2-one-trick"))
+        self.write("s2/Sterling-Wong__second", example("s2/one-trick"))
         maintainer = self.commit("add a maintainer reference")
         _, version = packages.pull_request(base, maintainer, "sterling-wong")
         self.assertEqual((version["slug"], version["season"]), ("Sterling-Wong__second", S2))
 
     def test_historical_git_package_can_be_reloaded_without_ranked_profile(self):
-        self.write("alice__base", example("s1-code"))
+        self.write("alice__base", example("s1/code"))
         base = self.commit("base")
-        files = example("s1-model")
+        files = example("s1/model")
         original = json.loads(files["meta.json"])
         historical = {key: value for key, value in original.items() if key not in packages.PROFILE_FIELDS}
         files["meta.json"] = json.dumps(historical).encode()
         self.write("alice__historical", files)
         head = self.commit("historical submission")
+        identity = {"author": "Alice", "commit": head, "season": S1, "slug": "alice__historical"}
         with self.assertRaisesRegex(ValueError, "written_by"):
+            packages.read_submission(identity)
+        with self.assertRaisesRegex(ValueError, "submission directory"):
             packages.pull_request(base, head, "Alice")
-        identity = packages.submission_identity(base, head, "Alice")
         stored, version = packages.read_submission(identity, require_profile=False)
         self.assertEqual(stored, files)
         self.assertEqual((version["season"], version["track"]), (S1, "model"))
         self.assertNotIn("written_by", version)
         self.assertEqual(version["sha256"], packages.inspect(files)["sha256"])
+
+
+    def test_directory_defines_season_and_one_pr_cannot_cross_seasons(self):
+        self.git("commit", "--allow-empty", "-qm", "base")
+        base = self.git("rev-parse", "HEAD").decode().strip()
+        for path, files, error in (
+                ("s1/alice__wrong", example("s2/one-trick"), "S1 uses fixed decks"),
+                ("s2/alice__wrong", example("s1/code"), "exactly one"),
+                ("s3/alice__wrong", example("s1/code"), "open season"),
+                ("alice__wrong", example("s1/code"), "submission directory")):
+            with self.subTest(path=path):
+                self.git("checkout", "-q", "--detach", base)
+                self.write(path, files)
+                head = self.commit("wrong season")
+                with self.assertRaisesRegex(ValueError, error):
+                    packages.pull_request(base, head, "Alice")
+
+        self.git("checkout", "-q", "--detach", base)
+        self.write("s1/alice__both", example("s1/code"))
+        self.write("s2/alice__both", example("s2/five-deck"))
+        head = self.commit("mixed season changes")
+        with self.assertRaisesRegex(ValueError, "one season"):
+            packages.pull_request(base, head, "Alice")
+
+    def test_legacy_s2_entry_keeps_slot_and_same_slug_can_move_to_s2(self):
+        self.write("alice__first", example("s2/one-trick"))
+        base = self.commit("legacy S2")
+        self.write("s2/alice__second", example("s2/five-deck"))
+        head = self.commit("occupied track")
+        with self.assertRaisesRegex(ValueError, "slot already belongs to alice__first"):
+            packages.pull_request(base, head, "Alice")
+
+        self.git("checkout", "-q", "--detach", base)
+        self.write("s2/alice__first", example("s2/five-deck"))
+        head = self.commit("same slug in the new tree")
+        files, version = packages.pull_request(base, head, "Alice")
+        self.assertEqual(version["submission_path"], "submissions/s2/alice__first")
+        self.assertEqual(files, example("s2/five-deck"))
+        historical = {"author": "Alice", "commit": head, "season": S2, "slug": "alice__first"}
+        old_files, _ = packages.read_submission(historical, require_profile=False)
+        self.assertEqual(old_files, example("s2/one-trick"))
+        key = competition.opponent_key({**version, "pr": 9})
+        with chdir(self.repo):
+            explicit, origin = competition.load_opponent(
+                key, S2, duel=True, frozen=competition._origin({**version, "pr": 9}))
+            self.assertEqual((explicit, origin["submission_path"]), (files, version["submission_path"]))
+            archived, origin = competition.load_opponent(key, S2, duel=True)
+            self.assertEqual(archived, old_files)
+            self.assertNotIn("submission_path", origin)
+            with self.assertRaisesRegex(ValueError, "frozen version identity"):
+                competition.load_opponent(key, S1, duel=False, frozen=competition._origin({**version, "pr": 9}))
+
 
 
 if __name__ == "__main__":

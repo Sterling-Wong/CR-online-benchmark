@@ -18,7 +18,7 @@ S2 回执中的 A 席牌组与投稿文件解析后的八张卡、形态、顺�
 
 - 依据 [Agent 参赛指南](../../AGENT_PROMPT.md) 编写的测试 BOT 通过作者与目录检查，在宿主 Python 跑通 S0、换席及 S2。固定 CRForge 观测与协议文档的完整样例逐字段一致。
 - `tests.test_training` 在同一牌组和种子下运行 weak 对 mid，逐步汇总两席在训练环境中取得的观测和正式裁判发给进程的 JSON。两条消息流摘要和终局相同。
-- strong 对 mid 的独立回放样本共 1,225 帧、169 条事件，其中有 12 次技能。原 JSON 为 2,424,026 字节，gzip 后为 79,256 字节。采样和披露规则见 [回放格式](../../REPLAY_FORMAT.md)。
+- strong 对 mid 的独立回放样本共 1,225 帧、169 条事件，其中有 12 次技能。原 JSON 为 2,424,026 字节，gzip 后为 79,256 字节。采样和披露规则见 [回放格式](../guide/REPLAY_FORMAT.md)。
 - Chromium 158 从本机 HTTP 服务打开三场实测的静态结果，完成开发方式与 commit 筛选、BOT 档案、S0/S2 往返、嵌入 gzip 回放、事件跳转、暂停、倍速和进度拖动。
 - `CR_TEST_DOCKER=1 python -B -m unittest discover -s tests` 共 42 项通过。两个 Actions 工作流用 actionlint 1.7.7 通过静态检查，检查配置声明了仓库的自托管标签 `cr-benchmark`。
 

@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 from engine.season import load_decks
 from referee.anchors import anchor_opponent, load_anchors
 from referee.battle import decision_percentiles
-from referee.deckbuild import LINEUP_FILES, S1, S2
+from referee.deckbuild import S1, S2
 from referee.evaluate import evaluate_many
 from referee.rating import fixed_rating, seat_score
 from referee.records import RUNTIME, atomic, write
@@ -77,7 +77,7 @@ def report(receipts, anchors, runtime):
                 f"{round(rating, 1) or 0.0:+.1f}（{calibrated}/{len(scores)} 局对已定标对手）")
     lines = ["## 本地测强", "", f"共 {len(scores)} 局，预估 BT 分 {estimate}。", "",
              "| 对手 | 胜 | 平 | 负 | 超时 | P50 ms | P95 ms | Max ms |",
-             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for opponent, counts in sorted(results.items()):
         latency = [f"{ns / 1e6:.3f}" for ns in decision_percentiles(timings[opponent]).values()]
         lines.append(f"| {opponent} | {counts[1]} | {counts[0.5]} | {counts[0]} | {timeouts[opponent]} | "
@@ -97,7 +97,7 @@ def report(receipts, anchors, runtime):
 
 
 def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
-    season = S2 if LINEUP_FILES.intersection(files) else S1
+    season = metadata["season"]
     s1 = load_anchors(S1)
     config = s1 if season == S1 else load_anchors(S2)
     gate_entries = {entry["id"]: entry for entry in s1["anchors"]}
@@ -145,7 +145,7 @@ def main(argv=None):
     mode = "fast" if args.fast else "full" if args.full else "pr"
     try:
         files, metadata = submission_files(args.package, args.author)
-        output = args.output or RUNTIME / "challenge" / args.package.name / metadata["sha256"]
+        output = args.output or RUNTIME / "challenge" / metadata["season"] / args.package.name / metadata["sha256"]
         receipts, summary = challenge(files, metadata, runtime=output, workers=args.workers,
                                       mode=mode, local=args.local)
     except (ValueError, OSError, RuntimeError) as error:

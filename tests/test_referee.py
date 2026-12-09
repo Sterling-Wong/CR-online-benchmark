@@ -36,7 +36,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual((version["name"], version["track"], version["entrypoint"]),
                                  (tier, "code", "bot.cpp"))
         self.assertEqual(packages.inspect(model)["track"], "model")
-        legacy = packages.directory(ROOT / "workspace/templates/rule")
+        legacy = packages.directory(ROOT / "tests/fixtures/legacy_rule")
         self.assertNotIn("track", packages.inspect(legacy, allow_legacy=True))
         with self.assertRaisesRegex(ValueError, "track"):
             packages.inspect(legacy)
@@ -77,7 +77,7 @@ class PackageTests(unittest.TestCase):
             git("-c", "user.name=Test", "-c", "user.email=t@localhost", "commit",
                 "--allow-empty", "-qm", "base")
             base = git("rev-parse", "HEAD")
-            packages.materialize(fixture(), repo / "submissions/alice__demo")
+            packages.materialize(fixture(), repo / "submissions/s1/alice__demo")
             def commit():
                 git("add", ".")
                 git("-c", "user.name=Test", "-c", "user.email=t@localhost", "commit", "-qm", "change")

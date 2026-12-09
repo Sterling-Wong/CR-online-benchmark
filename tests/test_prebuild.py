@@ -26,7 +26,7 @@ COMPILER_KEY = "docker-compiler:" + "d" * 64
 
 
 def _packages(track="code"):
-    prefix = "s1-code" if track == "code" else "s1-model"
+    prefix = "s1/code" if track == "code" else "s1/model"
     return packages.directory(ROOT / "submissions/_example" / prefix)
 
 
@@ -188,11 +188,13 @@ class IsolatedHandoffTest(unittest.TestCase):
 
             git("init", "-q", "-b", "main")
             package = _packages()
-            packages.materialize(package, repo / "submissions" / CANDIDATE_ID["slug"])
+            path = f"submissions/s1/{CANDIDATE_ID['slug']}"
+            packages.materialize(package, repo / path)
             git("add", "submissions")
             git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "candidate")
             commit = git("rev-parse", "HEAD").decode().strip()
-            version = {**packages.inspect(package), **CANDIDATE_ID, "commit": commit, "season": S1}
+            version = {**packages.inspect(package), **CANDIDATE_ID, "commit": commit, "season": S1,
+                       "submission_path": path}
             artifact = root / "artifact"
             with patch.object(packages, "git", side_effect=git):
                 result = prebuild.build({"version": version}, artifact)

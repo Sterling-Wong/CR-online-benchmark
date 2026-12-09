@@ -29,7 +29,7 @@ class TrainingParity(unittest.TestCase):
     def test_two_public_streams_and_terminal_match_the_referee(self):
         import sys
         with patch.object(sys, "path", [str(ROOT / "workspace/sdk"), *sys.path]):
-            from workspace.templates.rule.bot import decide
+            from tests.fixtures.legacy_rule.bot import decide
 
         referee_hash = hashlib.sha256()
         training_hash = hashlib.sha256()
@@ -44,7 +44,7 @@ class TrainingParity(unittest.TestCase):
         config = load_season()
         spec = {"decks": [config["decks"][k] for k in ("p01", "p02")],
                 "settings": config["settings"], "seed": 1, "bots": [{"entrypoint":"bot.py"}] * 2}
-        template = ROOT / "workspace/templates/rule"
+        template = ROOT / "tests/fixtures/legacy_rule"
         job = {"spec":spec, "image":None, "containers":["a", "b"], "packages":[str(template)] * 2}
         with TemporaryDirectory() as temp, patch.object(Seat, "exchange", record):
             receipt = run(job, Path(temp))

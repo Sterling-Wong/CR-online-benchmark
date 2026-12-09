@@ -7,3 +7,7 @@ __pycache__/
 /site/dist/
 .omx/
 /bots/moonlight_ppo_basic_128/model/
+
+# Machine-local agent preferences and Windows download metadata
+/AGENTS.md
+*:Zone.Identifier

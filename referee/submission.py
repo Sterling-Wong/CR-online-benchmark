@@ -57,9 +57,11 @@ def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=N
             update("queued")
             update("checking")
             files, version = packages.read_submission(identity)
+            packages.check_quota(base, version)
             state.update(version)
             # The PR number and verified author are bound to the match, including retries.
-            origin = {"pr":pr, "commit":head, "author":author, "slug":version["slug"]}
+            origin = {"pr":pr, "commit":head, "author":author, "slug":version["slug"],
+                      "submission_path": version["submission_path"]}
             trial = json.loads((ROOT / "seasons/s1-preview/trial.json").read_bytes())
             opponent = trial_opponent(version["track"])
             if image is None:

@@ -33,4 +33,4 @@ CR_TEST_DOCKER=1 python -B -m unittest discover -s tests -v
 python -B -m tests.pr_trial
 ```
 
-[锚点定标](../../CONDITIONS.md) · [赛季决赛与矩阵](STAGE3_FINALS.md)
+[锚点定标](../guide/CONDITIONS.md) · [赛季决赛与矩阵](STAGE3_FINALS.md)

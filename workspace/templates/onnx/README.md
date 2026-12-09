@@ -10,9 +10,9 @@
 python -m pip install -r engine/requirements.txt
 python -m pip install -r requirements-bot.lock
 python -m pip install onnx==1.18.0
-python workspace/templates/onnx/train_example.py --workers 2 --output submissions/alice__model
-python workspace/check.py submissions/alice__model --author alice --smoke
-python workspace/challenge.py submissions/alice__model --fast --workers 2
+python workspace/templates/onnx/train_example.py --workers 2 --output submissions/s1/alice__model
+python workspace/check.py submissions/s1/alice__model --author alice --smoke
+python workspace/challenge.py submissions/s1/alice__model --fast --workers 2
 ```
 
 示例从两席的合法出牌中采样，以最低费用的可出手牌为监督标签，拟合四个手牌分数。导出后在相同输入上核对 ONNX Runtime 与 NumPy 输出。将自己的署名、模型来源及许可填入生成的 meta.json。

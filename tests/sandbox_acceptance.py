@@ -49,7 +49,7 @@ def main():
         return
     RUNTIME.mkdir(parents=True, exist_ok=True)
     runtime = Path(tempfile.mkdtemp(prefix="sandbox-acceptance-", dir=RUNTIME))
-    template = directory(ROOT / "workspace/templates/rule")
+    template = directory(ROOT / "tests/fixtures/legacy_rule")
     pair = [(template, {}), (template, {})]
     local = evaluate(pair, ["p01","p02"], 1, local=True, runtime=runtime)
     isolated = evaluate(pair, ["p01","p02"], 1, runtime=runtime)

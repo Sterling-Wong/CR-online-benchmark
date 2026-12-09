@@ -25,7 +25,8 @@ def make_plan(runtime, season, event):
     board = portal.leaderboard(runtime, bootstrap=0)
     size = ROSTER_SIZE[season]
     standings = board["s1" if season == S1 else "s2"]
-    versioned = [{key: entry["version"][key] for key in VERSIONS} for entry in standings[:size]]
+    versioned = [{key: entry["version"][key] for key in (*VERSIONS, "submission_path")
+                  if key != "submission_path" or key in entry["version"]} for entry in standings[:size]]
     plan = {"schema": SCHEMA, "season": season, "event": event, "roster": versioned, "games": []}
     if len(versioned) < size:
         plan.update(status="skipped", reason=f"{len(versioned)} ranked entrants; {size} required")
@@ -80,7 +81,7 @@ def _completed(plan, runtime):
                 or spec["season"] != plan["season"] or spec["seed"] != game["seed"]
                 or spec["replay_public"] != game["selected_replay"]):
             raise ValueError("finals receipt differs from the frozen assignment")
-        if any(any(bot.get(key) != expected[key] for key in ("pr", "commit", "slug", "sha256"))
+        if any(any(bot.get(key) != expected.get(key) for key in ("pr", "commit", "slug", "sha256", "submission_path"))
                for bot, expected in zip(spec["bots"], (plan["roster"][i] for i in game["players"]), strict=True)):
             raise ValueError("finals receipt differs from the frozen entrant version")
         if schedule_id in receipts:
@@ -104,7 +105,8 @@ def run(plan, runtime, *, workers=2, shard="0/1", local=False):
             if seat in entrants:
                 continue
             version = plan["roster"][seat]
-            files, origin = competition.load_opponent(competition.opponent_key(version), season, duel=(season == S2))
+            files, origin = competition.load_opponent(competition.opponent_key(version), season,
+                                                      duel=(season == S2), frozen=version)
             if packages.inspect(files)["sha256"] != version["sha256"]:
                 raise ValueError("entrant package differs from the frozen finals roster")
             entrants[seat] = files, origin

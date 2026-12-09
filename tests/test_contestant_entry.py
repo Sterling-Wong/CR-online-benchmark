@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from engine.runtime import distribution_path
 from engine.season import load_decks
+from referee.packages import check_submission_slug
 from referee.protocol import PROTOCOL, SeatProtocol, validate_action
 from tests.test_engine_crforge import FIXTURE, FIXTURE_STEP, WAIT
 from workspace import check
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def documented_observation():
-    document = (ROOT / "PROTOCOL.md").read_text()
+    document = (ROOT / "docs/guide/PROTOCOL.md").read_text()
     return json.loads(document.split("```json\n", 1)[1].split("```", 1)[0])
 
 
@@ -30,7 +31,7 @@ class ContestantCheckTests(unittest.TestCase):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-        self.package = self.root / "submissions/Alice__first-v2"
+        self.package = self.root / "submissions/s1/Alice__first-v2"
         copytree(ROOT / "workspace/templates/onnx", self.package)
         copytree(ROOT / "bots/weak", self.root / "bots/weak")
         self.stdout = io.StringIO()
@@ -42,17 +43,18 @@ class ContestantCheckTests(unittest.TestCase):
     def test_invalid_github_login_is_rejected_without_author_override(self):
         for login in ("-alice", "alice-", "ali--ce"):
             with self.subTest(login=login), self.assertRaises(ValueError):
-                check.check_submission_slug(login + "__first")
+                check_submission_slug(login + "__first")
 
     def test_valid_package_and_author(self):
         self.assertEqual(check.main([str(self.package), "--author", "alice"]), 0)
         self.assertEqual(json.loads(self.stdout.getvalue())["entrypoint"], "bot.py")
 
     def test_rejects_paths_outside_submission_or_invalid_login(self):
-        alias = self.root / "submissions/alice__alias"
+        alias = self.root / "submissions/s1/alice__alias"
         alias.symlink_to(self.package, target_is_directory=True)
         for package, flags in (
             (self.root / "Alice__first-v2", []),
+            (self.root / "submissions/Alice__first-v2", []),
             (self.package / "nested", []),
             (self.package.with_name("alice__-bad"), []),
             (self.package.with_name("alice_first"), []),
@@ -78,10 +80,13 @@ class ContestantCheckTests(unittest.TestCase):
                 self.assertEqual([job[3]["competition"]["challenger_seat"] for job in jobs], [0, 1, 0, 1])
 
     def test_s2_package_uses_deckbuild_for_smoke(self):
-        (self.package / "deck.json").write_bytes((ROOT / "seasons/s2-deckbuild/example-deck.json").read_bytes())
+        s2_package = self.root / "submissions/s2" / self.package.name
+        copytree(self.package, s2_package)
+        example = (ROOT / "seasons/s2-deckbuild/example-deck.json").read_bytes()
+        (s2_package / "deck.json").write_bytes(example)
         result = [{"match_id": "example", "status": "completed"}] * 4
         with patch.object(check, "evaluate_many", return_value=result) as evaluate:
-            self.assertEqual(check.main([str(self.package), "--smoke", "--local"]), 0)
+            self.assertEqual(check.main([str(s2_package), "--smoke", "--local"]), 0)
             self.assertEqual(evaluate.call_args.kwargs, {"local": True, "season": "s2-deckbuild"})
             self.assertTrue(all(any(type(choice) is int for choice in job[1])
                                 for job in evaluate.call_args.args[0]))
@@ -95,7 +100,7 @@ class ContestantCheckTests(unittest.TestCase):
 
 class ContestantDocumentationTests(unittest.TestCase):
     def test_example_is_complete_and_action_is_legal(self):
-        document = (ROOT / "PROTOCOL.md").read_text()
+        document = (ROOT / "docs/guide/PROTOCOL.md").read_text()
         payload = documented_observation()
         self.assertEqual((payload["type"], payload["protocol"]), ("observe", PROTOCOL))
         obs = payload["observation"]

@@ -15,6 +15,24 @@ def public_log_tail(text):
     return "".join(c for c in text if c.isprintable() or c == "\n")[-1600:]
 
 
+def ranked_metrics(outcome, attempt, seat):
+    """Keep the candidate's timing distribution and redacted fault beside the sealed result."""
+    metric = outcome["metrics"][seat]
+    timings = attempt / "decisions.jsonl"
+    if timings.is_file():
+        with timings.open() as stream:
+            # Sorting removes turn order. The archive can recover exact pooled percentiles.
+            metric["ranked_decision_ns"] = sorted(row[5] for line in stream
+                                                  if (row := json.loads(line))[0] == seat)
+    if outcome.get("fault", {}).get("seat") == seat:
+        parts = []
+        for filename in (f"compile-{seat}.log", f"seat-{seat}.log"):
+            path = attempt / filename
+            if path.is_file():
+                parts.append(public_log_tail(path.read_text(errors="replace")))
+        metric["public_fault_tail"] = "\n".join(filter(None, parts))
+
+
 def owner_report(runtime, match_id, owner, attempt=None):
     if not re.fullmatch(r"[0-9a-f]{64}", match_id):
         raise ValueError("expected a full match ID")

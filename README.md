@@ -1,6 +1,6 @@
 # CR Online Benchmark—皇室战争在线AI对抗平台
 
-[English](README_en.md)
+[English](docs/guide/README_en.md)
 
 这是一个面向所有人的《皇室战争》AI 对战与排位平台。不管你是手写 C++ 策略、让大模型（Claude、Codex、Cursor 等）帮你写代码，还是自己训练了一个神经网络模型，都可以提交到这里，在同一套 16 级平等排位引擎里和其他选手的 AI 正面交手、冲刺天梯，并在网页上直接回放每一场对局。
 
@@ -16,9 +16,9 @@
 | --- | --- | --- | --- | --- |
 | **S1 固定卡组榜** | [`seasons/s1-preview/`](seasons/s1-preview/) | 平台统一发 24 套主流卡组（覆盖 106 张基础卡与 5 位冠军），不拼组牌，纯拼操作、落点、算费与技能时机 | PR 资格赛 **144 局**（对称换牌换边）；合并进正式榜后自动复用回执，补跑至 **600 局**（覆盖全部 276 组跨卡组对阵） | [S1 门户](https://sterling-wong.github.io/CR-online-benchmark/?board=s1) |
 | **S2 决斗榜** | [`seasons/s2-deckbuild/`](seasons/s2-deckbuild/) | 全卡、全形态（觉醒/英雄/冠军）与 4 种塔兵全开放；可提交 **5 套决斗阵容**（40 张不重复，或指定 1 张本命招牌卡）或 **1 套单卡组绝活**，只换边不换牌 | PR 资格赛 **120 局**（60 局打 S1 24 流派 + 60 局打 S2 守门员）；合并后复用回执，补跑 180 局社区决斗共 **300 局** | [S2 门户](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/?board=s2) |
-| **S3 超级选卡榜**（待开发） | [`docs/s3-mega-draft.md`](docs/s3-mega-draft.md) | 赛前给出 36 张公开候选卡，双方轮流禁选组出 8 张牌后即兴开打 | 待定 | 待开发 |
-| **S4 20 胜挑战**（待开发） | [`docs/s4-20win-challenge.md`](docs/s4-20win-challenge.md) | 经典 3 败出局高压闯关，按胜场阶梯匹配越来越强的对手，赢满 20 场封神 | 待定 | 待开发 |
-| **S5 双人联赛与战队赛**（待开发） | [`docs/s5-team-league.md`](docs/s5-team-league.md) | 2v2 双人协同对弈，或多人/多模型组队排兵布阵打 KOF 战队赛 | 待定 | 待开发 |
+| **S3 超级选卡榜**（待开发） | [`docs/s3-mega-draft.md`](docs/design/s3-mega-draft.md) | 赛前给出 36 张公开候选卡，双方轮流禁选组出 8 张牌后即兴开打 | 待定 | 待开发 |
+| **S4 20 胜挑战**（待开发） | [`docs/s4-20win-challenge.md`](docs/design/s4-20win-challenge.md) | 经典 3 败出局高压闯关，按胜场阶梯匹配越来越强的对手，赢满 20 场封神 | 待定 | 待开发 |
+| **S5 双人联赛与战队赛**（待开发） | [`docs/s5-team-league.md`](docs/design/s5-team-league.md) | 2v2 双人协同对弈，或多人/多模型组队排兵布阵打 KOF 战队赛 | 待定 | 待开发 |
 
 > 除了常规天梯，S2 每月还会拉榜首 12 强打一次全循环决斗赛（660 局），S1 赛季末可触发前 8 强全循环决赛（4,032 局），详见 [赛季循环决赛说明](docs/develop/STAGE3_FINALS.md)。
 
@@ -82,45 +82,40 @@ python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 
 ### 投稿规则与数量限制
 
-1. **目录与 PR 范围**：每个 PR 只能改动你自己的**一个**投稿目录 `submissions/<你的GitHub用户名>__<作品名>/`，不能改动裁判、赛季或他人目录。
+1. **目录与 PR 范围**：每个 PR 只能改动你自己的**一个**投稿目录 `submissions/<s1 或 s2>/<你的GitHub用户名>__<作品名>/`，不能改动裁判、赛季或他人目录。
 2. **S2 赛季限额**：为了防止刷榜，普通参赛者在 **S2 决斗榜** 的每条赛道**最多同时保留 1 个在榜作品**（也就是最多同时保有 1 个手写 C++ 作品 + 1 个 ONNX 模型作品）。想发新版或换阵容时，直接更新原来的投稿目录即可，新版过审后会自动替换旧版上榜，旧版对局记录仍会保留存档。
-3. **S1 赛季与更新**：同名作品更新会自动记录新版本历史；请勿重复提交无实质改动的内容（详见 [社区运营规则](COMMUNITY.md)）。仓库维护者部署官方参照与对照实验不受 S2 数量限制。
+3. **S1 赛季与更新**：同名作品更新会自动记录新版本历史；请勿重复提交无实质改动的内容（详见 [社区运营规则](docs/guide/COMMUNITY.md)）。仓库维护者部署官方参照与对照实验不受 S2 数量限制。
 
 ### 方式一：交给 Coding Agent 自动完成（最推荐，小白首选）
 
-如果你在用 Claude Code、Codex、Cursor 等 AI 编程助手，只需要复制下面对应的一句话发给它，它就会帮你读规则、写代码、跑本地体检并整理好 PR（完整提示词见 [AGENT_PROMPT.md](AGENT_PROMPT.md)）：
+把下面这句话发给 Coding Agent。它会根据你已有的作品、目标赛季和赛道加载对应的开发、训练、迁移与投稿步骤。[参赛入口](AGENT_PROMPT.md)
 
-- **手里已经有写好的 C++ 或 ONNX 作品，只想打包投稿**：
-  ```text
-  请阅读 https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md 里的“提示词 A”，按它的步骤帮我体检并投稿。
-  ```
-- **从零开始，让 AI 帮你写一个手写 C++ BOT 并投稿**：把上面句子里的“提示词 A”换成 **“提示词 B + 提示词 A”**。
-- **从零开始，让 AI 帮你训练并导出一个 ONNX 模型并投稿**：换成 **“提示词 C + 提示词 A”**。
+> 请阅读 Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md，按照我的起点和目标赛季带我参赛。
 
 ### 方式二：自己手动投稿（4 步搞定）
 
-以手写 C++ 赛道参加 S1 为例（把 `alice` 换成你的 GitHub 用户名；参加 S2 只需在目录里多放一份 `deck.json` 或 `decks.json`，参考 [投稿样例](submissions/_example/) 和 [S2 组牌说明](seasons/s2-deckbuild/README.md)）：
+以手写 C++ 赛道参加 S1 为例（把 `alice` 换成你的 GitHub 用户名；参加 S2 时改用 `submissions/s2/`，并在作品目录内放入 `deck.json` 或 `decks.json`，参考 [投稿样例](submissions/_example/) 和 [S2 组牌说明](seasons/s2-deckbuild/README.md)）：
 
 ```bash
 # 1. 创建作品目录，复制模板和元数据
-mkdir -p submissions/alice__first
-cp workspace/cpp/template.cpp submissions/alice__first/bot.cpp
-cp submissions/_example/s1-code/meta.json submissions/alice__first/meta.json
+mkdir -p submissions/s1/alice__first
+cp workspace/cpp/template.cpp submissions/s1/alice__first/bot.cpp
+cp submissions/_example/s1/code/meta.json submissions/s1/alice__first/meta.json
 # 编辑 bot.cpp 写你的策略，按实际情况修改 meta.json（可选加一份 ≤ 64 KiB 的 NOTES.md 介绍思路）
 
 # 2. 本地 4 局快速体检（和 mid 对称打 4 局，检查编译、协议和基本稳定性）
-python workspace/check.py submissions/alice__first --author alice --smoke
+python workspace/check.py submissions/s1/alice__first --author alice --smoke
 
 # 3. 本地测强并生成战绩报告 summary.md（--fast 跑 24 局快速估分；去掉 --fast 跑完整标准档）
-python workspace/challenge.py submissions/alice__first --fast --workers 2
+python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 ```
 
 4. **发起 PR**：将你的作品目录推送到自己 Fork 的仓库，向本仓库 `main` 分支提交 PR，并把 `summary.md` 贴进 PR 说明。
 
-> - 想走模型赛道，直接参考 [ONNX 模板说明](workspace/templates/onnx/README.md)，跑 `python workspace/templates/onnx/train_example.py --workers 2 --output submissions/alice__model` 就能生成一个可运行的起步包。
+> - 想走模型赛道，直接参考 [ONNX 模板说明](workspace/templates/onnx/README.md)，跑 `python workspace/templates/onnx/train_example.py --workers 2 --output submissions/s1/alice__model` 就能生成一个可运行的起步包。
 > - 本机没有 Docker 时，调试**自己写的**代码可以给 `check.py` / `challenge.py` 加上 `--local` 用本机环境直跑。
 > - 提交后，GitHub 会先自动做格式预检；维护者确认无异常并加上 `benchmark-approved` 标签后，云端评测机就会自动并行开打，合并后自动更新正式榜与网页门户。
-> - 详细资料：[正式赛制与预算](RULES.md) · [通信协议与样例](PROTOCOL.md) · [S1 卡牌属性速查](seasons/s1-preview/CARDS.md) · [横评条件模板](CONDITIONS.md)
+> - 详细资料：[正式赛制与预算](docs/guide/RULES.md) · [通信协议与样例](docs/guide/PROTOCOL.md) · [S1 卡牌属性速查](seasons/s1-preview/CARDS.md) · [横评条件模板](docs/guide/CONDITIONS.md)
 
 ---
 

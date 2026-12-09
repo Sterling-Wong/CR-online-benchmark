@@ -124,7 +124,7 @@ class ProtocolTests(unittest.TestCase):
         start = {'protocol': PROTOCOL, 'type': 'start', 'seat': 0}
         observe = {'protocol': PROTOCOL, 'type': 'observe', 'observation': observation}
         result = subprocess.run(
-            [sys.executable, '-B', str(root / 'workspace/templates/rule/bot.py')],
+            [sys.executable, '-B', str(root / 'tests/fixtures/legacy_rule/bot.py')],
             input=encode_message(start) + encode_message(observe),
             capture_output=True, check=True, timeout=5,
             env={**os.environ, 'PYTHONPATH': str(root / 'workspace/sdk')},

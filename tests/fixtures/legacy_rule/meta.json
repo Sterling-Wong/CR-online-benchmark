@@ -1,8 +1,8 @@
 {
-  "name": "My rule bot",
+  "name": "Legacy rule fixture",
   "entrypoint": "bot.py",
   "method": "handwritten",
-  "code_source": "Your source URL or description",
+  "code_source": "Repository protocol regression fixture",
   "weights_source": null,
   "license": "Apache-2.0"
 }

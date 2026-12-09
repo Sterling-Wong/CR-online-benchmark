@@ -24,7 +24,7 @@ PUBLIC_SPEC = {
     "crforge_lock", "engine_build", "image", "runtime", "limits", "replay_public", "compiler", "seat_limits",
     "competition", "lineups",
 }
-PUBLIC_BOT = {"track", "name", "entrypoint", "method", "sha256", "pr", "commit", "author", "slug", "official",
+PUBLIC_BOT = {"track", "name", "entrypoint", "method", "sha256", "pr", "commit", "author", "slug", "official", "submission_path",
               *packages.PROFILE_FIELDS}
 ASSET = re.compile(r"pr-([1-9][0-9]*)-([0-9a-f]{40})\.zip")
 
@@ -55,8 +55,8 @@ def _version(blob, pr, head, author, *, series=False):
     slug = value.get("slug")
     if not isinstance(slug, str):
         raise ValueError("expected a version slug")
-    if slug:
-        packages.check_submission_slug(slug, login)
+    if slug or "submission_path" in value:
+        packages.submission_source(value)
     if series:
         if (not slug or "track" not in value or not SHA256.fullmatch(value.get("sha256", ""))
                 or any(not isinstance(value.get(field), str) or not value[field]
@@ -104,9 +104,10 @@ def _receipt(path, version, *, game=None):
         if isinstance(opponent, dict):
             aligned = aligned and all(spec["bots"][1 - seat].get(key) == content
                                       for key, content in opponent.items()
-                                      if key in ("sha256", "official", "commit", "pr", "slug", "author"))
+                                      if key in ("sha256", "official", "commit", "pr", "slug", "author", "submission_path"))
     if (not aligned or receipt_season != version_season
             or spec.get("runtime") != "docker"
+            or submitter.get("submission_path") != version.get("submission_path")
             or submitter.get("track") != version.get("track")
             or any(key not in version or submitter.get(key) != version[key] for key in fields)):
         raise ValueError("receipt disagrees with the approved version")
@@ -486,8 +487,8 @@ def stage_manifest(runtime, pr, head, stage):
             return None
         if manifest["games"][:len(preview["games"])] != preview["games"]:
             raise ValueError("merged results do not reuse the approved receipts")
-        fields = ("author", "season", "slug", "track", "sha256")
-        if any(manifest["version"][key] != preview["version"][key] for key in fields):
+        fields = ("author", "season", "slug", "track", "sha256", "submission_path")
+        if any(manifest["version"].get(key) != preview["version"].get(key) for key in fields):
             raise ValueError("preview and merged stages have different versions")
     return manifest
 

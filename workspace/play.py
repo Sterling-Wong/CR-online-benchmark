@@ -7,9 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from referee.compiler import COMPILER_TAG
-from referee.deckbuild import LINEUP_FILES, S1, S2
+from referee.deckbuild import LINEUP_FILES, S1, S2, SUBMISSION_SEASONS
 from referee.evaluate import evaluate
-from referee.packages import directory
+from referee.packages import check_submission_path, directory, inspect
 from referee.records import RUNTIME, publish_site
 from referee.runner import IMAGE_TAG
 
@@ -29,15 +29,27 @@ def main():
     p.add_argument("--image", default=IMAGE_TAG)
     p.add_argument("--compiler-image", default=COMPILER_TAG)
     p.add_argument("--local", action="store_true", help="use host Python or g++ for trusted bots")
-    p.add_argument("--season", type=lambda value: S1 if value == "s0-preview" else value,
-                   choices=(S1, S2), help="defaults to S2 if either seat supplies deck.json or decks.json")
+    p.add_argument("--season", type=lambda value: {**SUBMISSION_SEASONS, "s0-preview": S1}.get(value, value),
+                   choices=(S1, S2), help="defaults to the submission directory's season")
     args = p.parse_args()
-    inputs = []
+    inputs, seasons = [], set()
     for path in (args.bot_a, args.bot_b):
         path = path.resolve()
         origin = {"official": path.name} if path.parent == ROOT / "bots" else {}
-        inputs.append((directory(path), origin))
-    season = args.season or (S2 if any(LINEUP_FILES.intersection(files) for files, _ in inputs) else S1)
+        files = directory(path)
+        if path.parent.parent == ROOT / "submissions":
+            try:
+                selected, _ = check_submission_path(path.relative_to(ROOT).as_posix())
+                inspect(files, season=selected)
+            except ValueError as error:
+                p.error(str(error))
+            seasons.add(selected)
+        inputs.append((files, origin))
+    if not args.season and len(seasons) > 1:
+        p.error("choose --season for packages from different seasons")
+    season = args.season or next(iter(seasons), None)
+    if season is None:
+        season = S2 if any(LINEUP_FILES.intersection(files) for files, _ in inputs) else S1
     receipt = evaluate(inputs,
                        [args.deck_a, args.deck_b], args.seed, local=args.local, image=args.image,
                        compiler_image=args.compiler_image, season=season)

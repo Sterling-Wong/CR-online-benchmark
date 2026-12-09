@@ -37,7 +37,9 @@ def _origin(version):
             or not isinstance(result["commit"], str) or not packages.HEX.fullmatch(result["commit"])
             or not all(isinstance(result[key], str) for key in ("slug", "author"))):
         raise ValueError("invalid frozen candidate identity")
-    packages.check_submission_slug(result["slug"], result["author"])
+    if "submission_path" in version:
+        result["submission_path"] = version["submission_path"]
+    packages.submission_source(result)
     return result
 
 

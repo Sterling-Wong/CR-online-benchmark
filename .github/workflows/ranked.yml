@@ -135,6 +135,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      pull-requests: write
+      pages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -159,7 +161,9 @@ jobs:
             file="pr-$PR_NUMBER-$HEAD_SHA-$STAGE-$i-of-$COUNT.zip"
             python3 -B -m referee.history restore-stage --runtime "$CR_BENCH_RUNTIME" --bundle "$RUNNER_TEMP/result/$file" --pr "$PR_NUMBER" --head "$HEAD_SHA" --author "$PR_AUTHOR" --stage "$STAGE" --plan "$RUNNER_TEMP/plan/plan.json" --shard "$i/$COUNT" > /dev/null
           done
-          python3 -B -m referee.competition summary --pr "$PR_NUMBER" --head "$HEAD_SHA" --stage "$STAGE" >> "$GITHUB_STEP_SUMMARY"
+          pages=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          python3 -B -m referee.competition summary --pr "$PR_NUMBER" --head "$HEAD_SHA" --stage "$STAGE" --pages-url "$pages" > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
           api="repos/$GITHUB_REPOSITORY/releases"
           release_id=$(gh api "$api/tags/$HISTORY_RELEASE" --jq .id)
           gh api --paginate "$api/$release_id/assets?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/archived"
@@ -168,10 +172,15 @@ jobs:
             python3 -m referee.release pack --shards "$RUNNER_TEMP/result" --bundle "$RUNNER_TEMP/$asset"
             gh release upload "$HISTORY_RELEASE" "$RUNNER_TEMP/$asset" --repo "$GITHUB_REPOSITORY"
           fi
+      - name: Update the submission PR scorecard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/ranked-comment.sh "$RUNNER_TEMP/summary.md"
   publish:
     needs: archive
     uses: ./.github/workflows/results.yml
     permissions:
       contents: write
+      pull-requests: write
       pages: write
       id-token: write

@@ -25,9 +25,33 @@ def check_submission_slug(slug, author=None):
         raise ValueError("invalid GitHub author")
     login, separator, bot = slug.partition("__")
     if not separator or not GITHUB_LOGIN.fullmatch(login) or not BOT_SLUG.fullmatch(bot):
-        raise ValueError("expected submissions/<GitHub login>__<bot slug>")
+        raise ValueError("expected <GitHub login>__<bot slug>")
     if author is not None and login.lower() != author.lower():
         raise ValueError("submission directory must match the GitHub author")
+
+
+def check_submission_path(path, author=None):
+    """Return the explicit season and slug of a new submission directory."""
+    from .deckbuild import SUBMISSION_SEASONS
+
+    parts = path.split("/") if isinstance(path, str) else []
+    if len(parts) != 3 or parts[0] != "submissions" or parts[1] not in SUBMISSION_SEASONS:
+        raise ValueError("expected submissions/<open season>/<GitHub login>__<bot slug>")
+    check_submission_slug(parts[2], author)
+    return SUBMISSION_SEASONS[parts[1]], parts[2]
+
+
+def submission_source(identity):
+    """Resolve an archived identity to its frozen Git tree path."""
+    slug = identity["slug"]
+    check_submission_slug(slug, identity.get("author"))
+    if "submission_path" not in identity:
+        return f"submissions/{slug}"  # Historical submissions used the flat tree.
+    path = identity["submission_path"]
+    season, path_slug = check_submission_path(path, identity.get("author"))
+    if slug != path_slug or identity.get("season", season) != season:
+        raise ValueError("submission directory disagrees with the frozen version identity")
+    return path
 
 
 def check_name(name):
@@ -63,7 +87,7 @@ def check_files(entries, track=None):
         raise ValueError("package exceeds 100 MiB")
 
 
-def inspect(files, *, allow_legacy=False, require_profile=False):
+def inspect(files, *, allow_legacy=False, require_profile=False, season=None):
     sizes = {k: len(v) for k, v in files.items()}
     check_files(sizes)
     meta = json.loads(files.get("meta.json", b"null"))
@@ -104,8 +128,12 @@ def inspect(files, *, allow_legacy=False, require_profile=False):
         if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
             raise ValueError(f"LFS pointer without asset: {name}")
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
-    if "deck.json" in files or "decks.json" in files:
-        from .deckbuild import submitted_lineup
+    from .deckbuild import LINEUP_FILES, S1, S2, submitted_lineup
+
+    has_lineup = bool(LINEUP_FILES.intersection(files))
+    if season == S1 and has_lineup:
+        raise ValueError("S1 uses fixed decks; remove deck.json and decks.json from the package")
+    if season == S2 or has_lineup:
         submitted_lineup(files)
     profile = {key: meta[key] for key in PROFILE_FIELDS if key in meta}
     if require_profile or profile:
@@ -152,21 +180,19 @@ def submission_identity(base, head, author):
     changed = git("diff", "--no-renames", "--name-only", "-z", base + "..." + head)
     dirs = set()
     for raw in changed.rstrip(b"\0").split(b"\0"):
-        name = raw.decode()
-        parts = name.split("/")
-        if len(parts) < 3 or parts[0] != "submissions":
-            raise ValueError("PR may only change the author's submission")
-        check_submission_slug(parts[1], author)
-        dirs.add(parts[1])
+        parts = raw.decode().split("/")
+        if len(parts) < 4:
+            raise ValueError("PR may only change one season's submission directory")
+        path = "/".join(parts[:3])
+        check_submission_path(path, author)
+        dirs.add(path)
     if len(dirs) != 1:
-        raise ValueError("one submission per PR")
-    slug = dirs.pop()
-    deck_paths = [f"submissions/{slug}/{f}" for f in ("deck.json", "decks.json")]
-    from .deckbuild import S1, S2
-    season = S2 if git("ls-tree", "-z", head, "--", *deck_paths) else S1
-    identity = {"slug": slug, "author": author, "commit": head, "season": season}
+        raise ValueError("one season and submission directory per PR")
+    path, = dirs
+    season, slug = check_submission_path(path, author)
+    identity = {"slug": slug, "author": author, "commit": head, "season": season, "submission_path": path}
     # Even a rejected submission can be shown on its declared track.
-    manifest = git("ls-tree", "-l", "-z", head, "--", f"submissions/{slug}/meta.json")
+    manifest = git("ls-tree", "-l", "-z", head, "--", f"{path}/meta.json")
     if manifest:
         mode, kind, oid, size = manifest.split(b"\t", 1)[0].split()
         if mode in (b"100644", b"100755") and kind == b"blob" and int(size) <= 16 * 1024:
@@ -180,8 +206,12 @@ def submission_identity(base, head, author):
 
 
 def read_submission(identity, *, require_profile=True):
-    head, slug = identity["commit"], identity["slug"]
-    listing = git("ls-tree", "-r", "-z", "-l", head + ":submissions/" + slug)
+    head = identity["commit"]
+    if not isinstance(head, str) or not HEX.fullmatch(head):
+        raise ValueError("require a full commit SHA")
+    path = submission_source(identity)
+    season = check_submission_path(path)[0] if "submission_path" in identity else None
+    listing = git("ls-tree", "-r", "-z", "-l", f"{head}:{path}")
     blobs, sizes = {}, {}
     for record in listing.rstrip(b"\0").split(b"\0"):
         attrs, name = record.split(b"\t", 1)
@@ -198,7 +228,9 @@ def read_submission(identity, *, require_profile=True):
     check_files(sizes, manifest["track"])
     files = {name: meta if name == "meta.json" else git("cat-file", "blob", oid)
              for name, oid in blobs.items()}
-    version = inspect(files, require_profile=require_profile)
+    version = inspect(files, require_profile=require_profile, season=season)
+    if identity.get("track", version["track"]) != version["track"]:
+        raise ValueError("submission track differs from the frozen identity")
     return files, {**version, **identity}
 
 
@@ -218,16 +250,24 @@ def check_quota(base, version):
     author = version["author"].lower()
     if author in {login.lower() for login in exemptions}:
         return
-    for entry in git("ls-tree", "--name-only", "-z", base, "submissions/").split(b"\0"):
-        path = entry.decode()
-        slug = path.rsplit("/", 1)[-1]
-        if slug == version["slug"] or slug.partition("__")[0].lower() != author:
-            continue
-        if not git("ls-tree", base, "--", path + "/deck.json", path + "/decks.json"):
-            continue
-        manifest = json.loads(git("show", base + ":" + path + "/meta.json"))
-        if manifest.get("track") == version["track"]:
-            raise ValueError(f"S2 {version['track']} slot already belongs to {slug}; update that directory")
+    own_slug = version["slug"]
+    active_path = version.get("submission_path")
+    for prefix in ("submissions/s2/", "submissions/"):
+        listing = git("ls-tree", "--name-only", "-z", base, prefix)
+        for entry in listing.rstrip(b"\0").split(b"\0"):
+            path = entry.decode()
+            slug = path.rsplit("/", 1)[-1]
+            login, _, bot = slug.partition("__")
+            if not bot or login.lower() != author or path == active_path:
+                continue
+            if prefix == "submissions/":
+                # A flat historical entry occupies its original slot until its
+                # owner moves that same slug into S2.
+                if slug == own_slug or not git("ls-tree", base, "--", path + "/deck.json", path + "/decks.json"):
+                    continue
+            manifest = json.loads(git("show", base + ":" + path + "/meta.json"))
+            if manifest.get("track") == version["track"]:
+                raise ValueError(f"S2 {version['track']} slot already belongs to {slug}; update that directory")
 
 
 
