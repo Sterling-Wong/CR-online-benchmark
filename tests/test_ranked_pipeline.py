@@ -42,7 +42,7 @@ class RankedPipelineTests(unittest.TestCase):
         self.enterContext(patch("referee.evaluate.remove_container"))
         self.enterContext(patch("engine.runtime.runtime_identity", return_value={"fixture": True}))
         self.enterContext(patch("referee.evaluate.run_worker", side_effect=self.fake_worker))
-        self.enterContext(patch("referee.competition.anchor_opponent", side_effect=self.anchor_fixture))
+        self.enterContext(patch("referee.competition.load_anchors", side_effect=self.anchor_config_fixture))
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], stderr=subprocess.STDOUT).decode().strip()
@@ -81,13 +81,19 @@ class RankedPipelineTests(unittest.TestCase):
         self.git("-C", "fork", "push", "-q", "origin", "HEAD:refs/heads/main")
         self.git("-C", "trusted", "fetch", "-q", "origin", "main")
 
-    def anchor_fixture(self, entry):
-        if entry["id"] != "moonlight_ppo_basic_128":
-            from referee.anchors import anchor_opponent
-            return anchor_opponent(entry)
-        # Substitute versioned template files for the optional Release weight
-        # payload. Keep the real official opponent ID and hosted package contract.
-        return packages.directory(records.ROOT / "workspace/templates/onnx"), {"official": entry["id"]}
+    def anchor_config_fixture(self, season):
+        from referee.anchors import anchor_opponent, load_anchors
+
+        config = load_anchors(season)
+        for entry in config["anchors"]:
+            if entry["package"] == "bots/moonlight_ppo_basic_128":
+                # Public CI installs the pinned model Release. The workflow mock
+                # binds its local starter ONNX model to a new frozen test digest.
+                entry["package"] = "submissions/_example/s1/model"
+                entry.pop("sha256", None)
+                files, _ = anchor_opponent(entry)
+                entry["sha256"] = packages.inspect(files)["sha256"]
+        return config
 
     def fake_worker(self, attempt):
         spec = json.loads((attempt / "job.json").read_bytes())["spec"]

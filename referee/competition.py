@@ -64,6 +64,12 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
     pool = list(json.loads((ROOT / "seasons" / S1 / "decks.json").read_bytes())["decks"])
     config = load_anchors(season)
     gate_config = anchors(S1)
+    duel_config = ({row["id"]: row for row in config["anchors"] if row.get("lineup")} if season == S2 else {})
+    official_ratings = {key: row["rating"] for key, row in {**gate_config, **duel_config}.items()}
+    if season == S2:
+        official_ratings.update({key: value for key, value in config.get("cross_season_ratings", {}).items()
+                                 if key in gate_config and key != "weak"})
+    opponent_ratings = {**official_ratings, **ranked}
     gates = list(gate_config)
     options = dict(salt=config["salt"], stage="pr" if stage == "preview" else "full")
     qualification = []
@@ -75,7 +81,9 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
         for row in qualification:
             receipt = read_receipt(runtime / "matches" / row["match_id"] / "receipt.json")
             scored.append((row["opponent"], seat_score(receipt, row["challenger_seat"])))
-        estimate = fixed_rating(scored, {**{k: v["rating"] for k,v in gate_config.items()}, **ranked}) or 0.
+        approved_ratings = {row["opponent"]: row.get("opponent_rating", opponent_ratings.get(row["opponent"]))
+                            for row in qualification}
+        estimate = fixed_rating(scored, approved_ratings) or 0.
     if season == S1:
         if len(ranked) >= 10:
             # Retain the zero point when selecting representatives from the thicker graph.
@@ -84,17 +92,22 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
                                     **options)
     else:
         neighbors = schedule.s2_neighbors(ranked, estimate, head, salt=config["salt"])
+        duel_ratings = {key: row["rating"] for key, row in duel_config.items() if row["rating"] is not None}
+        duel_gates = schedule.gatekeepers({**duel_ratings, **ranked})
         if not neighbors:
-            neighbors = [a["id"] for a in config["anchors"] if a.get("lineup")]
-        rows = schedule.s2_schedule(pool, gates, head, duel_gates=schedule.gatekeepers(ranked),
-                                    neighbors=neighbors, **options)
+            neighbors = list(duel_ratings or duel_config)
+        rows = schedule.s2_schedule(pool, gates, head, duel_gates=duel_gates, neighbors=neighbors, **options)
     for row in rows:
         key = row["opponent"]
-        row["opponent_rating"] = ranked.get(key, gate_config.get(key, {}).get("rating"))
+        row["opponent_rating"] = opponent_ratings.get(key)
         if key.startswith("pr/"):
-            row["opponent_version"] = _origin(peers[key]["version"])
+            peer = peers[key]["version"]
+            row["opponent_version"] = {**_origin(peer), "sha256": peer["sha256"]}
         else:
+            entry = duel_config[key] if row["category"] == "duel" else gate_config[key]
             row["opponent_version"] = {"official": key}
+            if "sha256" in entry:
+                row["opponent_version"]["sha256"] = entry["sha256"]
     if stage == "merged":
         rows = qualification + rows
     return {"games": rows, "version": version}
@@ -111,7 +124,18 @@ def load_opponent(key, season, *, duel, frozen=None):
     if not key.startswith("pr/"):
         # S2 official duel anchors can have custom lineups. S1 breadth games always use presets.
         group = anchors(season if duel else S1)
-        return anchor_opponent(group[key])
+        if key not in group:
+            raise ValueError(f"unknown official opponent {key}")
+        entry = group[key]
+        if frozen is not None:
+            if frozen.get("official") != key:
+                raise ValueError("official opponent differs from the frozen assignment")
+            if "sha256" in frozen:
+                expected = frozen["sha256"]
+                if entry.get("sha256", expected) != expected:
+                    raise ValueError(f"official opponent {key} calibration changed after planning")
+                entry = {**entry, "sha256": expected}
+        return anchor_opponent(entry)
     _, number, commit, slug = key.split("/", 3)
     login = (frozen or {}).get("author", slug.split("__", 1)[0])
     packages.check_submission_slug(slug, login)
@@ -126,7 +150,9 @@ def load_opponent(key, season, *, duel, frozen=None):
     packages.submission_source({**origin, "season": season})
     if subprocess.run(["git", "cat-file", "-e", commit+"^{commit}"], capture_output=True).returncode:
         subprocess.run(["git", "fetch", "--no-tags", "origin", commit], check=True)
-    files, _ = packages.read_submission(origin, require_profile=False)
+    files, version = packages.read_submission(origin, require_profile=False)
+    if frozen is not None and "sha256" in frozen and version["sha256"] != frozen["sha256"]:
+        raise ValueError("opponent package differs from the frozen assignment")
     return files, origin
 
 
@@ -158,9 +184,11 @@ def evaluate_shard(document, shard, workers, runtime=RUNTIME):
             reused.append((entry, receipt))
             continue
         duel = entry["category"] == "duel"
-        key = (entry["opponent"], duel)
+        frozen = entry.get("opponent_version")
+        # Bind cache reuse to the entire frozen opponent record.
+        key = (entry["opponent"], duel, json.dumps(frozen, sort_keys=True))
         if key not in opponents:
-            opponents[key] = load_opponent(key[0], season, duel=duel, frozen=entry.get("opponent_version"))
+            opponents[key] = load_opponent(key[0], season, duel=duel, frozen=frozen)
         inputs = [entrant, opponents[key]]
         if entry["challenger_seat"]:
             inputs.reverse()

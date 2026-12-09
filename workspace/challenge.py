@@ -14,7 +14,7 @@ from referee.deckbuild import S1, S2
 from referee.evaluate import evaluate_many
 from referee.rating import fixed_rating, seat_score
 from referee.records import RUNTIME, atomic, write
-from referee.schedule import s1_schedule, s2_schedule
+from referee.schedule import gatekeepers, s1_schedule, s2_schedule
 
 
 def match_jobs(rows, player, opponents, *, replay_public=False):
@@ -113,17 +113,21 @@ def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
     else:
         # Only calibrated S2 participants act as gatekeepers. The initial S2
         # references supply full-stage duel lineups while the ladder builds up.
-        duel_gates = [key for key, value in duel_entries.items() if value["rating"] is not None]
+        duel_gates = gatekeepers({key: value["rating"] for key, value in duel_entries.items()
+                                  if value["rating"] is not None})
         rows = s2_schedule(list(load_decks()), gates, metadata["sha256"], salt=config["salt"],
                            local=True, duel_gates=duel_gates)
         if mode == "full":
             rows += s2_schedule(list(load_decks()), gates, metadata["sha256"], salt=config["salt"],
-                                local=True, duel_gates=list(duel_entries), stage="full")
+                                local=True, duel_gates=duel_gates or list(duel_entries), stage="full")
         if mode == "fast":
             rows = rows[:20]
     entries = {**gate_entries, **duel_entries}
     opponents = {key: anchor_opponent(entries[key]) for key in sorted({row["opponent"] for row in rows})}
     ratings = {key: entry["rating"] for key, entry in entries.items()}
+    if season == S2:
+        ratings.update({key: value for key, value in config.get("cross_season_ratings", {}).items()
+                        if key in gate_entries and key != "weak"})
     receipts = evaluate_many(match_jobs(rows, (files, {}), opponents), runtime=runtime, season=season,
                              local=local, workers=workers)
     return receipts, report(receipts, ratings, runtime)
