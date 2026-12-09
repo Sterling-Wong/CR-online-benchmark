@@ -16,4 +16,26 @@
 | BT 分和 95% Bootstrap 区间 |  |
 | 源码及权重许可、可公开资产位置 |  |
 
-将通过体检的候选包登记在对应赛季的 `anchors.json`。运行 `python -m referee.anchors --season s1-preview --output /tmp/s1-anchors.json` 定标。S2 使用 `--season s2-deckbuild`，加入自组牌决斗以及对 S1 固定牌组的校准对局。校验对局与各版 SHA-256 后再冻结数值。
+## 运行与复核
+
+将已通过体检的官方包登记在对应赛季的 `anchors.json`。S1 使用 24 套固定牌组，S2 同时测试官方五套阵容之间的决斗，以及对 S1 守门员的跨季对局。两个赛季共同使用 S1 的 `weak = 0` 作为零点。
+
+在仓库根目录运行下列命令。保留生成的回执目录与报告。调整赛季变量可用同一流程复核 S2。
+
+```bash
+season=s1-preview
+out="$PWD/.runtime/calibration/$season"
+mkdir -p "$out"
+python -m referee.anchors --season "$season" --workers 2 \
+  --runtime "$out/ledger" --report "$out/report.json" --output "$out/anchors.json"
+```
+
+程序核验赛程、包摘要、双席完赛与超时、决策 P95、对 PPO 的战绩、相邻档位胜率和置信区间。通过全部检查后才写出冻结配置。报告包含逐卡组战绩和每份回执的 SHA-256。在同一代码版本上重做核验与拟合可直接读取原回执。
+
+```bash
+python -m referee.anchors --season "$season" --runtime "$out/ledger" \
+  --from-manifest "$out/report.json" --output "$out/anchors.rechecked.json"
+cmp "$out/anchors.json" "$out/anchors.rechecked.json"
+```
+
+默认通过 Docker 运行每一席。仅对已审核的官方包，可添加 `--local --container-compiler` 在本机执行并用项目锁定的 GCC 镜像编译。对局环境、限时和编译器均会进入回执，同一批次需要采用一致配置。
