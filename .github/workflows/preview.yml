@@ -17,7 +17,7 @@ env:
 
 # Repeated approvals for the same head serialize. Different versions retain their own runs.
 concurrency:
-  group: ${{ (github.event.action == 'labeled' && format('benchmark-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || format('benchmark-preflight-{0}', github.run_id) }}
+  group: ${{ (github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' && format('benchmark-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || format('benchmark-preflight-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:

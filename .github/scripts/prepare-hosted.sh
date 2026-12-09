@@ -3,7 +3,12 @@ set -euo pipefail
 
 archive="$RUNNER_TEMP/bot-image.tar.gz"
 gh release download "$RUNTIME_RELEASE" --repo "$GITHUB_REPOSITORY" \
-  --pattern bot-image.tar.gz --output "$archive"
+  --pattern bot-image.tar.gz --pattern SHA256SUMS --dir "$RUNNER_TEMP"
+unset GH_TOKEN
+read -r checksum filename < "$RUNNER_TEMP/SHA256SUMS"
+[[ "$checksum" =~ ^[a-f0-9]{64}$ && "$filename" == bot-image.tar.gz ]]
+actual=$(sha256sum "$archive")
+test "${actual%% *}" = "$checksum"
 docker load --input "$archive"
 expected=$(cat seasons/s0-preview/bot-image.txt)
 test "$(docker image inspect --format '{{.Id}}' "$expected")" = "$expected"
