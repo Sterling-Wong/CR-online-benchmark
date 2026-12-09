@@ -62,4 +62,4 @@ python -B -m tests.pr_trial
 python -B -m tests.sandbox_acceptance
 ```
 
-投稿验收用临时 Git 仓库模拟 Fork PR，验证 S0 手写、S0 ONNX、S2 自组牌三份投稿的 Docker 整局、回执去重和分季发布，并检查 PR 更新后旧 SHA 失效、非法自组牌被拒。结果在 `.runtime/pr-trial/site/`。协议、牌组、分档和模型实验的实测范围见 [阶段 1 验收记录](tests/STAGE1.md)。
+投稿验收用临时 Git 仓库模拟 Fork PR，验证 S0 手写、S0 ONNX、S2 自组牌三份投稿的 Docker 整局、回执去重和分季发布，并检查 PR 更新后旧 SHA 失效、非法自组牌被拒。结果在 `.runtime/pr-trial/site/`。协议、牌组、分档和模型实验见 [阶段 1 验收](tests/STAGE1.md)。Fork、S2、训练一致性与浏览器交互实测见 [阶段 2 验收](tests/STAGE2.md)。
