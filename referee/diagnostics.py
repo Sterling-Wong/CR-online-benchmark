@@ -7,6 +7,14 @@ from pathlib import Path
 from .records import RUNTIME, digest, lock, write
 
 
+def public_log_tail(text):
+    text = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", text)
+    text = re.sub(r"(?i)(bearer\s+|(?:token|password|secret|api_key)\s*[:=]\s*)\S+", r"\1[redacted]", text)
+    text = re.sub(r"(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]+", "[redacted]", text)
+    text = re.sub(r"(?<!\w)/(?:[^\s/:]+/)+[^\s:]*", "[path]", text)
+    return "".join(c for c in text if c.isprintable() or c == "\n")[-1600:]
+
+
 def owner_report(runtime, match_id, owner, attempt=None):
     if not re.fullmatch(r"[0-9a-f]{64}", match_id):
         raise ValueError("expected a full match ID")

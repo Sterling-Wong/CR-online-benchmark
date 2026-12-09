@@ -1,5 +1,9 @@
 # CR Online Benchmark · 皇室战争 AI 对抗基准
 
+[English](README_en.md) · [正式榜单](LEADERBOARD.md) · [投稿样例](submissions/_example/)
+
+用 `python workspace/doctor.py` 检查环境。四局体检后运行 `python workspace/challenge.py submissions/<登录名>__<作品> --fast --workers 2`，标准档省略 `--fast`。S1 的 144 局资格赛和 S2 的 120 局资格赛均复用于合并后的正式榜。
+
 > 首先特别感谢开源项目 **[CRForge](https://github.com/voonhous/crforge)**（Apache-2.0）。本项目全部本地自测与线上隔离评测均由 CRForge 的《皇室战争》逐帧精确模拟器驱动；社区投稿与 Coding Agent 参赛工作流参考了 **[meow-ai-arena](https://github.com/chen-006/meow-ai-arena)** 的设计思路。
 
 在这里，参赛 BOT 使用同一套《皇室战争》引擎与公平席位视野。**手写 C++ 赛道（`code`）** 接受规则与搜索算法，**ONNX 模型赛道（`model`）** 使用 Python 和 ONNX Runtime CPU。两条赛道各有评测预算和官方陪练，可以按提交版本查看逐局回执与 2D 回放。
@@ -12,8 +16,8 @@
 
 | 赛季 | 目录 | 玩法与规则 | 线上结果页 |
 | --- | --- | --- | --- |
-| **S1 预览** | [`seasons/s1-preview/`](seasons/s1-preview/) | 平台发牌（20 套主流牌池 `p01`–`p20`），考察出牌、落点、时机与应对 | [S1 页面](https://sterling-wong.github.io/CR-online-benchmark/) |
-| **S2 自组牌** | [`seasons/s2-deckbuild/`](seasons/s2-deckbuild/) | 在投稿目录放一份 `deck.json` 即可自组 8 张卡参赛，沿用同协议与预算 | [S2 页面](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/) |
+| **S1 固定卡组** | [`seasons/s1-preview/`](seasons/s1-preview/) | 平台发牌（24 套正式牌池 `p01`–`p24`），考察出牌、落点、时机与应对 | [S1 页面](https://sterling-wong.github.io/CR-online-benchmark/) |
+| **S2 自组牌** | [`seasons/s2-deckbuild/`](seasons/s2-deckbuild/) | 在投稿目录放一份 `deck.json` 或 `decks.json` 参加单套或五套决斗，沿用同协议与预算 | [S2 页面](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/) |
 
 官方陪练和参考 BOT 均使用同一套公开协议。
 
@@ -65,7 +69,7 @@ python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 ```bash
 mkdir -p submissions/alice__first
 cp workspace/cpp/template.cpp submissions/alice__first/bot.cpp
-cp bots/weak/meta.json submissions/alice__first/meta.json
+cp submissions/_example/s1-code/meta.json submissions/alice__first/meta.json
 python workspace/cpp/build.py submissions/alice__first --output /tmp/alice-first
 python workspace/check.py submissions/alice__first --author alice --smoke
 ```
@@ -100,7 +104,7 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 
 **自己动手只需 3 步**：
 
-1. Fork 本仓库，在 `submissions/<GitHub登录名>__<作品标识>/` 放入源码和 `meta.json`，填写 `track`。模型赛道同时提交 ONNX 权重，S2 同时提交 `deck.json`。
+1. Fork 本仓库，在 `submissions/<GitHub登录名>__<作品标识>/` 放入源码和 `meta.json`，填写 `track`。模型赛道同时提交 ONNX 权重，S2 同时提交单套或五套卡表。
 2. 提交前运行本地隔离体检（无 Docker 时可给自己写的代码加 `--local`）：
    ```bash
    python workspace/check.py submissions/alice__first --author alice --smoke
@@ -117,7 +121,7 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 | --- | --- |
 | [`engine/`](engine/README.md) | CRForge 锁定提交、Java 桥接补丁、资产清单与公开视野投影 |
 | [`referee/`](referee/) | 可信裁判：进程协议驱动、Docker 隔离运行器、PR 预检、回执与发布脚本 |
-| [`seasons/`](seasons/) | 赛季配置、S1 20 套牌池与 [卡牌速查](seasons/s1-preview/CARDS.md)、[S2 自组牌规则](seasons/s2-deckbuild/README.md) |
+| [`seasons/`](seasons/) | 赛季配置、S1 24 套牌池与 [卡牌速查](seasons/s1-preview/CARDS.md)、[S2 自组牌规则](seasons/s2-deckbuild/README.md) |
 | [`bots/`](bots/) | weak、mid、strong 三档 C++ 基线及 PPO 模型 |
 | [`workspace/`](workspace/) | C++ 与 Python SDK、手写与 ONNX 模板、`play.py`、`check.py` 与 `training.py` |
 | [`submissions/`](submissions/README.md) | 社区公开投稿目录（外部 PR 唯一允许改动的目录） |
@@ -131,7 +135,7 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 - **统一视野与引擎**：手写 BOT 与网络 BOT 接收完全一致的 CRForge `PUBLIC`（`observation.v1`）公开席位观测，每 5 tick 同步决策一次。
 - **严格隔离**：手写赛道先在独立、断网、限资源的容器中编译。每席均在独立无特权 Docker 容器中运行（1 CPU、768 MiB 内存、48 进程上限、只读挂载、断网仅回环），启动、单步与累计耗时均受限。
 - **可追溯版本**：每次提交绑定 PR 作者、PR 编号、完整 commit SHA 与文件内容哈希；相同输入只产出并保留一份防篡改正式回执。
-- **预览说明**：当前 S1/S2 试跑用于验证裁判、协议、自组牌与回放闭环，正式赛程与评分公式待后续公布。
+- **正式评分**：两赛季分别做全图 Bradley–Terry 拟合，以 weak 为 0 分，每十倍胜算对应 400 分。总榜取两科均值，默认展示双科选手。
 
 ---
 
@@ -142,10 +146,10 @@ python workspace/check.py submissions/alice__model --author alice --smoke
 
 ### 启用线上评测
 
-1. 保护默认分支 `main`，启用 Actions，将 **Settings → Pages → Build and deployment → Source** 设为 **GitHub Actions**。仓库的 `github-pages` 环境允许从默认分支部署。
-2. 在公开仓库的 Actions 策略中，启用一条仅匹配 `.github/workflows/preview.yml` 的事件规则，允许 `pull_request_target` 和 `workflow_dispatch`。缺少这条规则时，GitHub 可能在预检启动前将 Fork PR 运行标为 `startup_failure`。[GitHub 事件安全说明](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
+1. 保护默认分支 `main`，启用 Actions，将 **Settings → Pages → Build and deployment → Source** 设为 **GitHub Actions**。仓库的 `github-pages` 环境允许从默认分支部署，并为受信任的发布任务配置更新 main 上 LEADERBOARD.md 的权限。
+2. 在公开仓库的 Actions 策略中，启用匹配 `.github/workflows/preview.yml` 和 `leaderboard.yml` 的事件规则，允许 `pull_request_target`。缺少这条规则时，GitHub 可能在预检启动前将 Fork PR 运行标为 `startup_failure`。[GitHub 事件安全说明](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)
 3. 创建 `cr-hosted-runtime-v1` Release 并上传 `bot-image.tar.gz` 和在同一目录运行 `sha256sum bot-image.tar.gz > SHA256SUMS` 生成的 `SHA256SUMS`。从通过验收的机器按 `seasons/s1-preview/bot-image.txt` 锁定的镜像 ID 导出。托管机加载镜像后会检查该 ID，并从锁定版本、补丁和已验证的数据表冷构建 CRForge。C++ 评测还按 `Dockerfile.compiler` 中锁定的 GCC 镜像构建独立编译环境。
-4. 创建空的 `cr-benchmark-history-v1` Release 并将其作为评测台账。发布任务为每个有正式结果的 PR 提交新增一个 `pr-<编号>-<完整SHA>.zip` 资产。保留这些资产可重建完整门户。同一 PR 和 SHA 重跑会读取并使用已归档的结果。
+4. 创建空的 `cr-benchmark-history-v1` Release 并将其作为评测台账。发布任务为每个有正式结果的 PR 提交新增按阶段命名的 ZIP 资产，每份包含该阶段全部已核验分片。保留这些资产可重建完整门户。同一 PR 和 SHA 重跑会读取并使用已归档的结果。
 5. 创建 `benchmark-approved` 标签，在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。从 `main` 手动运行一次 **Publish results**，确认 S1 与 S2 页面可访问。
 6. 外部 Fork PR 的提交或更新先通过预检。维护者审核当前 SHA 后添加标签，触发 `ubuntu-24.04` 托管机上的评测、归档与发布。更新 PR 后移除标签，再审查新 SHA 并重新添加标签。
 

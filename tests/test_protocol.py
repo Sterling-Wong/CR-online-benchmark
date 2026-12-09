@@ -75,6 +75,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual([event['seq'] for event in events_since(second, 1)], [2])
         self.assertEqual(second['events'][0]['data'], first['events'][0]['data'])
         self.assertEqual(second['events'][0]['position'], (10, 20))
+        protocol.defer_events(second)
+        self.assertEqual(protocol.observation(source)['events'], second['events'])
+        self.assertEqual(protocol.observation(source)['events'], [])
 
     def test_scope_and_unknown_values_survive_transport(self):
         for owner in (0, 1):

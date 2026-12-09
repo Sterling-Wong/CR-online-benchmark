@@ -73,6 +73,9 @@
       <h2>塔血</h2>
       <p id="tower-a" class="seat-a"></p>
       <p id="tower-b" class="seat-b"></p>
+      <h2>已公开卡牌</h2>
+      <p id="revealed-a" class="seat-a"></p>
+      <p id="revealed-b" class="seat-b"></p>
       <h2>时间线</h2>
       <p id="events-empty" hidden>无公开出牌或技能事件。</p>
       <ol id="events"></ol>
@@ -93,6 +96,7 @@
     let replay, frameIndex = 0, tick = 0, elapsed = 0, lastPaint = 0, playing = false;
     let animationFrame = null;
     let eventButtons = [], activeEvent = -1, hovered = null, loadGeneration = 0;
+    let revealedCards = [];
 
     function clock(ms) {
       const seconds = Math.floor(ms / 1000);
@@ -191,6 +195,10 @@
         const towers = frame.towers.filter((row) => row.owner === owner);
         find("tower-" + side).textContent = seats[owner] + " 席 · " + towers
           .map((row) => towerNames[row.tower_kind] + " " + (row.hitpoints ?? "未知")).join("　");
+        const visible = [...revealedCards[owner]].filter(([, firstTick]) => firstTick <= tick)
+          .map(([id]) => replay.card_names?.[id] ?? id);
+        find("revealed-" + side).textContent = seats[owner] + " 席 · " +
+          (visible.length ? visible.join(" · ") : "尚无公开卡牌");
       });
       seek.value = tick;
       seek.setAttribute("aria-valuetext", clock(elapsed) + " · tick " + tick);
@@ -265,6 +273,14 @@
       replay = data;
       find("result").textContent = data.result.winner === null ? "平局" : seats[data.result.winner] + " 席胜";
       seek.max = data.result.tick;
+      revealedCards = [new Map(), new Map()];
+      for (const event of data.events) {
+        const cards = revealedCards[event.owner];
+        if (cards && ["play", "reveal", "position_revealed"].includes(event.kind) &&
+            event.card_id != null && !cards.has(event.card_id)) {
+          cards.set(event.card_id, event.tick);
+        }
+      }
       const timeline = find("events");
       const items = document.createDocumentFragment();
       activeEvent = -1;

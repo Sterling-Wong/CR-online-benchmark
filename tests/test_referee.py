@@ -16,7 +16,8 @@ from referee.runner import BotFault, IMAGE_TAG, Seat, image_id, remove_container
 def fixture(script="pass"):
     return {"bot.py":script.encode(), "policy.onnx":b"test fixture", "meta.json":json.dumps(dict(name="Example",
             entrypoint="bot.py", method="network", track="model", code_source="test", weights_source="fixture",
-            license="Apache-2.0")).encode()}
+            license="Apache-2.0", written_by="human", model=None, tool=None,
+            description="Test policy", based_on=None)).encode()}
 
 
 class PackageTests(unittest.TestCase):

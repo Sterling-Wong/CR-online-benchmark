@@ -90,6 +90,10 @@ class SeatProtocol:
         self.owner = owner
         self._events_sent = 0
 
+    def defer_events(self, observation):
+        """Carry the events from an unsent observation into the next message."""
+        self._events_sent -= len(observation["events"])
+
     def observation(self, source):
         if source['version'] != 'observation.v1' or source['owner'] != self.owner:
             raise ValueError('expected observation.v1 from the acting seat')

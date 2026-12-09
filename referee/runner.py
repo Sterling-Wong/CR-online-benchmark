@@ -11,8 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE_TAG = "cr-benchmark-bot:s1"
 LIMITS = {"memory_mb": 768, "cpus": 1, "pids": 48, "start_s": 30,
-          "step_s": 2, "seat_s": 240, "match_s": 600, "reply_bytes": 8192, "stderr_bytes": 65536}
-CODE_LIMITS = {**LIMITS, "memory_mb": 192, "pids": 16, "start_s": 15, "step_s": 0.2, "seat_s": 60}
+          "step_s": 2, "seat_s": 75, "timeout_limit": 15, "match_s": 600,
+          "reply_bytes": 8192, "stderr_bytes": 65536}
+CODE_LIMITS = {**LIMITS, "memory_mb": 192, "pids": 16, "start_s": 15, "step_s": 0.2, "seat_s": 40}
 
 
 def limits_for(track):
@@ -23,6 +24,7 @@ class BotFault(Exception):
     def __init__(self, code, seat):
         super().__init__(code)
         self.code, self.seat = code, seat
+        self.request_queued = True
 
 
 def docker(*args, **kwargs):
@@ -74,6 +76,8 @@ class Seat:
         self.diagnostics = bytearray()
         self.proc = self.selector = None
         self.created = False
+        self.pending = None
+        self.reply = bytearray()
 
     def __enter__(self):
         env = None
@@ -117,26 +121,43 @@ class Seat:
 
     def exchange(self, request, timeout, timeout_code, *, encoded=None):
         deadline = time.monotonic() + timeout
+        # At most one request can be outstanding. Finish sending/draining a timed
+        # out request before the next observation to keep JSONL framing aligned.
+        if self.pending is not None:
+            try:
+                self._finish_exchange(deadline, timeout_code)
+            except BotFault as exc:
+                exc.request_queued = False
+                raise
         if encoded is None:
             encoded = json.dumps(request, separators=(",", ":"), allow_nan=False).encode() + b"\n"
-        data = memoryview(encoded)
+        self.pending = memoryview(encoded)
         self.selector.register(self.proc.stdin, selectors.EVENT_WRITE, "send")
-        reply = bytearray()
+        return self._finish_exchange(deadline, timeout_code)
+
+    def _finish_exchange(self, deadline, timeout_code):
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise BotFault(timeout_code, self.seat)
             for key, _ in self.selector.select(left):
+                if time.monotonic() >= deadline:
+                    raise BotFault(timeout_code, self.seat)
                 if key.data == "send":
                     try:
-                        n = os.write(key.fd, data[:4096])
+                        n = os.write(key.fd, self.pending[:4096])
                     except BrokenPipeError:
                         raise self.exited()
-                    data = data[n:]
-                    if not data:
+                    except BlockingIOError:
+                        continue
+                    self.pending = self.pending[n:]
+                    if not self.pending:
                         self.selector.unregister(key.fd)
                     continue
-                chunk = os.read(key.fd, 8192)
+                try:
+                    chunk = os.read(key.fd, 8192)
+                except BlockingIOError:
+                    continue
                 if key.data == "log":
                     if not chunk:
                         self.selector.unregister(key.fd)
@@ -146,18 +167,20 @@ class Seat:
                     continue
                 if not chunk:
                     raise self.exited()
-                reply.extend(chunk)
-                if len(reply) > self.limits["reply_bytes"]:
+                self.reply.extend(chunk)
+                if len(self.reply) > self.limits["reply_bytes"]:
                     raise BotFault("output_limit", self.seat)
-                if b"\n" in reply:
-                    if data or reply.find(b"\n") != len(reply) - 1:
+                if b"\n" in self.reply:
+                    if self.pending or self.reply.find(b"\n") != len(self.reply) - 1:
                         raise BotFault("unsolicited_output", self.seat)
                     try:
-                        value = json.loads(reply.decode("utf-8"))
+                        value = json.loads(self.reply.decode("utf-8"))
                     except (ValueError, RecursionError):
                         raise BotFault("invalid_json", self.seat) from None
                     if not isinstance(value, dict):
                         raise BotFault("invalid_message", self.seat)
+                    self.pending = None
+                    self.reply.clear()
                     return value
 
     def __exit__(self, *_):

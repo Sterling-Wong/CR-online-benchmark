@@ -5,156 +5,84 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-
 env:
-  BASE_SHA: ${{ github.event.pull_request.base.sha }}
-  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-  PR_NUMBER: ${{ github.event.pull_request.number }}
-  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-  HISTORY_RELEASE: cr-benchmark-history-v1
   RUNTIME_RELEASE: cr-hosted-runtime-v1
-  RESULT_ASSET: pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}.zip
-
-# Repeated approvals for the same head serialize. Different versions retain their own runs.
-concurrency:
-  group: ${{ (github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' && format('benchmark-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || format('benchmark-preflight-{0}', github.run_id) }}
-  cancel-in-progress: false
-
 jobs:
   preflight:
-    if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.base.ref == github.event.repository.default_branch &&
-      (github.event.action != 'labeled' || github.event.label.name == 'benchmark-approved')
+    if: github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-24.04
     outputs:
       validation: ${{ steps.inspect.outcome }}
-      track: ${{ steps.inspect.outputs.track }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_AUTHOR: ${{ github.event.pull_request.user.login }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Fetch the exact fork commit
+      - name: Fetch approved source as Git blobs
         run: |
           git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
-      - name: Inspect PR Git blobs
+      - name: Validate one submission
         id: inspect
         run: |
-          python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" > "$RUNNER_TEMP/version.json"
-          jq -er '.track | select(. == "code" or . == "model") | "track=" + .' "$RUNNER_TEMP/version.json" >> "$GITHUB_OUTPUT"
-
-  evaluate:
+          python3 -m referee.packages --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR"
+  approved:
     needs: preflight
-    if: >-
-      !cancelled() && (needs.preflight.outputs.validation == 'success' || needs.preflight.outputs.validation == 'failure') &&
-      github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' &&
-      vars.CR_BENCH_RUNNER_ENABLED == 'true'
+    if: github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' && vars.CR_BENCH_RUNNER_ENABLED == 'true'
+    uses: ./.github/workflows/ranked.yml
+    with:
+      stage: preview
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+
+  rejected:
+    needs: preflight
+    if: failure() && needs.preflight.outputs.validation == 'failure' && github.event.action == 'labeled' && github.event.label.name == 'benchmark-approved' && vars.CR_BENCH_RUNNER_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    outputs:
-      artifact: ${{ steps.handoff.outputs.name }}
+    permissions:
+      contents: write
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+      HISTORY_RELEASE: cr-benchmark-history-v1
+      CR_BENCH_RUNTIME: ${{ github.workspace }}/.runtime/rejected
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify approved head
+      - env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "CR_BENCH_RUNTIME=$RUNNER_TEMP/benchmark-ledger" >> "$GITHUB_ENV"
           git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
-      - name: Reuse verified receipt for an archived head
-        id: history
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$HISTORY_RELEASE" --jq .id)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" \
-            --jq '.[] | select(.state == "uploaded") | .name' > "$RUNNER_TEMP/history-assets.txt"
-          mkdir -p "$RUNNER_TEMP/benchmark-result"
-          if grep -Fxq -- "$RESULT_ASSET" "$RUNNER_TEMP/history-assets.txt"; then
-            gh release download "$HISTORY_RELEASE" --repo "$GITHUB_REPOSITORY" \
-              --pattern "$RESULT_ASSET" --dir "$RUNNER_TEMP/benchmark-result"
-            python3.12 -B -m referee.history restore --runtime "$CR_BENCH_RUNTIME" \
-              --bundle "$RUNNER_TEMP/benchmark-result/$RESULT_ASSET" \
-              --pr "$PR_NUMBER" --head "$HEAD_SHA" --author "$PR_AUTHOR"
-            echo 'archived=true' >> "$GITHUB_OUTPUT"
-            echo "Reused archived result $RESULT_ASSET"
+          bash .github/scripts/restore-history.sh head
+          asset="pr-$PR_NUMBER-$HEAD_SHA.zip"
+          if [[ ! -e "$CR_BENCH_RUNTIME/versions/${asset%.zip}.json" ]]; then
+            python3 -m referee.submission --rejected --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"
+            python3 -m referee.history pack --runtime "$CR_BENCH_RUNTIME" --pr "$PR_NUMBER" --head "$HEAD_SHA" --author "$PR_AUTHOR" --output "$RUNNER_TEMP/$asset"
+            gh release upload "$HISTORY_RELEASE" "$RUNNER_TEMP/$asset" --repo "$GITHUB_REPOSITORY"
           fi
-      - name: Prepare pinned BOT image, CRForge and Python dependencies
-        if: steps.history.outputs.archived != 'true' && needs.preflight.outputs.validation == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CR_BENCH_NEEDS_COMPILER: ${{ needs.preflight.outputs.track == 'code' }}
-        run: bash .github/scripts/prepare-hosted.sh
-      - name: Run approved evaluation and package its terminal result
-        if: steps.history.outputs.archived != 'true'
-        env:
-          VALIDATION: ${{ needs.preflight.outputs.validation }}
-        run: |
-          if [ "$VALIDATION" = failure ]; then
-            python3.12 -B -m referee.submission --rejected \
-              --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"
-          elif ! "$CR_BENCH_PYTHON" -B -m referee.submission \
-              --base "$BASE_SHA" --head "$HEAD_SHA" --author "$PR_AUTHOR" --pr "$PR_NUMBER"; then
-            echo '::notice::The referee reported a failure. Only a validated terminal result can enter the archive.'
-          fi
-          python3.12 -B -m referee.history pack --runtime "$CR_BENCH_RUNTIME" \
-            --pr "$PR_NUMBER" --head "$HEAD_SHA" --author "$PR_AUTHOR" \
-            --output "$RUNNER_TEMP/benchmark-result/$RESULT_ASSET"
-      - name: Name the handoff for this job attempt
-        id: handoff
-        run: echo "name=benchmark-result-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ${{ steps.handoff.outputs.name }}
-          path: ${{ runner.temp }}/benchmark-result/${{ env.RESULT_ASSET }}
-          if-no-files-found: error
-          retention-days: 7
 
-  archive:
-    needs: evaluate
+  publish-rejection:
+    needs: rejected
+    if: always() && needs.rejected.result == 'success'
+    uses: ./.github/workflows/results.yml
     permissions:
       contents: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: ${{ needs.evaluate.outputs.artifact }}
-          path: ${{ runner.temp }}/benchmark-result
-      - name: Validate and append the immutable result asset
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          archive="$RUNNER_TEMP/benchmark-result/$RESULT_ASSET"
-          python3.12 -B -m referee.history restore --runtime "$RUNNER_TEMP/checked" \
-            --bundle "$archive" --pr "$PR_NUMBER" --head "$HEAD_SHA" --author "$PR_AUTHOR"
-          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$HISTORY_RELEASE" --jq .id)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" \
-            --jq '.[] | select(.state == "uploaded") | .name' > "$RUNNER_TEMP/history-assets.txt"
-          if grep -Fxq -- "$RESULT_ASSET" "$RUNNER_TEMP/history-assets.txt"; then
-            echo "Result $RESULT_ASSET is already archived"
-          else
-            gh release upload "$HISTORY_RELEASE" "$archive" --repo "$GITHUB_REPOSITORY"
-          fi
-
-  publish:
-    needs: archive
-    permissions:
-      contents: read
       pages: write
       id-token: write
-    uses: ./.github/workflows/results.yml
 
   smoke:
     if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch

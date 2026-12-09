@@ -1,4 +1,4 @@
-"""Validate a submission package and optionally play a full test game."""
+"""Validate a submission package and optionally play four symmetric test games."""
 import argparse
 import json
 import sys
@@ -6,45 +6,60 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from referee.deckbuild import S1, S2
-from referee.evaluate import evaluate
+from engine.season import load_decks
+from referee.anchors import anchor_opponent, load_anchors
+from referee.deckbuild import LINEUP_FILES, S1, S2
+from referee.evaluate import evaluate_many
 from referee.packages import check_submission_slug, directory, inspect
-from referee.submission import trial_opponent
+from referee.records import RUNTIME
+from referee.schedule import smoke_schedule
+from workspace.challenge import fault_diagnostics, match_jobs
+
+
+def submission_files(path, author=None):
+    parent = path.parent
+    if parent.is_symlink() or parent.resolve() != ROOT / "submissions":
+        raise ValueError("submission must be directly under this checkout's submissions/ directory")
+    check_submission_slug(path.name, author)
+    files = directory(path)
+    return files, inspect(files, require_profile=True)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="submissions/<GitHub login>__<bot slug>")
     parser.add_argument("--author", help="check the submission against this GitHub login")
-    parser.add_argument("--smoke", action="store_true", help="play a full test game against a baseline")
+    parser.add_argument("--smoke", action="store_true", help="play four symmetric matches against mid")
     parser.add_argument("--local", action="store_true", help="run --smoke with host Python or g++ for trusted bots")
     args = parser.parse_args(argv)
 
     if args.local and not args.smoke:
         parser.error("--local requires --smoke")
-    parent = args.package.parent
-    if parent.is_symlink() or parent.resolve() != ROOT / "submissions":
-        parser.error("submission must be directly under this checkout's submissions/ directory")
     try:
-        check_submission_slug(args.package.name, args.author)
-        files = directory(args.package)
-        metadata = inspect(files)
+        files, metadata = submission_files(args.package, args.author)
     except ValueError as error:
         parser.error(str(error))
 
     print(json.dumps(metadata, ensure_ascii=False))
     if not args.smoke:
         return 0
-    season = S2 if "deck.json" in files else S1
-    result = evaluate(
-        [(files, {}), trial_opponent(metadata.get("track"))], ["p01", "p01"], 1,
-        local=args.local, season=season,
-    )
-    print(result["match_id"], result["status"])
-    if result["status"] == "bot_fault":
-        fault = result["fault"]
-        print(f"seat {fault['seat']}: {fault['code']}", file=sys.stderr)
-    return int(result["status"] != "completed")
+    season = S2 if LINEUP_FILES.intersection(files) else S1
+    try:
+        mid = next(entry for entry in load_anchors(S1)["anchors"] if entry["id"] == "mid")
+        opponent = anchor_opponent(mid)
+        rows = smoke_schedule(list(load_decks()), "mid", season=season)
+        jobs = match_jobs(rows, (files, {}), {"mid": opponent}, replay_public=True)
+        receipts = evaluate_many(jobs, local=args.local, season=season)
+    except (ValueError, OSError, RuntimeError) as error:
+        parser.exit(1, f"{error}\n")
+    failed = False
+    for receipt in receipts:
+        print(receipt["match_id"], receipt["status"])
+        if receipt["status"] == "bot_fault":
+            failed = True
+            for line in fault_diagnostics(receipt, RUNTIME):
+                print(line, file=sys.stderr)
+    return int(failed)
 
 
 if __name__ == "__main__":

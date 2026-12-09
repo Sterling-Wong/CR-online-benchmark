@@ -52,6 +52,9 @@ td, th { padding: .55rem .75rem; border-bottom: 1px solid var(--line); overflow-
 th { color: var(--faint); font-size: .9rem }
 td:first-child, th:first-child { padding-left: .1rem }
 code { overflow-wrap: anywhere; font-size: .82rem }
+pre { white-space: pre-wrap; overflow-wrap: anywhere }
+#archives { margin: 2rem 0 .55rem }
+#profile-competition h3 { margin-top: 1.4rem }
 #profile-panel { display: grid; gap: 1.2rem }
 @media (min-width: 60rem) { #profile-panel { grid-template-columns: 1fr 1fr } }
 #profile-version { grid-column: 1 / -1 }
@@ -66,14 +69,39 @@ code { overflow-wrap: anywhere; font-size: .82rem }
   <h1>CR Benchmark</h1>
   <p id="season-title">对局结果</p>
   <nav aria-label="赛季和数据">
-    <a id="switch-season" hidden></a>
+    <a id="download-board">下载榜单 Markdown</a>
     <a href="matches.csv">下载逐局 CSV</a>
     <a href="versions.json">下载版本记录</a>
   </nav>
 </header>
 <main>
   <noscript>启用 JavaScript 可筛选对局和浏览档案。也可下载上方的赛季数据。</noscript>
+  <nav id="boards" class="tracks" aria-label="正式排行榜">
+    <a data-board="overall" href="?board=overall">总榜</a>
+    <a data-board="s1" href="?board=s1">S1 固定卡组榜</a>
+    <a data-board="s2" href="?board=s2">S2 决斗榜</a>
+  </nav>
+  <section aria-labelledby="board-title">
+    <h2 id="board-title">总榜</h2>
+    <fieldset>
+      <legend>筛选榜单</legend>
+      <label>赛道
+        <select id="board-track">
+          <option value="">全部</option><option value="code">手写 C++</option>
+          <option value="model">ONNX 模型</option>
+        </select>
+      </label>
+      <label>模型与工具 <select id="board-tool"><option value="">全部</option></select></label>
+      <label id="single-season"><span><input id="board-single" type="checkbox"> 显示单科参照</span></label>
+    </fieldset>
+    <div id="leaderboard" class="table"></div>
+  </section>
+  <nav id="archives" aria-label="历史与逐局战报">
+    <a data-season="s1">S1 对局与投稿</a>
+    <a data-season="s2">S2 对局与投稿</a>
+  </nav>
   <nav id="tracks" class="tracks" aria-label="评测赛道">
+    <a data-track="all" href="?track=all">全部赛道</a>
     <a data-track="code" href="?track=code">手写 C++</a>
     <a data-track="model" href="?track=model">ONNX 模型</a>
     <a data-track="cross" href="?track=cross">跨赛道对照</a>
@@ -89,6 +117,9 @@ code { overflow-wrap: anywhere; font-size: .82rem }
   </fieldset>
   <section id="profile" hidden>
     <h2 id="profile-title">BOT 档案</h2>
+    <p id="profile-description" hidden></p>
+    <details id="profile-notes" hidden><summary>参赛者说明 · NOTES.md</summary><pre id="notes-text"></pre></details>
+    <div id="profile-competition" class="table"></div>
     <div id="profile-panel">
       <div id="profile-version" class="table"></div>
       <div id="profile-decks" class="table"></div>

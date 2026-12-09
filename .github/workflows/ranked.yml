@@ -1,0 +1,177 @@
+name: Ranked evaluation
+on:
+  workflow_call:
+    inputs:
+      stage:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ranked-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+env:
+  STAGE: ${{ inputs.stage }}
+  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  HISTORY_RELEASE: cr-benchmark-history-v1
+  RUNTIME_RELEASE: cr-hosted-runtime-v1
+  CR_BENCH_RUNTIME: ${{ github.workspace }}/.runtime/ranked
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      shards: ${{ steps.freeze.outputs.shards }}
+      count: ${{ steps.freeze.outputs.count }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the approved head and merged package
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          if [[ $STAGE == merged ]]; then
+            git fetch --no-tags origin "$MERGE_SHA"
+            echo "MERGE_SHA=$MERGE_SHA" >> "$GITHUB_ENV"
+          fi
+      - name: Restore verified standings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/restore-history.sh
+      - name: Freeze assignments
+        id: freeze
+        env:
+          STAMP: ${{ github.event.pull_request.merged_at || github.event.pull_request.updated_at }}
+        run: |
+          extra=()
+          if [[ $STAGE == merged ]]; then extra=(--merge-commit "$MERGE_SHA"); fi
+          python3 -m referee.competition plan "${extra[@]}" --base "$BASE_SHA" --head "$HEAD_SHA" --pr "$PR_NUMBER" --author "$PR_AUTHOR" --date "$STAMP" --stage "$STAGE" --output "$RUNNER_TEMP/plan.json"
+          if [[ $STAGE == merged ]]; then
+            echo 'shards=[0,1,2,3,4,5]' >> "$GITHUB_OUTPUT"
+            echo 'count=6' >> "$GITHUB_OUTPUT"
+          else
+            echo 'shards=[0,1,2,3]' >> "$GITHUB_OUTPUT"
+            echo 'count=4' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan.json
+          overwrite: true
+      - name: Compile the approved candidate once for all shards
+        run: |
+          if [[ $(jq -r .version.track "$RUNNER_TEMP/plan.json") == code ]]; then
+            docker build -f Dockerfile.compiler -t cr-benchmark-compiler:s1 .
+          fi
+          python3 -B -m referee.prebuild --plan "$RUNNER_TEMP/plan.json" --output "$RUNNER_TEMP/prebuilt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate-${{ github.run_id }}
+          path: ${{ runner.temp }}/prebuilt/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+  evaluate:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 175
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: candidate-${{ github.run_id }}
+          path: ${{ runner.temp }}/prebuilt
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/crforge
+          key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
+      - name: Restore approved head and prepare runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/scripts/restore-history.sh head
+          bash .github/scripts/prepare-hosted.sh
+      - name: Play missing matches and seal the shard
+        env:
+          CR_BENCH_PREBUILT: ${{ runner.temp }}/prebuilt
+          IDX: ${{ matrix.shard }}
+          COUNT: ${{ needs.plan.outputs.count }}
+        run: |
+          plan="$RUNNER_TEMP/plan/plan.json"
+          mkdir -p "$RUNNER_TEMP/result"
+          "$CR_BENCH_PYTHON" -B -m referee.competition evaluate --plan "$plan" --shard "$IDX/$COUNT" --workers 2
+          python3 -B -m referee.history pack-stage --runtime "$CR_BENCH_RUNTIME" --pr "$PR_NUMBER" --head "$HEAD_SHA" --author "$PR_AUTHOR" --stage "$STAGE" --plan "$plan" --shard "$IDX/$COUNT" --output "$RUNNER_TEMP/result/pr-$PR_NUMBER-$HEAD_SHA-$STAGE-$IDX-of-$COUNT.zip" > /dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: result-${{ github.run_id }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/result/*.zip
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+  archive:
+    needs: [plan, evaluate]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: result-${{ github.run_id }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/result
+      - name: Validate all shards before appending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COUNT: ${{ needs.plan.outputs.count }}
+        run: |
+          bash .github/scripts/restore-history.sh head
+          for ((i=0; i<COUNT; i++)); do
+            file="pr-$PR_NUMBER-$HEAD_SHA-$STAGE-$i-of-$COUNT.zip"
+            python3 -B -m referee.history restore-stage --runtime "$CR_BENCH_RUNTIME" --bundle "$RUNNER_TEMP/result/$file" --pr "$PR_NUMBER" --head "$HEAD_SHA" --author "$PR_AUTHOR" --stage "$STAGE" --plan "$RUNNER_TEMP/plan/plan.json" --shard "$i/$COUNT" > /dev/null
+          done
+          python3 -B -m referee.competition summary --pr "$PR_NUMBER" --head "$HEAD_SHA" --stage "$STAGE" >> "$GITHUB_STEP_SUMMARY"
+          api="repos/$GITHUB_REPOSITORY/releases"
+          release_id=$(gh api "$api/tags/$HISTORY_RELEASE" --jq .id)
+          gh api --paginate "$api/$release_id/assets?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/archived"
+          asset="pr-$PR_NUMBER-$HEAD_SHA-$STAGE.zip"
+          if ! grep -Fqx -- "$asset" "$RUNNER_TEMP/archived"; then
+            python3 -m referee.release pack --shards "$RUNNER_TEMP/result" --bundle "$RUNNER_TEMP/$asset"
+            gh release upload "$HISTORY_RELEASE" "$RUNNER_TEMP/$asset" --repo "$GITHUB_REPOSITORY"
+          fi
+  publish:
+    needs: archive
+    uses: ./.github/workflows/results.yml
+    permissions:
+      contents: write
+      pages: write
+      id-token: write

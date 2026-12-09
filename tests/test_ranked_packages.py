@@ -1,0 +1,176 @@
+"""Ranked package preflight against real Git trees and public submission templates."""
+
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from referee import packages
+from referee.deckbuild import S1, S2, submitted_lineup
+from referee.records import ROOT
+
+
+EXAMPLES = ROOT / "submissions/_example"
+
+
+def example(name):
+    return packages.directory(EXAMPLES / name)
+
+
+def with_metadata(files, **changes):
+    metadata = json.loads(files["meta.json"])
+    return {**files, "meta.json": json.dumps({**metadata, **changes}).encode()}
+
+
+class RankedPackageChecks(unittest.TestCase):
+    def test_profile_fields_required_for_ranked_submissions(self):
+        files = example("s1-code")
+        profile = dict(written_by="human+ai", model="Example AI", tool="Example editor",
+                       description="Reads the visible board.", based_on="Official C++ template")
+        candidate = with_metadata(files, **profile)
+        version = packages.inspect(candidate, require_profile=True)
+        self.assertEqual({key: version[key] for key in profile}, profile)
+        invalid = [
+            ("written_by", "automated"),
+            ("model", None),
+            ("model", ["Example AI"]),
+            ("tool", 17),
+            ("description", "  "),
+            ("description", "x" * 513),
+            ("based_on", {"repo": "example"}),
+        ]
+        for field, value in invalid:
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
+                packages.inspect(with_metadata(candidate, **{field: value}), require_profile=True)
+
+        for field in packages.PROFILE_FIELDS:
+            with self.subTest(missing=field), self.assertRaisesRegex(ValueError, field):
+                manifest = json.loads(candidate["meta.json"])
+                del manifest[field]
+                packages.inspect({**candidate, "meta.json": json.dumps(manifest).encode()}, require_profile=True)
+
+    def test_notes_limit_is_in_bytes_and_requires_utf8(self):
+        exact = ("裁" * 21845 + "x").encode()
+        self.assertEqual(len(exact), 64 * 1024)
+        for name in ("s1-code", "s1-model"):
+            files = example(name)
+            with self.subTest(name=name):
+                full = packages.inspect({**files, "NOTES.md": exact}, require_profile=True)
+                original = packages.inspect(files, require_profile=True)
+                self.assertNotEqual(full["sha256"], original["sha256"])
+                with self.assertRaisesRegex(ValueError, "64 KiB"):
+                    packages.inspect({**files, "NOTES.md": exact + b"!"}, require_profile=True)
+                with self.assertRaisesRegex(ValueError, "UTF-8|utf-8"):
+                    packages.inspect({**files, "NOTES.md": b"bad UTF-8: \xff"}, require_profile=True)
+
+    def test_s2_rejects_both_lineup_formats_in_one_package(self):
+        one = example("s2-one-trick")
+        five = example("s2-five-deck")
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            packages.inspect({**one, "decks.json": five["decks.json"]}, require_profile=True)
+
+
+class GitRankedPackageChecks(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.git("init", "--quiet", "-b", "main")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@localhost")
+        self.enterContext(patch.object(packages, "git", side_effect=self.git))
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.repo), *args])
+
+    def commit(self, title):
+        self.git("add", "submissions")
+        self.git("commit", "-qm", title)
+        return self.git("rev-parse", "HEAD").decode().strip()
+
+    def write(self, slug, files):
+        packages.materialize(files, self.repo / "submissions" / slug)
+
+    def test_examples_pass_pr_preflight(self):
+        samples = {
+            "s1-code": (S1, "code", None),
+            "s1-model": (S1, "model", None),
+            "s2-one-trick": (S2, "code", "one-trick"),
+            "s2-five-deck": (S2, "code", "5-deck"),
+        }
+        self.assertSetEqual({path.name for path in EXAMPLES.iterdir() if path.is_dir()}, set(samples))
+        (self.repo / "submissions").mkdir()
+        self.git("commit", "--allow-empty", "-qm", "base")
+        base = self.git("rev-parse", "HEAD").decode().strip()
+        for name, (season, track, mode) in samples.items():
+            with self.subTest(name=name):
+                self.git("checkout", "-q", "--detach", base)
+                slug = f"alice__{name}"
+                expected = example(name)
+                self.write(slug, expected)
+                head = self.commit(name)
+                files, version = packages.pull_request(base, head, "Alice")
+                self.assertEqual(files, expected)
+                self.assertEqual((version["slug"], version["season"], version["track"]), (slug, season, track))
+                self.assertEqual(version["commit"], head)
+                if mode:
+                    self.assertEqual(submitted_lineup(files)["mode"], mode)
+
+    def test_s2_quota_uses_base_tree_and_allows_same_slug_updates(self):
+        self.write("alice__first", example("s2-one-trick"))
+        self.write("Sterling-Wong__first", example("s2-five-deck"))
+        base = self.commit("existing S2 entries")
+        self.write("Alice__second", example("s2-five-deck"))
+        head = self.commit("same author and track with a new slug")
+        with self.assertRaisesRegex(ValueError, "slot already belongs to alice__first"):
+            packages.pull_request(base, head, "alice")
+
+        self.git("checkout", "-q", "--detach", base)
+        (self.repo / "submissions/alice__first/NOTES.md").write_text("Updated the original bot.")
+        updated = self.commit("update original")
+        files, version = packages.pull_request(base, updated, "Alice")
+        self.assertEqual(version["slug"], "alice__first")
+        self.assertIn("NOTES.md", files)
+
+        self.git("checkout", "-q", "--detach", base)
+        model = {**example("s1-model"), "deck.json": example("s2-one-trick")["deck.json"]}
+        self.write("alice__model", model)
+        other_track = self.commit("choose the open model slot")
+        _, version = packages.pull_request(base, other_track, "Alice")
+        self.assertEqual((version["season"], version["track"]), (S2, "model"))
+
+        self.git("checkout", "-q", "--detach", base)
+        self.write("alice__s1", example("s1-code"))
+        other_season = self.commit("submit to S1")
+        _, version = packages.pull_request(base, other_season, "Alice")
+        self.assertEqual(version["season"], S1)
+
+        self.git("checkout", "-q", "--detach", base)
+        self.write("Sterling-Wong__second", example("s2-one-trick"))
+        maintainer = self.commit("add a maintainer reference")
+        _, version = packages.pull_request(base, maintainer, "sterling-wong")
+        self.assertEqual((version["slug"], version["season"]), ("Sterling-Wong__second", S2))
+
+    def test_historical_git_package_can_be_reloaded_without_ranked_profile(self):
+        self.write("alice__base", example("s1-code"))
+        base = self.commit("base")
+        files = example("s1-model")
+        original = json.loads(files["meta.json"])
+        historical = {key: value for key, value in original.items() if key not in packages.PROFILE_FIELDS}
+        files["meta.json"] = json.dumps(historical).encode()
+        self.write("alice__historical", files)
+        head = self.commit("historical submission")
+        with self.assertRaisesRegex(ValueError, "written_by"):
+            packages.pull_request(base, head, "Alice")
+        identity = packages.submission_identity(base, head, "Alice")
+        stored, version = packages.read_submission(identity, require_profile=False)
+        self.assertEqual(stored, files)
+        self.assertEqual((version["season"], version["track"]), (S1, "model"))
+        self.assertNotIn("written_by", version)
+        self.assertEqual(version["sha256"], packages.inspect(files)["sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main()

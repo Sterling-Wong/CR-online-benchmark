@@ -63,8 +63,8 @@ def main():
         files["bot.py"] = ("from cr_benchmark import serve\ndef decide(obs):\n" +
                            "\n".join("    " + line for line in code.splitlines()) + "\nserve(decide)\n").encode()
         result = evaluate([(files, {}), pair[1]], ["p01","p02"], 1, runtime=runtime)
-        expected = {"loop":"decision_timeout","bad":"invalid_json","memory":"out_of_memory"}[suffix]
-        assert result["fault"] == {"seat":0, "code":expected}, result
+        expected = {"loop":"timeout_limit","bad":"invalid_json","memory":"out_of_memory"}[suffix]
+        assert result["fault"]["seat"] == 0 and result["fault"]["code"] == expected, result
         print(expected, result["match_id"], flush=True)
     publish(runtime, runtime / "site")
     print("resumed", interrupted_match(runtime / "restart"))

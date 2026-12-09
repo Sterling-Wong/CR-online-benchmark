@@ -2,6 +2,7 @@
 import ctypes
 import hashlib
 import json
+import math
 import os
 import signal
 import sys
@@ -16,24 +17,35 @@ from .replay import Replay
 from .runner import BotFault, LIMITS, Seat
 
 
+def decision_percentiles(samples):
+    """Nearest-rank P50/P95 and maximum in nanoseconds."""
+    samples = sorted(samples)
+    return {key: samples[math.ceil(len(samples) * p) - 1] if samples else 0
+            for key, p in (("p50", 0.50), ("p95", 0.95), ("max", 1.0))}
+
+
 def run(job, folder):
     from engine.match import Game, GameIllegalAction
 
     spec = job["spec"]
     seat_limits = spec.get("seat_limits", [LIMITS, LIMITS])
-    replay = Replay(records.digest(spec))
+    replay = Replay(records.digest(spec)) if spec.get("replay_public", True) else None
     transcript = hashlib.sha256()
     seats = []
     states = [SeatProtocol(i) for i in range(2)]
     stats = [dict(steps=0, bytes=0, max_bytes=0, decision_ns=0, max_decision_ns=0,
-                  projection_ns=0, json_encode_ns=0) for _ in range(2)]
+                  projection_ns=0, json_encode_ns=0, timeouts=0) for _ in range(2)]
+    samples = [[], []]
+    fault_tick = 0
     try:
         with ExitStack() as stack:
             timings = stack.enter_context((folder / "decisions.jsonl").open("w"))
             for i, version in enumerate(spec["bots"]):
                 package = Path(job["packages"][i])
                 track = version.get("track")
-                if track == "code":
+                if str(i) in job.get("compile_faults", {}):
+                    raise BotFault(job["compile_faults"][str(i)], i)
+                if track == "code" and str(i) not in job.get("prepared", {}):
                     output_dir = folder / f"compiled-{i}"
                     output_dir.mkdir()
                     output_dir.chmod(0o755)  # Container UID must traverse even under a private host umask.
@@ -55,7 +67,9 @@ def run(job, folder):
             while game.result() is None:
                 actions = []
                 views = game.views()
-                replay.capture(views)
+                if replay is not None:
+                    replay.capture(views)
+                fault_tick = views[0]["tick"]
                 for i, raw in enumerate(views):
                     started = time.perf_counter_ns()
                     obs = states[i].observation(raw)
@@ -65,20 +79,37 @@ def run(job, folder):
                     transcript.update(wire)
                     nbytes = len(wire)
                     encoded = time.perf_counter_ns()
-                    reply = seats[i].exchange(request, seat_limits[i]["step_s"], "decision_timeout", encoded=wire)
+                    fault = None
+                    try:
+                        reply = seats[i].exchange(request, seat_limits[i]["step_s"],
+                                                  "decision_timeout", encoded=wire)
+                    except BotFault as exc:
+                        fault = exc
+                    timed_out = fault is not None and fault.code == "decision_timeout"
                     elapsed = time.perf_counter_ns() - encoded
                     s = stats[i]
                     s["steps"] += 1
+                    samples[i].append(elapsed)
+                    s["timeouts"] += timed_out
                     s["bytes"] += nbytes
                     s["max_bytes"] = max(s["max_bytes"], nbytes)
                     s["decision_ns"] += elapsed
-                    if s["decision_ns"] > seat_limits[i]["seat_s"] * 1_000_000_000:
-                        raise BotFault("seat_time_limit", i)
                     s["max_decision_ns"] = max(s["max_decision_ns"], elapsed)
                     s["projection_ns"] += projected - started
                     s["json_encode_ns"] += encoded - projected
                     timings.write(json.dumps([i, obs["tick"], nbytes, projected - started,
-                                              encoded - projected, elapsed]) + "\n")
+                                              encoded - projected, elapsed, timed_out]) + "\n")
+                    if fault is not None and not timed_out:
+                        raise fault
+                    if s["timeouts"] >= seat_limits[i].get("timeout_limit", 15):
+                        raise BotFault("timeout_limit", i)
+                    if s["decision_ns"] > seat_limits[i]["seat_s"] * 1_000_000_000:
+                        raise BotFault("seat_time_limit", i)
+                    if timed_out:
+                        if not fault.request_queued:
+                            states[i].defer_events(obs)
+                        actions.append({"kind": "wait"})
+                        continue
                     if (set(reply) != {"type", "protocol", "action"} or
                             reply.get("type") != "action" or reply.get("protocol") != PROTOCOL):
                         raise BotFault("invalid_message", i)
@@ -94,15 +125,20 @@ def run(job, folder):
             result = game.result()
             if not result.get("complete", True):
                 raise RuntimeError("engine stopped before a terminal outcome")
-            replay.capture(game.final_views(), terminal=True)
+            if replay is not None:
+                replay.capture(game.final_views(), terminal=True)
         records.write(folder / "engine-result.json", result)
         public_result = {key: result[key] for key in ("complete", "winner", "tick", "crowns", "finish")}
-        replay_info = replay.export(folder, public_result, result["command_attempts"])
-        return {"status":"completed", "result":public_result, "metrics":stats,
-                "transcript_sha256":transcript.hexdigest(), "replay":replay_info}
+        outcome = {"status":"completed", "result":public_result, "metrics":stats,
+                   "transcript_sha256":transcript.hexdigest()}
+        if replay is not None:
+            outcome["replay"] = replay.export(folder, public_result, result["command_attempts"])
+        return outcome
     except BotFault as exc:
-        return {"status":"bot_fault", "fault":{"code":exc.code, "seat":exc.seat}, "metrics":stats}
+        return {"status":"bot_fault", "fault":{"code":exc.code, "seat":exc.seat, "tick":fault_tick}, "metrics":stats}
     finally:
+        for s, elapsed in zip(stats, samples, strict=True):
+            s["decision_percentiles_ns"] = decision_percentiles(elapsed)
         for bot in seats:
             if bot.diagnostics:
                 (folder / f"seat-{bot.seat}.log").write_bytes(bot.diagnostics[:LIMITS["stderr_bytes"]])

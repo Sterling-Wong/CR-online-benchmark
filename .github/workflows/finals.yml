@@ -1,0 +1,111 @@
+name: Season finals
+on:
+  schedule:
+    - cron: '0 3 1 * *'
+  workflow_dispatch:
+    inputs:
+      season:
+        description: Season to play
+        required: true
+        type: choice
+        options: [s2-deckbuild, s1-preview]
+permissions:
+  contents: read
+env:
+  HISTORY_RELEASE: cr-benchmark-history-v1
+  RUNTIME_RELEASE: cr-hosted-runtime-v1
+jobs:
+  plan:
+    if: github.ref_name == 'main' && vars.CR_BENCH_RUNNER_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEASON: ${{ inputs.season || 's2-deckbuild' }}
+        run: |
+          export CR_BENCH_RUNTIME="$RUNNER_TEMP/history"
+          bash .github/scripts/restore-history.sh
+          python3 -m referee.finals plan --event "$GITHUB_RUN_ID" --season "$SEASON" --output "$RUNNER_TEMP/final.json"
+          jq -r '"status="+.status' "$RUNNER_TEMP/final.json" >> "$GITHUB_OUTPUT"
+          jq -r '.reason // (.games | length | tostring + " games")' "$RUNNER_TEMP/final.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: finals-plan
+          path: ${{ runner.temp }}/final.json
+          overwrite: true
+  evaluate:
+    needs: plan
+    if: needs.plan.outputs.status == 'scheduled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: finals-plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/crforge
+          key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/prepare-hosted.sh
+      - env:
+          IDX: ${{ matrix.shard }}
+        run: |
+          export LEDGER="$RUNNER_TEMP/ledger"
+          "$CR_BENCH_PYTHON" -m referee.finals evaluate --plan "$RUNNER_TEMP/plan/final.json" --runtime "$LEDGER" --shard "$IDX/6"
+          python3 - <<'PY'
+          import json, os, shutil
+          from pathlib import Path
+          from referee import replay
+          for path in Path(os.environ["LEDGER"]).glob("matches/*/receipt.json"):
+              receipt = json.loads(path.read_bytes())
+              dest = Path(os.environ["RUNNER_TEMP"]) / "public" / "matches" / receipt["match_id"]
+              dest.mkdir(parents=True)
+              shutil.copyfile(path, dest / path.name)
+              if receipt["spec"]["replay_public"] and "replay" in receipt:
+                  shutil.copyfile(path.parent / replay.FILE, dest / replay.FILE)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: finals-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/public/
+          overwrite: true
+          retention-days: 3
+  publish:
+    needs: evaluate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: finals-plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: finals-shard-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/public
+      - run: python3 -m referee.finals publish --plan "$RUNNER_TEMP/plan/final.json" --runtime "$RUNNER_TEMP/public" --output "$RUNNER_TEMP/site"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: finals-matrix-and-replays
+          path: ${{ runner.temp }}/site
+          overwrite: true

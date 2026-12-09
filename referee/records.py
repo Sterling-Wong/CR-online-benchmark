@@ -79,7 +79,8 @@ def read_receipt(path):
     return {**payload, "sha256": checksum}
 
 
-def publish(runtime, output, season=portal.PREVIEW_SEASON):
+def publish(runtime, output, season=portal.PREVIEW_SEASON, *, boards=None):
+    from .history import series_for
     from .replay import publish_replay
 
     if season not in portal.SEASONS:
@@ -91,6 +92,20 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON):
             job = json.loads(path.read_bytes())
             if portal.published_season(job) == season:
                 jobs.append(portal.version_record(job))
+        # Only complete stages become visible as submission versions.
+        known = {(job.get("pr"), job.get("commit")): job for job in jobs}
+        public_schedule = set()
+        for stage in ("preview", "merged"):
+            for manifest in series_for(runtime, stage):
+                version = manifest["version"]
+                if portal.published_season(version) != season:
+                    continue
+                public_schedule.update(game["match_id"] for game in manifest["games"])
+                first = manifest["games"][0]
+                known[version["pr"], version["commit"]] = {
+                    **version, "match_id": first["match_id"], "status": "completed", "stage": stage,
+                }
+        jobs = list(known.values())
         entries = portal.operations(ROOT / "seasons" / season / "operations.json")
         withdrawn = portal.withdrawn_matches(entries)
         fields = ("match_id", "status", "a", "a_version", "b", "b_version", "deck_a", "deck_b",
@@ -111,6 +126,8 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON):
             if portal.published_season(spec) != season:
                 continue
             mid = receipt["match_id"]
+            if spec.get("competition", {}).get("phase") in ("pr", "full") and mid not in public_schedule:
+                continue
             replay = publish_replay(runtime, output, receipt)
             match = portal.match_record(receipt, replay)
             match["withdrawn"] = mid in withdrawn
@@ -141,12 +158,18 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON):
         atomic(output / "matches.csv", buf.getvalue().encode(), public=True)
         write(output / "versions.json", jobs, public=True)
         atomic(output / "index.html", template.replace("<!--data-->",
-               portal.html_data(season, matches, jobs, entries)).encode(), public=True)
+               portal.html_data(season, matches, jobs, entries, boards)).encode(), public=True)
 
 
-def publish_site(runtime, root):
-    publish(runtime, root, season=portal.PREVIEW_SEASON)
-    publish(runtime, root / "s2-deckbuild", season="s2-deckbuild")
+def publish_site(runtime, root, *, leaderboard_path=None):
+    boards = portal.leaderboard(runtime)
+    publish(runtime, root, season=portal.PREVIEW_SEASON, boards=boards)
+    publish(runtime, root / "s2-deckbuild", season="s2-deckbuild", boards=boards)
+    write(root / "leaderboard.json", boards, public=True)
+    markdown = portal.markdown(boards).encode()
+    atomic(root / "LEADERBOARD.md", markdown, public=True)
+    if leaderboard_path is not None and leaderboard_path.resolve() != (root / "LEADERBOARD.md").resolve():
+        atomic(leaderboard_path, markdown, public=True)
 
 
 if __name__ == "__main__":
@@ -155,12 +178,15 @@ if __name__ == "__main__":
     parser.add_argument("--season", choices=portal.SEASONS)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--site", type=Path, help="publish the S1 root and the S2 subdirectory")
+    parser.add_argument("--leaderboard", type=Path, help="also write a repository Markdown snapshot")
     args = parser.parse_args()
     if args.site is not None:
         if args.output is not None or args.season is not None:
             parser.error("--site cannot be combined with --season or --output")
-        publish_site(RUNTIME, args.site)
+        publish_site(RUNTIME, args.site, leaderboard_path=args.leaderboard)
     else:
+        if args.leaderboard is not None:
+            parser.error("--leaderboard requires --site")
         season = args.season or portal.PREVIEW_SEASON
         root = ROOT / "results" / portal.PREVIEW_SEASON
         default = root if season == portal.PREVIEW_SEASON else root / season

@@ -1,0 +1,14 @@
+{
+  "name": "s2-five-deck",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "CR Online Benchmark starter template",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "human+ai",
+  "model": "Codex",
+  "tool": "Codex",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Selects legal plays from the public hand."
+}

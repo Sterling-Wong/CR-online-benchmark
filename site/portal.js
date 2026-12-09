@@ -109,8 +109,8 @@ function chooseTrack() {
 }
 
 const track = chooseTrack();
-const trackMatches = data.matches.filter((match) => match.track === track);
-const trackVersions = data.versions.filter((bot) => versionTrack(bot) === track);
+const trackMatches = data.matches.filter((match) => track === "all" || match.track === track);
+const trackVersions = data.versions.filter((bot) => track === "all" || versionTrack(bot) === track);
 
 function botButton(bot) {
   if (!bot.id) return botName(bot);
@@ -150,7 +150,8 @@ function botPasses(bot, query, matchId = "") {
 }
 
 function isScored(match) {
-  return match.status === "completed" && !match.withdrawn;
+  return (match.status === "completed" || (match.status === "bot_fault" && match.competition)) &&
+    !match.withdrawn;
 }
 
 function addOutcome(counts, key, match, seat) {
@@ -182,7 +183,8 @@ function renderVersions(versions) {
       `#${version.pr}`
     ) : "—";
     const match = matchesById.get(version.match_id);
-    const state = compileStates[match?.fault] || states[version.status] || version.status;
+    const stage = {preview: "标准档已完成", merged: "完整档已归档"}[version.stage];
+    const state = stage || compileStates[match?.fault] || states[version.status] || version.status;
     rows.push([pr, botButton(version), version.slug || "—", version.method || "未记录",
       shaLink(version.commit), match?.withdrawn ? `${state} · 已撤榜` : state,
       receiptLink(version.match_id)]);
@@ -199,6 +201,13 @@ function renderProfile(versions, matches, query) {
   const title = $("profile-title");
   title.tabIndex = -1;
   title.textContent = botLabel(id);
+
+  const selected = [...versions].sort(compareVersions).at(-1) || bots.get(id);
+  $("profile-description").textContent = selected?.description || "";
+  $("profile-description").hidden = !selected?.description;
+  $("notes-text").textContent = selected?.notes || "";
+  $("profile-notes").hidden = !selected?.notes;
+  renderCompetitionProfile(id, query);
 
   const versionCounts = new Map();
   const deckCounts = new Map();
@@ -276,7 +285,7 @@ function replayButton(replay) {
 
 function renderMatches(matches) {
   const rows = matches.map((match) => {
-    const winner = match.status !== "completed" ? "—" :
+    const winner = !isScored(match) ? "—" :
       match.winner === null ? "平局" : match.winner === 0 ? "A 席" : "B 席";
     return [receiptLink(match.id, match.id.slice(0, 12)), botButton(match.bots[0]),
       match.decks[0].id, botButton(match.bots[1]), match.decks[1].id,
@@ -311,11 +320,14 @@ function render() {
 
 document.title = `${data.title} · CR Benchmark`;
 $("season-title").textContent = data.title;
-const seasonLink = $("switch-season");
-seasonLink.textContent = data.season === "s1-preview" ? "S2 自组卡组" : "S1 公开试跑";
-const seasonLocation = data.season === "s1-preview" ? "s2-deckbuild/index.html" : "../index.html";
-seasonLink.href = `${seasonLocation}?track=${track}`;
-seasonLink.hidden = false;
+const currentSeason = data.season === "s1-preview" ? "s1" : "s2";
+const seasonLocation = (season) => season === currentSeason ? "index.html" :
+  season === "s2" ? "s2-deckbuild/index.html" : "../index.html";
+$("download-board").href = currentSeason === "s1" ? "LEADERBOARD.md" : "../LEADERBOARD.md";
+for (const item of $("archives").querySelectorAll("[data-season]")) {
+  item.href = seasonLocation(item.dataset.season) + "?board=" + item.dataset.season + "#archives";
+  if (item.dataset.season === currentSeason) item.setAttribute("aria-current", "page");
+}
 for (const item of trackLinks) {
   if (item.dataset.track === track) item.setAttribute("aria-current", "page");
 }
@@ -329,6 +341,9 @@ const entries = [...trackVersions, ...trackMatches.flatMap((match) => match.bots
 const methods = new Map(entries.map((bot) => [methodKey(bot.method), bot.method || "未记录"]));
 for (const [key, value] of methods) appendOption(methodSelect, key, value);
 queryInput.value = search.get("version") || "";
+const profileBot = search.get("bot");
+if (profileBot && bots.has(profileBot)) botSelect.value = profileBot;
+initBoards();
 $("replay-close").addEventListener("click", () => {
   $("replay-frame").removeAttribute("src");
   $("replay-panel").hidden = true;
@@ -337,3 +352,83 @@ $("replay-close").addEventListener("click", () => {
 for (const control of [botSelect, methodSelect, queryInput]) control.addEventListener("input", render);
 render();
 renderOperations();
+
+function percent(value) {
+  return value == null ? "—" : (value * 100).toFixed(1) + "%";
+}
+
+function ratingText(row) {
+  if (!row || row.rating == null) return "—";
+  const score = Math.round(row.rating);
+  return row.low == null || row.high == null ? String(score) :
+    score + " (" + Math.round(row.low) + ", " + Math.round(row.high) + ")";
+}
+
+function profileLink(row, board) {
+  const season = board === "overall" ? (row.s2 ? "s2" : "s1") : board;
+  const version = row[season]?.version || row.version;
+  const params = new URLSearchParams({board, track: "all", bot: row.id, version: version.commit});
+  return link(seasonLocation(season) + "?" + params + "#profile", botName(version));
+}
+
+function initBoards() {
+  const titles = {overall: "总榜", s1: "S1 固定卡组榜", s2: "S2 决斗榜"};
+  const requested = search.get("board");
+  const board = Object.hasOwn(titles, requested) ? requested : currentSeason === "s2" ? "s2" : "overall";
+  const rows = data.leaderboard[board] || [];
+  $("board-title").textContent = titles[board];
+  $("single-season").hidden = board !== "overall";
+  const trackControl = $("board-track"), toolControl = $("board-tool"), single = $("board-single");
+  const tools = (version) => [version.model, version.tool].filter(Boolean);
+  const options = new Set(rows.flatMap((row) => tools(row.version)));
+  for (const value of [...options].sort()) appendOption(toolControl, value, value);
+
+  function renderBoard() {
+    const grid = $("leaderboard");
+    grid.replaceChildren();
+    const filtered = rows.filter((row) =>
+      (row.rank != null || single.checked) &&
+      (!trackControl.value || row.version.track === trackControl.value) &&
+      (!toolControl.value || tools(row.version).includes(toolControl.value)));
+    const columns = ["名次", "选手", "作者", "赛道", "模型与工具", "阵容", "BT 实力值（95% CI）", "胜率", "日期（UTC）"];
+    if (board === "overall") columns.splice(7, 0, "S1", "S2");
+    table(grid, columns, filtered.map((row) => {
+      const version = row.version;
+      const cells = [row.rank == null ? "单科参照" : String(row.rank), profileLink(row, board),
+        version.author, version.track === "code" ? "手写 C++" : "ONNX 模型",
+        tools(version).join(" · ") || "—", row.lineup_label || "—", ratingText(row),
+        percent(row.win_rate), new Date(row.updated_at * 1000).toISOString().slice(0, 10)];
+      if (board === "overall") cells.splice(7, 0, ratingText(row.s1), ratingText(row.s2));
+      return cells;
+    }));
+  }
+
+  for (const item of $("boards").querySelectorAll("[data-board]")) {
+    if (item.dataset.board === board) item.setAttribute("aria-current", "page");
+  }
+  for (const control of [trackControl, toolControl, single]) control.addEventListener("input", renderBoard);
+  renderBoard();
+}
+
+function renderCompetitionProfile(id, query) {
+  const parent = $("profile-competition");
+  parent.replaceChildren();
+  const board = data.leaderboard[currentSeason] || [];
+  const entry = board.find((row) => row.id === id && (!query ||
+    [row.version.commit, row.version.sha256, row.version.name, row.version.author]
+      .some((value) => value.toLowerCase().includes(query))));
+  if (!entry?.lineup) return;
+
+  parent.append(node("h3", "出战阵容 " + entry.lineup_label));
+  const towers = {159000000: "公主塔", 159000001: "炮手", 159000002: "匕首公爵夫人", 159000004: "皇家厨师"};
+  table(parent, ["阵容槽", "卡组", "塔兵", "胜／负／平", "胜率"], entry.lineup.map((deck) =>
+    [String(deck.slot + 1), deck.cards.join(" · "), towers[deck.tower] || String(deck.tower ?? "—"),
+      totals(deck.games), percent(deck.win_rate)]));
+  parent.append(node("h3", "对 S1 流派战绩"));
+  table(parent, ["流派", "胜／负／平", "胜率"], entry.archetypes.map((item) =>
+    [[item.id, item.name].filter(Boolean).join(" "), totals(item.games), percent(item.win_rate)]));
+  parent.append(node("h3", "决斗系列赛"));
+  table(parent, ["系列赛", "对手", "系列赛结果", "胜／负／平"], entry.series.map((item) =>
+    [item.series, item.opponent, item.games[0] === item.games[1] ? "平局" :
+      item.games[0] > item.games[1] ? "胜" : "负", totals(item.games)]));
+}

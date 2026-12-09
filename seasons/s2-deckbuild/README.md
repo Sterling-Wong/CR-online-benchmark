@@ -18,7 +18,7 @@
 
     mkdir -p submissions/alice__deckbot
     cp workspace/cpp/template.cpp submissions/alice__deckbot/bot.cpp
-    cp bots/weak/meta.json submissions/alice__deckbot/meta.json
+    cp submissions/_example/s1-code/meta.json submissions/alice__deckbot/meta.json
     cp seasons/s2-deckbuild/example-decks.json submissions/alice__deckbot/decks.json
     python workspace/check.py submissions/alice__deckbot --author alice --smoke
     python workspace/challenge.py submissions/alice__deckbot --fast --workers 2

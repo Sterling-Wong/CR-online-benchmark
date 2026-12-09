@@ -12,7 +12,7 @@ from unittest.mock import patch
 from engine.runtime import distribution_path
 from engine.season import load_decks
 from referee.protocol import PROTOCOL, SeatProtocol, validate_action
-from tests.test_engine_crforge import FIXTURE_STEP, WAIT
+from tests.test_engine_crforge import FIXTURE, FIXTURE_STEP, WAIT
 from workspace import check
 from workspace.sdk.cr_benchmark import events_since, legal_cells
 
@@ -68,21 +68,27 @@ class ContestantCheckTests(unittest.TestCase):
     def test_smoke_prefers_docker_and_can_use_host_python(self):
         for local in (False, True):
             with self.subTest(local=local), patch.object(
-                check, "evaluate", return_value={"match_id": "example", "status": "completed"}
+                check, "evaluate_many", return_value=[{"match_id": "example", "status": "completed"}] * 4
             ) as evaluate:
                 flags = ["--smoke", "--local"] if local else ["--smoke"]
                 self.assertEqual(check.main([str(self.package), *flags]), 0)
                 self.assertEqual(evaluate.call_args.kwargs, {"local": local, "season": "s1-preview"})
+                jobs = list(evaluate.call_args.args[0])
+                self.assertEqual(len(jobs), 4)
+                self.assertEqual([job[3]["competition"]["challenger_seat"] for job in jobs], [0, 1, 0, 1])
 
     def test_s2_package_uses_deckbuild_for_smoke(self):
         (self.package / "deck.json").write_bytes((ROOT / "seasons/s2-deckbuild/example-deck.json").read_bytes())
-        with patch.object(check, "evaluate", return_value={"match_id": "example", "status": "completed"}) as evaluate:
+        result = [{"match_id": "example", "status": "completed"}] * 4
+        with patch.object(check, "evaluate_many", return_value=result) as evaluate:
             self.assertEqual(check.main([str(self.package), "--smoke", "--local"]), 0)
             self.assertEqual(evaluate.call_args.kwargs, {"local": True, "season": "s2-deckbuild"})
+            self.assertTrue(all(any(type(choice) is int for choice in job[1])
+                                for job in evaluate.call_args.args[0]))
 
     def test_smoke_reports_bot_fault_code(self):
         result = {"match_id": "example", "status": "bot_fault", "fault": {"seat": 0, "code": "illegal_action"}}
-        with patch.object(check, "evaluate", return_value=result):
+        with patch.object(check, "evaluate_many", return_value=[result]):
             self.assertEqual(check.main([str(self.package), "--smoke"]), 1)
         self.assertIn("seat 0: illegal_action", self.stderr.getvalue())
 
@@ -114,7 +120,7 @@ class ContestantDocumentationTests(unittest.TestCase):
         self.assertSetEqual(set(rows), cards)
         for deck in decks.values():
             for entry in deck["sp"]:
-                _, _, _, evolution, ability = rows[entry["d"]]
+                _, _, _, evolution, ability, *_ = rows[entry["d"]]
                 if entry.get("el") == 1:
                     self.assertEqual(evolution, "有")
                 if entry.get("el") == 2:
@@ -125,7 +131,7 @@ class ContestantDocumentationTests(unittest.TestCase):
         from engine.match import Game
 
         protocol = SeatProtocol(1)
-        with Game("p03", "p19", 160635801, episode_id="fixed-seed") as game:
+        with Game(*FIXTURE["opening_decks"], 160635801, episode_id="fixed-seed") as game:
             while True:
                 observation = protocol.observation(game.views()[1])
                 tick = observation["tick"]

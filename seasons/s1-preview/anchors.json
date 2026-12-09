@@ -1,0 +1,11 @@
+{
+  "schema": "cr.anchors.v1",
+  "reference": "weak",
+  "salt": "cr-benchmark-16.635.8-s1.v1",
+  "anchors": [
+    {"id": "weak", "package": "bots/weak", "rating": 0},
+    {"id": "mid", "package": "bots/mid", "rating": null},
+    {"id": "strong", "package": "bots/strong", "rating": null},
+    {"id": "moonlight_ppo_basic_128", "package": "bots/moonlight_ppo_basic_128", "rating": null}
+  ]
+}

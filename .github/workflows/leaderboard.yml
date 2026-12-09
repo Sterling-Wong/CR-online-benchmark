@@ -1,0 +1,17 @@
+name: Complete merged submission
+on:
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+permissions:
+  contents: read
+jobs:
+  ranked:
+    if: github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'benchmark-approved') && vars.CR_BENCH_RUNNER_ENABLED == 'true'
+    uses: ./.github/workflows/ranked.yml
+    with:
+      stage: merged
+    permissions:
+      contents: write
+      pages: write
+      id-token: write

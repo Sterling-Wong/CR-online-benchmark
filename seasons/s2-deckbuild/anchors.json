@@ -1,0 +1,10 @@
+{
+  "schema": "cr.anchors.v1",
+  "reference": "weak",
+  "salt": "cr-benchmark-16.635.8-s2.v1",
+  "anchors": [
+    {"id": "weak-duel", "package": "bots/weak", "rating": null, "lineup": "seasons/s2-deckbuild/example-deck.json"},
+    {"id": "mid-duel", "package": "bots/mid", "rating": null, "lineup": "seasons/s2-deckbuild/example-deck.json"},
+    {"id": "strong-duel", "package": "bots/strong", "rating": null, "lineup": "seasons/s2-deckbuild/example-deck.json"}
+  ]
+}
