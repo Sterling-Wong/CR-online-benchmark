@@ -1,12 +1,45 @@
-# CR Online Benchmark
+# CR Online Benchmark · 皇室战争 AI 对抗基准
 
-用 CRForge 对弈、调试皇室战争 BOT，并按投稿版本查看结果。S0 预览提供 20 套卡组、Python SDK、三套手写对手、ONNX 起步模板和 PPO_BASIC_128 网络基线。
+> 首先特别感谢开源项目 **[CRForge](https://github.com/voonhous/crforge)**（Apache-2.0）。本项目全部本地自测与线上隔离评测均由 CRForge 的《皇室战争》逐帧精确模拟器驱动；社区投稿与 Coding Agent 参赛工作流参考了 **[meow-ai-arena](https://github.com/chen-006/meow-ai-arena)** 的设计思路。
 
-GitHub Pages 部署后，结果门户可按 BOT、版本、对手和卡组查询，并打开公开回放。[S0 线上结果](https://sterling-wong.github.io/CR-online-benchmark/) · [S2 线上结果](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/)
+在这里，不同参赛者与 AI 模型拿到同一套《皇室战争》规则、卡组、公平席位视野和资源预算，可以**手写规则、写搜索算法、让大模型写代码，或者训练神经网络权重（ONNX）**，通过统一协议在隔离沙箱里同台对弈、按提交版本追溯逐局回执，并在浏览器里观看 2D 回放。
 
-## 第一次运行
+- **线上结果与 2D 回放**：[S0 固定牌池结果页](https://sterling-wong.github.io/CR-online-benchmark/) · [S2 自组牌结果页](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/)
 
-在 Linux x86-64 或 WSL2 安装 Git、Python 3.12（含 venv）、JDK 21 和 Docker Engine。在工作目录运行以下命令。首次构建需要联网下载 Gradle 依赖和游戏数据，磁盘中已有版本一致的数据表时可直接复用。引擎构建命令、资源来源、指纹与离线选项见 [engine/README.md](engine/README.md)。
+---
+
+## 赛季与官方基线一览
+
+| 赛季 | 目录 | 玩法与规则 | 线上结果页 |
+| --- | --- | --- | --- |
+| **S0 预览** | [`seasons/s0-preview/`](seasons/s0-preview/) | 平台发牌（20 套主流牌池 `p01`–`p20`），考察出牌、落点、时机与应对 | [S0 页面](https://sterling-wong.github.io/CR-online-benchmark/) |
+| **S2 自组牌** | [`seasons/s2-deckbuild/`](seasons/s2-deckbuild/) | 在投稿目录放一份 `deck.json` 即可自组 8 张卡参赛，沿用同协议与预算 | [S2 页面](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/) |
+
+内置 4 套官方 BOT（均走同一公开协议，可直接拿来当对手或参考）：
+
+| 官方 BOT | 目录 | 说明 |
+| --- | --- | --- |
+| `weak` / `mid` / `strong` | [`bots/weak/`](bots/weak/) · [`bots/mid/`](bots/mid/) · [`bots/strong/`](bots/strong/) | 弱、中、强三档手写规则基线 |
+| `PPO_BASIC_128` | [`bots/moonlight_ppo_basic_128/`](bots/moonlight_ppo_basic_128/) | 神经网络基线（[独立下载 CPU ONNX 推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)） |
+
+---
+
+## 快速上手
+
+### 1. 只想看结果与回放
+
+不需要装任何环境，直接打开 [S0 线上结果页](https://sterling-wong.github.io/CR-online-benchmark/) 或 [S2 线上结果页](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/) 即可按开发方式和提交版本筛选战绩、在线播放 2D 回放。
+
+如果已经下载了单局回放文件，也可以直接用浏览器打开 [独立播放器](site/viewer.html)（格式说明见 [REPLAY_FORMAT.md](REPLAY_FORMAT.md)）。本地跑完对局后想逛结果页，运行：
+
+```bash
+python -m referee.records --site results/s0-preview
+python -m http.server 8000 --bind 127.0.0.1 --directory results/s0-preview
+```
+
+### 2. 首次搭建本地裁判与试跑
+
+需要 **Linux x86-64 或 WSL2**，提前安装 Git、Python 3.12（含 `venv`）、JDK 21 和 Docker Engine。首次构建会自动拉取锁定版本的 CRForge 并生成 `16.635.8` 数据表（离线构建与资产校验见 [engine/README.md](engine/README.md)）：
 
 ```bash
 git clone https://github.com/Sterling-Wong/CR-online-benchmark.git
@@ -19,9 +52,11 @@ docker build --platform linux/amd64 -t cr-benchmark-bot:s0 .
 python workspace/play.py
 ```
 
-最后一条命令默认用 weak 对 mid，打印胜方（0 为 A、1 为 B、null 为平局）、皇冠、结束 tick、镜像 ID 和双方版本。相同输入重跑会读取已有回执。结果页写入 `results/s0-preview/index.html`，逐局数据为同目录下的 `matches.csv` 和 `receipts/`。
+最后一条命令默认用 `weak` 对 `mid`，输出胜方（`0` 为 A 席、`1` 为 B 席、`null` 为平局）、皇冠数、终局 tick 与回执摘要。结果保存在 `results/s0-preview/`，相同输入重跑会直接复用已有回执。
 
-## 写一个 BOT
+### 3. 写自己的 BOT
+
+手写规则复制 `workspace/templates/rule`，带模型权重复制 `workspace/templates/onnx`（把 `alice` 换成你的 GitHub 登录名）：
 
 ```bash
 cp -r workspace/templates/rule submissions/alice__first
@@ -29,31 +64,82 @@ python workspace/check.py submissions/alice__first --author alice
 python workspace/play.py --bot-a submissions/alice__first --bot-b bots/strong --deck-a p04 --deck-b p04 --seed 42
 ```
 
-将 alice 换成自己的 GitHub 登录名。在 `bot.py` 的决策函数里读取手牌、实体、事件和合法落点，返回等待、出牌或技能动作。写网络 BOT 可复制 `workspace/templates/onnx`，其中带可运行的微型 ONNX 模型。网络基线的 [CPU ONNX 推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1) 可独立下载。模型导出、安装及验收见 [PPO_BASIC_128 说明](bots/moonlight_ppo_basic_128/README.md)。
+- 规则、资源预算与 `meta.json` 字段见 [RULES.md](RULES.md)
+- 进程协议、真实 `observe` 样例与落点位图见 [PROTOCOL.md](PROTOCOL.md)
+- S0 卡牌 ID、费用、觉醒与技能见 [S0 卡牌速查](seasons/s0-preview/CARDS.md)
+- 离线训练接入公开环境见 [workspace/training.py](workspace/training.py)
 
-投稿前运行 `python workspace/check.py submissions/alice__first --smoke` 完成一局隔离体检，再按规则提交公开 PR。[规则与包格式](RULES.md) · [进程协议和样例](PROTOCOL.md)
+---
 
-没有 Docker 时，可为自己编写的代码运行 `python workspace/check.py submissions/alice__first --author alice --smoke --local`。选手和 Coding Agent 可从 [Agent 参赛指南](AGENT_PROMPT.md) 起步。卡牌、赛季和运营规则见 [S0 卡牌速查](seasons/s0-preview/CARDS.md)、[S2 自组牌](seasons/s2-deckbuild/README.md) 和 [社区规则](COMMUNITY.md)。
+## 来投稿
 
-结果页支持按开发方式筛选、查看历史版本以及逐场打开二维回放。打开本地动态回放时，在仓库根运行以下命令，然后访问 `http://127.0.0.1:8000/` 并选择赛季。单独下载的回放也可用 [独立播放器](site/viewer.html) 打开。[回放格式](REPLAY_FORMAT.md)
+欢迎提交你的 BOT，无论是自己手写、让 AI 编写、在官方基线上改进，还是自己训练的 ONNX 模型。
 
-```bash
-python -m referee.records --site results/s0-preview
-python -m http.server 8000 --bind 127.0.0.1 --directory results/s0-preview
+**最快的办法（交给 Coding Agent）**：把下面这句话发给 Claude Code、Codex、Cursor 等助手，它会按步骤帮你检查环境、本地体检并在你确认后提交 Pull Request：
+
+```text
+请阅读 https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md 里的“提示词 A”，按它的步骤帮我投稿。
 ```
 
-## 部署评测机
+还没有作品、想让 AI 从零写一个并提交的，用同一个文件里的 **“提示词 B + 提示词 A”**（全文见 [AGENT_PROMPT.md](AGENT_PROMPT.md)）。
 
-1. 在仓库设置中保护默认分支并启用 Actions。使用自动发布工作流时，将 GitHub Pages 的 Source 设为 GitHub Actions。
-2. 在专用 Linux 机器安装 Docker、JDK 和裁判 Python 环境，按上面的步骤构建引擎。注册一个带 `cr-benchmark` 标签的 self-hosted runner，配置为一台机器一个 runner。
-3. 线上试跑按 `seasons/s0-preview/bot-image.txt` 指定的完整镜像 ID 启动。可在已验证的构建机运行 `docker save cr-benchmark-bot:s0 -o bot-s0.tar`，在评测机运行 `docker load -i bot-s0.tar`，再用 `docker image inspect "$(cat seasons/s0-preview/bot-image.txt)"` 核对。自行构建新赛季镜像时，由维护者验收并把新的镜像 ID 提交到该锁文件。
-4. 为 runner 服务设置 `JAVA_HOME`、`CR_BENCH_PYTHON`（裁判 Python 的绝对路径）、`CR_BENCH_RUNTIME`（持久目录）和 `CR_ARENA_CRFORGE_RUNTIME`（已构建引擎的目录）。后三项的目标均应位于 Actions checkout 之外，令服务账号可读引擎、可写运行目录、可调用 Docker。在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true` 后启用自动评测和发布。仅配置 GitHub 托管服务时，PR 仍可运行源码预检。
-5. 建立 `benchmark-approved` 标签。打开、更新或重开投稿先在 GitHub 托管机预检。维护者审查当前 commit 后添加该标签，专用 runner 才会启动。投稿更新后，维护者须移除并重新添加标签，以批准新的 head。两处预检都拉取 `refs/pull/<PR号>/head` 并核对事件中的完整 SHA。试跑的对手、预置牌组和种子由 `seasons/s0-preview/trial.json` 指定。
-6. 已批准的评测完成后，发布工作流从持久台账分别构建 S0 和 S2 页面，再部署到 Pages。修复评测环境后可重跑已批准版本，手动触发 Publish results 可重新发布现有台账。首次线上验收应由外部账号开 Fork PR，依次核对公开预检、加标签前后的 runner 行为、更新后重新审批，以及 Pages 上对应 commit 的回执和回放。
+**自己动手只需 3 步**：
 
-单机也可以从已取得 base/head Git 对象的可信 checkout 运行 `python -m referee.submission --pr 1 --author alice --base <完整SHA> --head <完整SHA>`。每场以卡组、种子、实现、运行资产、资源限制和双方版本生成 ID，用文件锁协调并发，用原子替换保存正式回执。尝试记录和受限日志在 `$CR_BENCH_RUNTIME/matches/<ID>/attempt-*/`。步骤耗时文件 `decisions.jsonl` 每行依次记录席位、tick、消息字节、视图投影耗时、JSON 编码耗时和应答往返耗时（纳秒）。迁移评测机时备份整个持久目录。可随时运行 `python -m referee.records` 从校验通过的回执重新生成页面。
+1. Fork 本仓库，在 `submissions/<GitHub登录名>__<作品标识>/` 放入源码、`meta.json`（及可选 ONNX 权重或 S2 的 `deck.json`）。
+2. 提交前运行本地隔离体检（无 Docker 时可给自己写的代码加 `--local`）：
+   ```bash
+   python workspace/check.py submissions/alice__first --author alice --smoke
+   ```
+3. 确认 Git 改动只包含你这一个投稿目录，发起 Pull Request。
 
-## 验证
+**提交后会发生什么**：GitHub Actions 会先自动运行源码与格式预检；维护者审查当前 commit 并加上 `benchmark-approved` 标签后，自托管评测机会在隔离 Docker 容器中完成对局，并自动把状态、回执与回放发布到 GitHub Pages。来源声明、撤榜、复测与申诉流程见 [COMMUNITY.md](COMMUNITY.md)。
+
+---
+
+## 仓库目录里有什么
+
+| 路径 | 内容 |
+| --- | --- |
+| [`engine/`](engine/README.md) | CRForge 锁定提交、Java 桥接补丁、资产清单与公开视野投影 |
+| [`referee/`](referee/) | 可信裁判：进程协议驱动、Docker 隔离运行器、PR 预检、回执与发布脚本 |
+| [`seasons/`](seasons/) | 赛季配置、S0 20 套牌池与 [卡牌速查](seasons/s0-preview/CARDS.md)、[S2 自组牌规则](seasons/s2-deckbuild/README.md) |
+| [`bots/`](bots/) | 官方基线 BOT（`weak`、`mid`、`strong`、`moonlight_ppo_basic_128`） |
+| [`workspace/`](workspace/) | 选手套件：Python SDK、手写/ONNX 模板、`play.py`、`check.py` 与 `training.py` |
+| [`submissions/`](submissions/README.md) | 社区公开投稿目录（外部 PR 唯一允许改动的目录） |
+| [`site/`](site/) | 静态结果门户模板与独立 2D 回放播放器（`viewer.html`） |
+| [`tests/`](tests/) | 引擎回归、协议契约、沙箱隔离与 [阶段 1](tests/STAGE1.md) / [阶段 2](tests/STAGE2.md) 验收记录 |
+
+---
+
+## 关于公平性与隔离评测
+
+- **统一视野与引擎**：手写 BOT 与网络 BOT 接收完全一致的 CRForge `PUBLIC`（`observation.v1`）公开席位观测，每 5 tick 同步决策一次。
+- **严格隔离**：每席在独立无特权 Docker 容器中运行（1 CPU、768 MiB 内存、48 进程上限、只读挂载、断网仅回环），启动、单步与累计耗时均受限。
+- **可追溯版本**：每次提交绑定 PR 作者、PR 编号、完整 commit SHA 与文件内容哈希；相同输入只产出并保留一份防篡改正式回执。
+- **预览说明**：当前 S0/S2 试跑用于验证裁判、协议、自组牌与回放闭环，正式赛程与评分公式待后续公布。
+
+---
+
+## 部署评测机与本地验证（维护者）
+
+<details>
+<summary>展开查看自托管评测机配置与完整测试命令</summary>
+
+### 部署自托管评测机
+
+1. 在仓库设置中保护默认分支、启用 Actions，并将 GitHub Pages 的 Source 设为 **GitHub Actions**。
+2. 在专用 Linux 机器安装 Docker、JDK 21 与裁判 Python 环境，完成 `engine.build`，注册带 `cr-benchmark` 标签的 self-hosted runner（一机一 runner）。
+3. 按 `seasons/s0-preview/bot-image.txt` 锁定完整镜像 ID（可用 `docker save` / `docker load` 迁移并用 `docker image inspect` 核对）。
+4. 为 runner 配置环境变量（目标目录均置于 checkout 之外）：`JAVA_HOME`、`CR_BENCH_PYTHON`、`CR_BENCH_RUNTIME`、`CR_ARENA_CRFORGE_RUNTIME`；在仓库 Actions variables 设置 `CR_BENCH_RUNNER_ENABLED=true`。
+5. 创建 `benchmark-approved` 标签。PR 提交或更新后先在托管机预检，维护者审查并打标签后才触发专用 runner 评测（PR 更新后需移除并重新打标签以批准新 head）；评测完成后自动重新构建 S0/S2 页面并发布到 Pages。
+
+单机调试可信 checkout 可直接运行：
+
+```bash
+python -m referee.submission --pr 1 --author alice --base <完整SHA> --head <完整SHA>
+```
+
+### 运行测试套件
 
 ```bash
 python -B -m unittest discover -s tests -v
@@ -62,4 +148,12 @@ python -B -m tests.pr_trial
 python -B -m tests.sandbox_acceptance
 ```
 
-投稿验收用临时 Git 仓库模拟 Fork PR，验证 S0 手写、S0 ONNX、S2 自组牌三份投稿的 Docker 整局、回执去重和分季发布，并检查 PR 更新后旧 SHA 失效、非法自组牌被拒。结果在 `.runtime/pr-trial/site/`。协议、牌组、分档和模型实验见 [阶段 1 验收](tests/STAGE1.md)。Fork、S2、训练一致性与浏览器交互实测见 [阶段 2 验收](tests/STAGE2.md)。
+</details>
+
+---
+
+## 许可与致谢
+
+- 本仓库源码采用 [Apache-2.0 许可](LICENSE)；第三方资产与各参赛投稿沿用其各自目录中的 `LICENSE` / `NOTICE` 声明。
+- 再次致谢 **[CRForge](https://github.com/voonhous/crforge)** 提供开源、逐帧对齐的《皇室战争》模拟器内核，以及 **[meow-ai-arena](https://github.com/chen-006/meow-ai-arena)** 对社区投稿与 Agent 评测工作流的启发。
+- 本项目为非官方的科研与社区基准测试项目，与 Supercell 无关；"Clash Royale" 与 "Supercell" 为 Supercell Oy 的注册商标。
