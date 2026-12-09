@@ -45,3 +45,7 @@
 正式榜共 300 局，83 胜、5 平、212 负，零超时。投稿席位共 259,062 次决策，P50 为 0.484 ms，P95 为 2.781 ms，最大 66.657 ms。正式榜联合 BT 取整为 −45，95% 区间为 [−155, +104]。从两个 Release 归档独立核对了 120 份原始回执逐字节复用，新增 180 个不同场次。PR 的原评论更新为 300 局；Pages 发布该版本、历史决赛索引和可播放的精选回放，回放文件 SHA-256 与回执一致。GitHub Actions 创建并按普通保护规则合并榜单 PR，主分支提交为 `a58588e`。[榜单更新 PR #6](https://github.com/Sterling-Wong/CR-online-benchmark/pull/6) · [正式榜快照](https://github.com/Sterling-Wong/CR-online-benchmark/blob/a58588e9238df583e36525fbe53d58cde424cbfd/LEADERBOARD.md) · [S2 门户](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/)
 
 定标工具与四组 S2 阵容在 `d916317` 重新完成全套 107 项回归。宿主运行 105 项，另外两项 C++20 SDK 测试在锁定的 GCC 14 镜像中通过，五份工作流通过 actionlint。
+
+## 独立试水对照
+
+冻结三档源码后，另以独立的 Right lane BOT 作为共同对手，24 套预设各打两席，共 144 局，均正常完赛且零超时。弱、中、强档分别赢得 31、42、46 场，对应胜率为 64.58%、87.50%、95.83%。各档逐卡组战绩、种子、双方决策耗时与回执摘要见[独立对照报告](STAGE3_5_EXTERNAL.md)。本次开发机将原始回执保存在 `.runtime/stage35/independent/receipts/`，使用同级 `verify.py` 可复核。
