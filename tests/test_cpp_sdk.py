@@ -32,6 +32,15 @@ void init(int assigned) {
 cr::Action decide(const cr::Observation& obs) {
     assert(obs.owner == seat && obs.own_player().owner == seat);
     static_assert(cr::cards::Knight.id == 26000000);
+    static_assert(cr::cards::Archer.stats.base_hitpoints == 119);
+    static_assert(cr::cards::Archer.stats.base_damage == 44);
+    static_assert(cr::cards::Archer.stats.hit_speed_ms == 900 && cr::cards::Archer.stats.move_speed == 60);
+    static_assert(cr::cards::Archer.stats.range == 5000 && cr::cards::Archer.stats.targets_air.value());
+    static_assert(cr::cards::Balloon.stats.buildings_only.value() && cr::cards::airborne("Balloon"));
+    static_assert(cr::cards::Fireball.stats.spell_radius == 2500 && cr::cards::Fireball.stats.splash.value());
+    static_assert(!cr::cards::Fireball.stats.base_hitpoints.has_value());
+    static_assert(cr::cards::find_stats(cr::cards::Knight.id, 2)->ability == "Knight_hero_Ability");
+    static_assert(cr::cards::Rocket.ranked_crown_damage == 546);
     static_assert(cr::cards::find(cr::cards::Fireball.id)->base_cost == 4);
 
     if (obs.tick == 125) {

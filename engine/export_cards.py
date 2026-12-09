@@ -126,13 +126,14 @@ def _stats(tables, card, *, tower_unit=None):
     effect_name = card.get("AreaEffectObject") or projectile.get("AreaEffectObject")
     effect = _columns(tables, "area_effect_objects", effect_name)
     buff = _columns(tables, "character_buffs", effect.get("Buff"))
+    chained = _columns(tables, "projectiles", projectile.get("SpawnProjectile"))
     targeting = effect.get("Filter") or projectile.get("Filter")
     description = _columns(tables, "game_object_filters", targeting).get("FilterDescriptionTID")
     all_targets = True if description == "TID_TARGETS_AIR_AND_GROUND" else None
     air = bool(unit.get("AttacksAir")) if unit else _first(projectile.get("AoeToAir"), all_targets)
     ground = bool(unit.get("AttacksGround")) if unit else _first(projectile.get("AoeToGround"), all_targets)
     damage = _damage(_first(unit.get("Damage"), projectile.get("Damage"), card.get("InstantDamage"),
-                            effect.get("Damage")))
+                            effect.get("Damage"), chained.get("Damage")))
     spell_radius = None if unit else _first(card.get("Radius"), effect.get("Radius"), projectile.get("Radius"))
     return {
         "unit": summon or None,
@@ -144,6 +145,11 @@ def _stats(tables, card, *, tower_unit=None):
         "base_damage_per_second": buff.get("DamagePerSecond"),
         "hit_speed_ms": _first(unit.get("HitSpeed"), effect.get("HitSpeed")),
         "move_speed": unit.get("Speed"),
+        "flying": bool(unit.get("FlyingHeight")) if unit else None,
+        "crown_damage_percent": _first(projectile.get("CrownTowerDamagePercent"),
+                                        chained.get("CrownTowerDamagePercent"),
+                                        buff.get("CrownTowerDamagePercent"), effect.get("CrownTowerDamagePercent")),
+        "damage_waves": card.get("ProjectileWaves"),
         "range": unit.get("Range"),
         "minimum_range": unit.get("MinimumRange"),
         "targets_air": air,
@@ -217,7 +223,9 @@ def _metadata(folder):
              "towers": towers, "signature_names": SIGNATURE_NAMES, "cards": dict(sorted(options.items()))}
     stats = {"schema": "cr.card-stats.v1", **lock, "distance_units_per_tile": 1000,
              "level": "Raw table values before level scaling. Null means the source has no direct value.",
-             "cards": statistics, "towers": tower_stats}
+             "cards": statistics, "towers": tower_stats,
+             "airborne_units": sorted(name for name, row in tables["characters"]["rows"].items()
+                                      if row["columns"].get("FlyingHeight"))}
     return rules, stats
 
 
@@ -226,38 +234,77 @@ def _write_json(path, data):
 
 
 def _header(stats, s1_ids):
-    constants, names, s1_names = [], [], []
+    numbers = ("count", "base_hitpoints", "base_damage", "base_damage_per_second", "hit_speed_ms",
+               "move_speed", "range", "minimum_range", "spell_radius", "crown_damage_percent",
+               "damage_waves")
+    flags = ("targets_air", "targets_ground", "targets_buildings", "buildings_only", "splash", "flying")
+    constants, names, s1_names, variants = [], [], [], []
+    # Single-cast tower loss measured by python -m engine.probe_spells at ranked level 16.
+    tower_damage = json.loads((ROOT / "engine/ranked-spell-damage.json").read_bytes())
+
+    def literal(value):
+        if value is None:
+            return "std::nullopt"
+        return json.dumps(value, ensure_ascii=False)
+
+    def attributes(form):
+        ability = form["ability"] or {}
+        fields = [*(literal(form[k]) for k in (*numbers, *flags)), literal(form["unit"] or ""),
+                  literal(ability.get("id", "")), literal(ability.get("cost")),
+                  literal(ability.get("cooldown_ms"))]
+        return "{" + ", ".join(fields) + "}"
+
     for row in stats["cards"].values():
         name = row["name"].replace(" ", "")
         value = row["base_cost"] if row["base_cost"] is not None else -1
-        constants.append(f'inline constexpr Card {name}{{{row["id"]}, "{row["name"]}", {value}, Kind::{row["kind"]}}};')
+        fields = f'{row["id"]}, "{row["name"]}", {value}, Kind::{row["kind"]}, {tower_damage.get(row["key"], 0)}'
+        constants.append(f'inline constexpr Card {name}{{{fields}, {attributes(row["forms"]["normal"])}}};')
         names.append(name)
         if row["id"] in s1_ids:
             s1_names.append(name)
+        for form, code in (("ev1", 1), ("hero", 2)):
+            if form in row["forms"]:
+                variants.append(f'    Variant{{{name}.id, {code}, {attributes(row["forms"][form])}}},')
 
     def array(rows):
         return "\n".join("    " + ", ".join(rows[i:i + 4]) + "," for i in range(0, len(rows), 4))
 
+    number_fields = "\n".join(f"    std::optional<int> {key};" for key in numbers)
+    flag_fields = "\n".join(f"    std::optional<bool> {key};" for key in flags)
     constants = "\n".join(constants)
-
+    variant_entries = "\n".join(variants)
+    air = ", ".join(literal(name) for name in stats["airborne_units"])
     return f"""#ifndef CR_BENCHMARK_CARDS_HPP
 #define CR_BENCHMARK_CARDS_HPP
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace cr::cards {{
 
 // Generated by python -m engine.export_cards for CRForge {DATA_VERSION}.
-// Use Placement::effective_cost during play, especially for Mirror.
+// Raw table values before level scaling. Nullopt denotes a missing table value.
+// Range and radius use 1000 units per tile. Use Placement::effective_cost for Mirror.
 enum class Kind {{ troop, building, spell }};
+
+struct Stats {{
+{number_fields}
+{flag_fields}
+    std::string_view unit;
+    std::string_view ability;
+    std::optional<int> ability_cost;
+    std::optional<int> ability_cooldown_ms;
+}};
 
 struct Card {{
     std::int64_t id;
     std::string_view name;
     int base_cost;
     Kind kind;
+    int ranked_crown_damage;  // Unopposed normal-form direct spell damage at level 16.
+    Stats stats;
 }};
 
 {constants}
@@ -275,6 +322,30 @@ inline constexpr const Card* find(std::int64_t id) {{
         if (card.id == id)
             return &card;
     return nullptr;
+}}
+
+struct Variant {{ std::int64_t base_id; int form; Stats stats; }};
+inline constexpr std::array variants{{
+{variant_entries}
+}};
+
+inline constexpr const Stats* find_stats(std::int64_t base_id, int form = 0) {{
+    if (form == 0) {{
+        const auto* card = find(base_id);
+        return card ? &card->stats : nullptr;
+    }}
+    for (const auto& entry : variants)
+        if (entry.base_id == base_id && entry.form == form)
+            return &entry.stats;
+    return nullptr;
+}}
+
+// Includes spawned air units (such as Lava Pups) without standalone cards.
+inline constexpr bool airborne(std::string_view unit) {{
+    constexpr std::array names{{{air}}};
+    for (const auto* name : names)
+        if (name == unit) return true;
+    return false;
 }}
 
 }} // namespace cr::cards

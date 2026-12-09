@@ -48,6 +48,13 @@ class ArenaDisplayTests(unittest.TestCase):
         self.assertEqual(frame["entities"][0]["shield"], 125)
         self.assertEqual(frame["towers"][0]["tower_troop_id"], 159000004)
 
+    def test_new_local_site_has_a_finals_index_before_first_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records.publish_site(root / "ledger", root / "site")
+            page = (root / "site/finals/index.html").read_text()
+        self.assertIn("首场决赛", page)
+
     def test_published_viewer_embeds_public_catalog_for_historical_replays(self):
         viewer = replay.viewer_document().decode()
         document = viewer.split('id="public-catalog">', 1)[1].split("</script>", 1)[0]

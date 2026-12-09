@@ -163,10 +163,13 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON, *, boards=None):
 
 
 def publish_site(runtime, root, *, leaderboard_path=None):
+    from .finals_archive import index as publish_finals_index
+
     boards = portal.leaderboard(runtime)
     publish(runtime, root, season=portal.PREVIEW_SEASON, boards=boards)
     publish(runtime, root / "s2-deckbuild", season="s2-deckbuild", boards=boards)
     write(root / "leaderboard.json", boards, public=True)
+    publish_finals_index(root / "finals")
     markdown = portal.markdown(boards).encode()
     atomic(root / "LEADERBOARD.md", markdown, public=True)
     if leaderboard_path is not None and leaderboard_path.resolve() != (root / "LEADERBOARD.md").resolve():
