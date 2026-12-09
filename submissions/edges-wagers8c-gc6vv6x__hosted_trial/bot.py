@@ -7,7 +7,7 @@ def decide(observation):
     forward_row = 12 if observation['owner'] == 0 else 19
     for slot in range(4):
         point = min(legal_cells(observation, slot),
-                    key=lambda cell: abs(cell[0] - 4) + abs(cell[1] - forward_row),
+                    key=lambda cell: abs(cell[0] - 13) + abs(cell[1] - forward_row),
                     default=None)
         if point is not None:
             return play(slot, *point)
