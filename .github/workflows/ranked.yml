@@ -5,17 +5,20 @@ on:
       stage:
         required: true
         type: string
+      pull_request:
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: ranked-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  group: ranked-${{ fromJSON(inputs.pull_request).number }}-${{ fromJSON(inputs.pull_request).head.sha }}
   cancel-in-progress: false
 env:
   STAGE: ${{ inputs.stage }}
-  BASE_SHA: ${{ github.event.pull_request.base.sha }}
-  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-  PR_NUMBER: ${{ github.event.pull_request.number }}
-  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  BASE_SHA: ${{ fromJSON(inputs.pull_request).base.sha }}
+  HEAD_SHA: ${{ fromJSON(inputs.pull_request).head.sha }}
+  PR_NUMBER: ${{ fromJSON(inputs.pull_request).number }}
+  PR_AUTHOR: ${{ fromJSON(inputs.pull_request).user.login }}
   HISTORY_RELEASE: cr-benchmark-history-v1
   RUNTIME_RELEASE: cr-hosted-runtime-v1
   CR_BENCH_RUNTIME: ${{ github.workspace }}/.runtime/ranked
@@ -28,12 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the approved head and merged package
         env:
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGE_SHA: ${{ fromJSON(inputs.pull_request).merge_commit_sha }}
         run: |
           git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
@@ -48,7 +51,7 @@ jobs:
       - name: Freeze assignments
         id: freeze
         env:
-          STAMP: ${{ github.event.pull_request.merged_at || github.event.pull_request.updated_at }}
+          STAMP: ${{ fromJSON(inputs.pull_request).merged_at || fromJSON(inputs.pull_request).updated_at }}
         run: |
           extra=()
           if [[ $STAGE == merged ]]; then extra=(--merge-commit "$MERGE_SHA"); fi
@@ -95,7 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - run: |
@@ -146,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

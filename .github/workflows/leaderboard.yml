@@ -3,14 +3,47 @@ on:
   pull_request_target:
     branches: [main]
     types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Resume an approved, already merged submission by PR number
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
+  identify:
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      vars.CR_BENCH_RUNNER_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'benchmark-approved')))
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      pull_request: ${{ steps.verify.outputs.pull_request }}
+    steps:
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number || github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ $PR_NUMBER =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+          payload=$(jq -ce --arg base "$BASE_REF" --arg repo "$GITHUB_REPOSITORY" '
+            select(.merged and .base.ref == $base and .base.repo.full_name == $repo
+                   and any(.labels[]; .name == "benchmark-approved")) |
+            {number,base:{sha:.base.sha},head:{sha:.head.sha},user:{login:.user.login},
+             merge_commit_sha,merged_at,updated_at}' "$RUNNER_TEMP/pr.json")
+          echo "pull_request=$payload" >> "$GITHUB_OUTPUT"
   ranked:
-    if: github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'benchmark-approved') && vars.CR_BENCH_RUNNER_ENABLED == 'true'
+    needs: identify
     uses: ./.github/workflows/ranked.yml
     with:
       stage: merged
+      pull_request: ${{ needs.identify.outputs.pull_request }}
     permissions:
       contents: write
       pull-requests: write
