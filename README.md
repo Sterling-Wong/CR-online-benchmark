@@ -27,7 +27,7 @@ python workspace/check.py submissions/alice__first
 python workspace/play.py --bot-a submissions/alice__first --bot-b bots/strong --deck-a p04 --deck-b p04 --seed 42
 ```
 
-将 alice 换成自己的 GitHub 登录名。在 `bot.py` 的决策函数里读取手牌、实体、事件和合法落点，返回等待、出牌或技能动作。写网络 BOT 可复制 `workspace/templates/onnx`，其中带可运行的微型 ONNX 模型。网络基线锁定 MoonlightCR 的 `PPO_BASIC_128.pt`。模型导出、安装及验收见 [PPO_BASIC_128 说明](bots/moonlight_ppo_basic_128/README.md)。
+将 alice 换成自己的 GitHub 登录名。在 `bot.py` 的决策函数里读取手牌、实体、事件和合法落点，返回等待、出牌或技能动作。写网络 BOT 可复制 `workspace/templates/onnx`，其中带可运行的微型 ONNX 模型。网络基线的 [CPU ONNX 推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1) 可独立下载。模型导出、安装及验收见 [PPO_BASIC_128 说明](bots/moonlight_ppo_basic_128/README.md)。
 
 投稿前运行 `python workspace/check.py submissions/alice__first --smoke` 完成一局隔离体检，再按规则提交公开 PR。[规则与包格式](RULES.md) · [进程协议和样例](PROTOCOL.md)
 

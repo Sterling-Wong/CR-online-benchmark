@@ -6,7 +6,18 @@ PPO Basic 128 是 S0 官方网络 BOT，对应 MoonlightCR 的 `PPO_BASIC_128.pt
 
 ## 使用发布包
 
-在仓库根目录运行 `tar -xzf moonlight-ppo-basic-128-onnx-cpu.tar.gz -C bots/moonlight_ppo_basic_128`，归档中的 `model/` 将放在 BOT 入口旁。项目 checkout 提供 `assets/` 中的静态资源。运行包与 checkout 的版本应匹配。
+从 [S0 模型发布页](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1) 下载 ONNX 包和 `SHA256SUMS`。在仓库根目录执行以下命令即可下载并校验 ONNX 包。
+
+```bash
+base=https://github.com/Sterling-Wong/CR-online-benchmark/releases/download/s0-ppo-basic-128-v1
+bundle=moonlight-ppo-basic-128-onnx-cpu.tar.gz
+mkdir -p .runtime/downloads
+curl -fL "$base/$bundle" -o ".runtime/downloads/$bundle" &&
+echo "f8614087df5dfbfe8337e7b64ba31da371333fcaaf81909321e4959bd86cfe95  .runtime/downloads/$bundle" | sha256sum -c - &&
+tar -xzf ".runtime/downloads/$bundle" -C bots/moonlight_ppo_basic_128
+```
+
+配套 Git 标签为 `s0-ppo-basic-128-v1`。项目 checkout 提供 `assets/` 中的静态资源。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -25,7 +36,7 @@ python bots/moonlight_ppo_basic_128/static_resources.py
 
 词表的 1,666 个 ID 来自 PPO Basic 128 的冻结权重头。使用该词表和 MoonlightCR 的版本化游戏资源编译器，重新生成了 1,668 × 28 的卡牌矩阵和 1,668 × 27 的效果矩阵，含填充和未知 ID 各一行。两份矩阵都通过源权重输入合同的摘要校验。费用表来自 MoonlightCR 跟踪的 `source/common/model-assets/card_costs.json`。
 
-模型发布包准备就绪后，可从仓库根目录运行一局。
+安装后从仓库根目录运行一局。
 
 ```bash
 python workspace/play.py --bot-a bots/moonlight_ppo_basic_128 --bot-b bots/weak
@@ -48,7 +59,7 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
 sha256sum .runtime/ppo-basic-128/moonlight-ppo-basic-128-onnx-cpu.tar.gz /path/to/PPO_BASIC_128.pt
 ```
 
-原始 `PPO_BASIC_128.pt` 和 ONNX 压缩包分别发布。源权重用于追溯与等价性验证，在线运行包使用 ONNX 导出产物。独立评测项目只在维护导出和 Full Fair V3 对照时使用 MoonlightCR 工作区。导出器通过 MoonlightCR 严格验证权重输入绑定，并将运行产物写入全新的目录。
+原始 `PPO_BASIC_128.pt` 由维护者本地保留，用于追溯与等价性验证。公开发布包提供 ONNX 导出产物。独立评测项目只在维护导出和 Full Fair V3 对照时使用 MoonlightCR 工作区。导出器通过 MoonlightCR 严格验证权重输入绑定，并将运行产物写入全新的目录。
 
 ## 公开观测映射
 
@@ -93,7 +104,7 @@ python bots/moonlight_ppo_basic_128/compare_views.py \
 
 正式 ONNX 包经项目 Docker CPU 镜像和公开协议对阵弱档，以 3 比 1 在 tick 1888 取得有效终局。裁判记录 378 步应答，平均往返 23.7 ms，最大 77.0 ms。回执摘要为 `e603682a37d07484f98843682e6aba9b381273d933b8b12def362b396b6199cd`。
 
-本次本地压缩包 `moonlight-ppo-basic-128-onnx-cpu.tar.gz` 的 SHA-256 为 `f8614087df5dfbfe8337e7b64ba31da371333fcaaf81909321e4959bd86cfe95`。
+发布压缩包 `moonlight-ppo-basic-128-onnx-cpu.tar.gz` 的 SHA-256 为 `f8614087df5dfbfe8337e7b64ba31da371333fcaaf81909321e4959bd86cfe95`。
 
 导出和推理 API 参考 PyTorch 与 ONNX Runtime 官方文档。
 
