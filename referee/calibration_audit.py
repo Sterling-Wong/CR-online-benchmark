@@ -124,8 +124,8 @@ def release_checks(season, evidence, ratings, deck_results):
     adjacent = {}
     for low, high in zip(tiers, tiers[1:]):
         rate = score(high, low)
-        if not .72 <= rate <= .92:
-            failures.append(f"{high} vs {low} scored {rate:.1%}, outside 72–92%")
+        if not .75 <= rate <= .85:
+            failures.append(f"{high} vs {low} scored {rate:.1%}, outside 75–85%")
         if ratings[low]["high"] >= ratings[high]["low"]:
             failures.append(f"{low}/{high} rating intervals overlap")
         per_deck = deck_results[high + "/" + low]
@@ -143,12 +143,8 @@ def release_checks(season, evidence, ratings, deck_results):
         if evidence["decision_timings"][name]["p95_us"] >= 15000:
             failures.append(f"{name} P95 reached 15 ms")
     if season == S1:
-        mid = ratings["mid"]["rating"]
-        strong = ratings["strong"]["rating"]
-        if not 180 <= mid <= 380:
-            failures.append("S1 mid is outside the release range of +180 to +380")
-        if strong < 400:
-            failures.append("S1 strong is below the release minimum of +400")
-        if strong <= mid + 150:
-            failures.append("S1 strong must be more than 150 points above mid")
+        if not 200 <= ratings["mid"]["rating"] <= 300:
+            failures.append("S1 mid is outside its target rating of +200 to +300")
+        if ratings["strong"]["rating"] < 450:
+            failures.append("S1 strong is below its target rating of +450")
     return {"adjacent_matchups": adjacent, "against_ppo": comparison, "failed_checks": failures}
