@@ -102,3 +102,28 @@ PPO 第 4 套觉醒飞斧飓风野猪、第 5 套骷髅帝王机甲女巫巨，�
 - **受控技能检验。** 两场诊断对局沿用相同的 ONNX 权重和推理，仅在目标技能首次可用时提交对应指令。种子 49506 在 tick 136 执行女武神技能、226 执行骷髅帝王技能，觉醒飞斧在 2601 和 3821 两次上场。双方在 4159 正常完赛。两场诊断均零超时，正式定标仅使用原包。
 
 开发机的 `.runtime/s2-calibration-v2/smoke/389833ed/smoke-acceptance.json` 保存了两种运行包及其模型摘要、种子、回执和技能事件。
+
+## S2 正式定标
+
+四份修订阵容使用同一 Docker 裁判完成 1,560 局，含 1,080 局阵容对决和 480 局跨季固定牌组挑战。中档对弱档、强档对中档分别取得 85.56% 和 84.44% 的得分率，各自五套牌均达到至少半分。两组快查的 360 份回执在全循环中逐字节复用。最终采用的 1,560 份回执均正常完赛，两席零超时。
+
+| 官方对手 | BT 分 | 95% 区间 | 对 PPO 得分率 | 合并决策 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| weak-duel | −93.17 | [−180.69, +4.07] | 3.06% | 2.044 ms |
+| mid-duel | +212.95 | [+133.66, +315.61] | 16.67% | 1.458 ms |
+| strong-duel | +490.89 | [+408.82, +605.41] | 47.22% | 1.421 ms |
+| ppo-duel | +497.67 | [+421.85, +603.01] | — | 67.464 ms |
+
+全图使用 S1 的固定牌组弱档作零点。S2 弱档低于参考区间 [−20, +40]，PPO 低于 [+550, +850]。中档和强档均在各自参考区间内。三档对 PPO 的得分率严格递增；相邻两档的 95% 区间均不重叠，三档 C++ 对手的合并决策 P95 均低于 15 ms。
+
+首轮中档对 PPO 的一局在 tick 5640 触及单席累计 75 秒用时上限。该组当时产生的 32 份回执和 4 个未完赛目录已完整保存在开发机的 `.runtime/s2-calibration-v2/history/mid-ppo-four-workers/`。其余对阵的 720 份回执继续复用。中档对 PPO 的赛程从头按单并发重跑，恢复四并发时核对了当时全部 795 份回执的摘要。裁判限时和四份阵容保持一致。
+
+完整回执集合 SHA-256 为 `7083886dbf6b454cde540d29e845df9bfc011c0813ed4046877bf5477642c454`。从清单独立复算后，冻结文件与 [S2 官方配置](../../seasons/s2-deckbuild/anchors.json) 逐字节一致，SHA-256 为 `00fe50930a50accf95d173079797b23bdf8112b45b1679145c83b26a5b6557c2`。开发机复核命令如下。
+
+```bash
+ledger="$PWD/.runtime/s2-calibration-v2"
+.runtime/stage35/venv/bin/python -B -m referee.anchors --season s2-deckbuild \
+  --runtime "$ledger" --from-manifest "$ledger/s2-full-report.json" \
+  --output "$ledger/s2-independent.json"
+cmp "$ledger/s2-independent.json" seasons/s2-deckbuild/anchors.json
+```
