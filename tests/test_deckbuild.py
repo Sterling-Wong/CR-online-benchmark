@@ -1,5 +1,6 @@
 import json
 import unittest
+from itertools import combinations, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -68,6 +69,46 @@ class DeckTests(unittest.TestCase):
         self.assertEqual(lineup_slots(lone), [lone["decks"][0]] * 5)
         with self.assertRaisesRegex(ValueError, "exactly one"):
             submitted_lineup({"deck.json": self.example, "decks.json": json.dumps(self.five)})
+
+    def test_official_s2_lineups(self):
+        princess, cannoneer, duchess, chef = 159000000, 159000001, 159000002, 159000004
+        towers = {
+            "weak": [cannoneer, duchess, princess, chef, princess],
+            "mid": [chef, cannoneer, princess, duchess, princess],
+            "strong": [chef, princess, duchess, princess, chef],
+            "ppo": [duchess, cannoneer, princess, princess, chef],
+        }
+        champions = set(load_rules()["champions"])
+        base_cards = {}
+        for bot, expected_towers in towers.items():
+            path = ROOT / "seasons" / S2 / "lineups" / bot / "decks.json"
+            lineup = submitted_lineup({"decks.json": path.read_bytes()})
+            decks = lineup["decks"]
+            with self.subTest(bot=bot):
+                self.assertEqual(lineup["label"], "[全能 40 卡]")
+                self.assertEqual([d["sc"][0]["d"] for d in decks], expected_towers)
+                base_cards[bot] = [{row["d"] for row in d["sp"]} for d in decks]
+                self.assertEqual(len(set.union(*base_cards[bot])), 40)
+            for slot, deck in enumerate(decks, 1):
+                with self.subTest(bot=bot, slot=slot):
+                    rows = deck["sp"]
+                    self.assertEqual(sum(r.get("el") == 1 for r in rows), 2)
+                    self.assertEqual(sum(r.get("el") == 2 or r["d"] in champions for r in rows), 1)
+
+        for left, right in combinations(base_cards, 2):
+            for (i, a), (j, b) in product(enumerate(base_cards[left], 1), enumerate(base_cards[right], 1)):
+                with self.subTest(left=(left, i), right=(right, j)):
+                    self.assertLessEqual(len(a & b), 4)
+
+    def test_ppo_lineup_new_cards_and_vocabulary(self):
+        path = ROOT / "seasons" / S2 / "lineups/ppo/decks.json"
+        decks = submitted_lineup({"decks.json": path.read_bytes()})["decks"]
+        self.assertIn("executioner-ev1", decks[3]["card_keys"])
+        self.assertLessEqual({"skeleton-king", "goblin-machine", "witch-ev1"}, set(decks[4]["card_keys"]))
+        assets = ROOT / "bots/moonlight_ppo_basic_128/assets"
+        ids = {row["d"] for deck in decks for row in deck["sp"]}
+        self.assertLessEqual(ids, set(json.loads((assets / "vocab.json").read_bytes())))
+        self.assertLessEqual(ids, set(map(int, json.loads((assets / "card_costs.json").read_bytes()))))
 
     def test_ranked_slots_and_scheduled_selection(self):
         filler = ["hog-rider", "bandit", "ice-spirit", "the-log", "arrows", "tornado"]

@@ -13,34 +13,6 @@
         "heal-spirit",
         "lumberjack-ev1"
       ],
-      "tower": 159000000
-    },
-    {
-      "schema": "cr.deck.v1",
-      "cards": [
-        "cannon",
-        "dart-goblin",
-        "goblin-barrel-ev1",
-        "ice-spirit",
-        "princess",
-        "skeleton-army-ev1",
-        "valkyrie-hero",
-        "wall-breakers"
-      ],
-      "tower": 159000001
-    },
-    {
-      "schema": "cr.deck.v1",
-      "cards": [
-        "baby-dragon-ev1",
-        "balloon",
-        "barbarians",
-        "fireball",
-        "lava-hound",
-        "mega-minion-hero",
-        "tombstone",
-        "zap-ev1"
-      ],
       "tower": 159000002
     },
     {
@@ -55,21 +27,49 @@
         "skeletons",
         "tesla"
       ],
-      "tower": 159000004
+      "tower": 159000001
     },
     {
       "schema": "cr.deck.v1",
       "cards": [
+        "archer-queen",
         "barbarian-barrel",
-        "berserker-hero",
-        "electro-dragon-ev1",
-        "elite-barbarians-ev1",
-        "elixir-collector",
-        "golem",
-        "skeleton-dragons",
-        "tornado"
+        "cannon-ev1",
+        "earthquake",
+        "electro-spirit",
+        "guards",
+        "royal-delivery",
+        "royal-hogs-ev1"
       ],
       "tower": 159000000
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "executioner-ev1",
+        "goblins",
+        "hog-rider",
+        "ice-spirit-ev1",
+        "rocket",
+        "the-log",
+        "tornado",
+        "valkyrie-hero"
+      ],
+      "tower": 159000000
+    },
+    {
+      "schema": "cr.deck.v1",
+      "cards": [
+        "baby-dragon",
+        "giant",
+        "goblin-machine",
+        "mega-minion",
+        "rage",
+        "skeleton-king",
+        "witch-ev1",
+        "zap-ev1"
+      ],
+      "tower": 159000004
     }
   ]
 }

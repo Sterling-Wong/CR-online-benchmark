@@ -13,7 +13,7 @@
         "tombstone",
         "zap-ev1"
       ],
-      "tower": 159000000
+      "tower": 159000004
     },
     {
       "schema": "cr.deck.v1",
@@ -27,7 +27,7 @@
         "flying-machine",
         "zappies"
       ],
-      "tower": 159000001
+      "tower": 159000000
     },
     {
       "schema": "cr.deck.v1",
@@ -46,16 +46,16 @@
     {
       "schema": "cr.deck.v1",
       "cards": [
-        "miner",
-        "wall-breakers-ev1",
-        "bats-ev1",
-        "valkyrie-hero",
-        "bomb-tower",
-        "poison",
         "the-log",
-        "spear-goblins"
+        "cannon-cart",
+        "poison",
+        "goblin-gang",
+        "ice-wizard-hero",
+        "mortar-ev1",
+        "rascals",
+        "skeleton-barrel-ev1"
       ],
-      "tower": 159000004
+      "tower": 159000000
     },
     {
       "schema": "cr.deck.v1",
@@ -69,7 +69,7 @@
         "rage",
         "tornado"
       ],
-      "tower": 159000000
+      "tower": 159000004
     }
   ]
 }

@@ -3,106 +3,136 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <tuple>
 
 namespace {
-
-constexpr cr::Id miner = 26'000'032;
-
-int forward_depth(int owner, int y) {
-    return owner == 0 ? y : cr::rows * cr::units_per_cell - y;
-}
-
-const cr::Entity* closest_intruder(const cr::Observation& observation) {
-    const cr::Entity* threat = nullptr;
-    int closest_depth = 15'500;
-    for (const auto& entity : observation.entities) {
-        if (entity.owner == observation.owner || entity.entity_kind != "character" || !entity.position) {
-            continue;
-        }
-        const int depth = forward_depth(observation.owner, (*entity.position)[1]);
-        if (depth < closest_depth) {
-            threat = &entity;
-            closest_depth = depth;
-        }
-    }
-    return threat;
-}
-
-const cr::Tower* weakest_tower(const cr::Observation& observation) {
-    const auto priority = [](const cr::Tower& tower) {
-        const double health = tower.hitpoints
-            ? *tower.hitpoints : std::numeric_limits<double>::infinity();
-        return std::pair{tower.tower_kind == "king", health};
-    };
-
-    const cr::Tower* target = nullptr;
-    for (const auto& tower : observation.towers) {
-        if (tower.owner != observation.owner && tower.active.value_or(false) && tower.position
-            && (!target || priority(tower) < priority(*target))) {
-            target = &tower;
-        }
-    }
-    return target;
-}
-
-}  // namespace
+double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
+} // namespace
 
 void init(int /*seat*/) {}
 
-cr::Action decide(const cr::Observation& observation) {
-    const auto* threat = closest_intruder(observation);
-    if (threat) {
-        for (const auto& ability : observation.own_player().abilities) {
-            if (std::ranges::find(observation.ability_sources, ability.source_entity)
-                != observation.ability_sources.end()) {
-                return cr::activate_ability(ability.source_entity, ability.ability_id);
-            }
-        }
-    }
-
-    const auto* tower = weakest_tower(observation);
-    if (!tower || (!threat && observation.effective_elixir.value_or(0) < 7)) {
+cr::Action decide(const cr::Observation &obs) {
+    if (obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 15 : 55) != 0)
         return cr::wait();
-    }
-
-    const auto [x, y] = threat ? *threat->position : *tower->position;
-    const double depth = forward_depth(observation.owner, y) / double(cr::units_per_cell);
-    std::tuple<double, int, cr::Cell> best{0.0, -1, {}};
-    for (int slot = 0; slot < cr::hand_size; ++slot) {
-        if (!observation.hand_slots[slot] || !observation.placements[slot]) {
+    const cr::Tower *target = nullptr;
+    for (const auto &tower : obs.towers) {
+        if (tower.owner == obs.owner || !tower.active.value_or(false) || !tower.position)
             continue;
-        }
-        const auto& card = *observation.placements[slot];
-        const cr::Id card_id = card.effective_card_id.value_or(card.visible_card_id.value_or(0));
-        const double cost = card.effective_cost.value_or(0);
-        const auto group = card_id / 1'000'000;
-        const bool spell = group == 28 && card_id != cr::cards::Heal.id;
-        const bool building = group == 27 && card_id != cr::cards::GoblinDrill.id;
-
-        const double column = threat && building ? 8.5 : x / double(cr::units_per_cell);
-        double row;
-        double score;
-        if (threat) {
-            // Defenders land between the intruder and the tower. Buildings pull toward the center.
-            row = spell ? depth : std::max(4.0, depth - 2);
-            score = 3 - 0.3 * cost + (spell ? -1 : 1);
-        } else {
-            row = (spell || card_id == miner || card_id == cr::cards::GoblinDrill.id) ? depth : 12;
-            score = cost + (spell ? 0 : 3) - (building ? 6 : 0);
-        }
-        const double grid_row = observation.owner == 0 ? row : cr::rows - row;
-        const auto distance = [column, grid_row](cr::Cell cell) {
-            return std::abs(cell[0] + 0.5 - column) + std::abs(cell[1] + 0.5 - grid_row);
+        auto priority = [&](const cr::Tower &tower_state) {
+            return std::tuple(tower_state.tower_kind == "king",
+                              ((*tower_state.position)[0] > 9000) != (obs.owner == 1),
+                              tower_state.hitpoints);
         };
-        const auto cells = observation.legal_cells(slot);
-        const auto target = std::ranges::min_element(cells, {}, distance);
-        if (target != cells.end()) {
-            best = std::max(best, std::tuple{score - 0.25 * distance(*target), slot, *target});
+        if (!target || priority(tower) < priority(*target))
+            target = &tower;
+    }
+    if (!target)
+        return cr::wait();
+    const cr::Entity *threat = nullptr;
+    double nearest = 8;
+    for (const auto &unit : obs.entities) {
+        if (unit.owner == obs.owner || unit.entity_kind != "character" || !unit.position)
+            continue;
+        const double ahead = depth(obs.owner, (*unit.position)[1]);
+        if (ahead < nearest) {
+            nearest = ahead;
+            threat = &unit;
         }
     }
 
-    const auto& [score, slot, target] = best;
-    return score > 0 ? cr::play(slot, target[0], target[1]) : cr::wait();
+    // Prefer a tower finish or a useful splash before sending troops forward.
+    double best = 0;
+    cr::Action action = cr::wait();
+    const double elixir = obs.effective_elixir.value_or(0);
+    const double reserve = obs.elixir_multiplier.value_or(1) > 1 ? 4.5 : 6.;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto &placement = obs.placements[slot];
+        if (!placement || !obs.hand_slots[slot])
+            continue;
+        const auto id = placement->effective_card_id.value_or(placement->visible_card_id.value_or(0));
+        const auto *card = cr::cards::find(id);
+        if (!card)
+            continue;
+        const double cost = placement->effective_cost.value_or(card->base_cost);
+        const auto &stats = card->stats;
+        const double tower_x = (*target->position)[0] / 1000.0;
+        const double tower_y = depth(obs.owner, (*target->position)[1]);
+        double x = tower_x, y = 9;
+        const double remaining = elixir - cost;
+        bool can_advance =
+            elixir >= 9.7 ||
+            (elixir >= reserve && remaining >= 3.0 - (obs.elixir_multiplier.value_or(1) > 1 ? .8 : 0.));
+        double value = can_advance ? 3. - slot * .3 - cost * 0.2 : -1.;
+        if (card->ranked_crown_damage && target->hitpoints &&
+            *target->hitpoints <= card->ranked_crown_damage) {
+            y = tower_y;
+            value = 100;
+        } else if (card->kind == cr::cards::Kind::spell && id != cr::cards::GoblinBarrel.id &&
+                   id != cr::cards::Graveyard.id) {
+            if (!stats.splash.value_or(false))
+                continue;
+            const cr::Entity *cluster = nullptr;
+            double cluster_score = 0;
+            const double radius = stats.spell_radius.value_or(2250);
+            for (const auto &anchor : obs.entities) {
+                if (anchor.owner == obs.owner || anchor.entity_kind != "character" || !anchor.position ||
+                    depth(obs.owner, (*anchor.position)[1]) > 30.0)
+                    continue;
+                int count = 0;
+                double material = 0.;
+                for (const auto &unit : obs.entities) {
+                    if (unit.owner == obs.owner || unit.entity_kind != "character" || !unit.position)
+                        continue;
+                    if (cr::cards::airborne(unit.name) && !stats.targets_air.value_or(true))
+                        continue;
+                    if (std::hypot((*unit.position)[0] - (*anchor.position)[0],
+                                   (*unit.position)[1] - (*anchor.position)[1]) <= radius) {
+                        ++count;
+                        material += std::min(750, unit.hitpoints.value_or(400));
+                    }
+                }
+                if (count >= 3 && material >= cost * 300) {
+                    double worth = count + std::min(4., material / 650.);
+                    if (worth > cluster_score) {
+                        cluster_score = worth;
+                        cluster = &anchor;
+                    }
+                }
+            }
+            if (!cluster)
+                continue;
+            x = (*cluster->position)[0] / 1000.;
+            y = depth(obs.owner, (*cluster->position)[1]);
+            value = 16. + cluster_score - cost * .15;
+        } else if (card->kind == cr::cards::Kind::building && id != cr::cards::GoblinDrill.id) {
+            if (!threat)
+                continue;
+            x = (*threat->position)[0] < 9000 ? 8.5 : 9.5;
+            y = 10;
+            value = 9.5;
+        } else if (threat && !stats.buildings_only.value_or(false) &&
+                   card->kind == cr::cards::Kind::troop) {
+            x = (*threat->position)[0] / 1000.0;
+            y = std::max(3.0, nearest - 2);
+            const bool can_hit = !cr::cards::airborne(threat->name) || stats.targets_air.value_or(false);
+            value = can_hit ? 9.0 - cost * .5 - slot * .1 : -1;
+        } else if (id == cr::cards::Miner.id || id == cr::cards::GoblinDrill.id ||
+                   card->kind == cr::cards::Kind::spell) {
+            y = tower_y;
+        }
+        const auto cells = obs.legal_cells(slot);
+        auto distance = [=](cr::Cell c) {
+            double cy = obs.owner == 0 ? c[1] + 0.5 : cr::rows - c[1] - 0.5;
+            return std::hypot(c[0] + 0.5 - x, cy - y);
+        };
+        const auto cell = std::ranges::min_element(cells, {}, distance);
+        if (cell == cells.end())
+            continue;
+        value -= 0.05 * distance(*cell);
+        if (value > best) {
+            best = value;
+            action = cr::play(slot, (*cell)[0], (*cell)[1]);
+        }
+    }
+    return action;
 }
