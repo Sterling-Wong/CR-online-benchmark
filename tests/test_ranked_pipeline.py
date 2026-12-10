@@ -1,4 +1,5 @@
 """Exercise the ranked fork-ref workflow and both formal ladders without live runners."""
+from collections import Counter
 from contextlib import chdir
 import gzip
 import hashlib
@@ -238,7 +239,10 @@ class RankedPipelineTests(unittest.TestCase):
             self.assertEqual(board["wins"] + board["losses"] + board["draws"], games)
         self.assertEqual(len(second["lineup"]), 5)
         self.assertEqual(len(second["archetypes"]), 24)
-        self.assertEqual(len(second["series"]), 18)
+        version = second["version"]
+        schedule = history.stage_manifest(self.ledger, version["pr"], version["commit"], "merged")
+        duel_series = Counter(game["series"] for game in schedule["games"] if game["category"] == "duel")
+        self.assertEqual({row["series"]: sum(row["games"]) for row in second["series"]}, duel_series)
         self.assertEqual(report.read_bytes(), (site / "LEADERBOARD.md").read_bytes())
         self.assertTrue((site / S2 / "index.html").is_file())
         self.assertTrue(list(site.rglob("*.json.gz")))
