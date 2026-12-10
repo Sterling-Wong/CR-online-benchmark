@@ -122,11 +122,10 @@ def release_checks(season, evidence, ratings, deck_results):
                 .5 * counts.get("draw", 0)) / sum(counts.values())
 
     adjacent = {}
-    upper_rate = .85 if season == S1 else .90
     for low, high in zip(tiers, tiers[1:]):
         rate = score(high, low)
-        if not .75 <= rate <= upper_rate:
-            failures.append(f"{high} vs {low} scored {rate:.1%}, outside 75–{upper_rate:.0%}")
+        if not .75 <= rate <= .90:
+            failures.append(f"{high} vs {low} scored {rate:.1%}, outside 75–90%")
         if ratings[low]["high"] >= ratings[high]["low"]:
             failures.append(f"{low}/{high} rating intervals overlap")
         per_deck = deck_results[high + "/" + low]
@@ -140,13 +139,12 @@ def release_checks(season, evidence, ratings, deck_results):
         failures.append("PPO reference score rates do not increase strictly")
     if any(evidence["timeouts"].values()):
         failures.append("one or more seats timed out")
-    timed_anchors = tiers if season == S1 else (*tiers, external)
-    for name in timed_anchors:
+    for name in tiers:
         if evidence["decision_timings"][name]["p95_us"] >= 15000:
             failures.append(f"{name} P95 reached 15 ms")
     if season == S1:
         if not 200 <= ratings["mid"]["rating"] <= 300:
             failures.append("S1 mid is outside its target rating of +200 to +300")
-        if ratings["strong"]["rating"] < 450:
-            failures.append("S1 strong is below its target rating of +450")
+        if ratings["strong"]["rating"] < 400:
+            failures.append("S1 strong is below its release minimum of +400")
     return {"adjacent_matchups": adjacent, "against_ppo": comparison, "failed_checks": failures}

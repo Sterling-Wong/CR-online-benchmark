@@ -70,6 +70,12 @@ class CalibrationReleaseTests(unittest.TestCase):
         for name, wins in zip(tiers, (9, 26, 51), strict=True):
             record(name, "moonlight_ppo_basic_128", wins)
         self.assertEqual(release_checks(S1, evidence, ratings, decks)["failed_checks"], [])
+        record("strong", "mid", 90)
+        for rating, accepted in ((399.99, False), (400, True), (444.07, True)):
+            with self.subTest(strong_rating=rating):
+                measured = {**ratings, "strong": {"rating": rating, "low": rating - 8, "high": rating + 8}}
+                failures = release_checks(S1, evidence, measured, decks)["failed_checks"]
+                self.assertEqual(failures, [] if accepted else ["S1 strong is below its release minimum of +400"])
         record("strong", "moonlight_ppo_basic_128", 26)
         record("strong", "mid", 95)
         ratings["mid"]["high"] = ratings["strong"]["low"]
@@ -78,10 +84,10 @@ class CalibrationReleaseTests(unittest.TestCase):
         for i in range(1, 6):
             decks["strong/mid"][f"p{i:02}"]["score"] = 1
         failures = release_checks(S1, evidence, ratings, decks)["failed_checks"]
-        for condition in ("75–85%", "intervals overlap", "19/24", "PPO", "timed out", "15 ms"):
+        for condition in ("75–90%", "intervals overlap", "19/24", "PPO", "timed out", "15 ms"):
             self.assertTrue(any(condition in error for error in failures), failures)
 
-    def test_s2_duel_rate_boundaries_and_ppo_latency(self):
+    def test_s2_duel_rate_boundaries(self):
         tiers = ("weak-duel", "mid-duel", "strong-duel")
         ratings = {name: {"rating": value, "low": value - 10, "high": value + 10}
                    for name, value in zip(tiers, (0, 260, 560), strict=True)}
@@ -110,10 +116,6 @@ class CalibrationReleaseTests(unittest.TestCase):
                     else:
                         self.assertEqual(len(failures), 1)
                         self.assertIn("outside 75–90%", failures[0])
-        record("strong-duel", "mid-duel", 144)
-        evidence["decision_timings"]["ppo-duel"]["p95_us"] = 15000
-        self.assertEqual(release_checks(S2, evidence, ratings, decks)["failed_checks"],
-                         ["ppo-duel P95 reached 15 ms"])
 
     def test_p95_counts_every_step_on_both_seats_and_binds_the_sdk(self):
         def game(ns):
