@@ -12,6 +12,13 @@ Use the conversation and working directory to identify three things—**ask only
 2. **Target season(s)**: `S1` (fixed 24 decks) | `S2` (custom lineup duel) | `All open` (currently S1 + S2; submit one package and PR per season, using the same login, slug and track so official scores combine into the overall leaderboard).
 3. **Track** (when starting from scratch): Handwritten C++20 (`code`) | CPU ONNX model (`model`).
 
+**Recommended time for a standard benchmark run:**
+
+| Track | Recommended Time | Notes |
+| --- | --- | --- |
+| **Handwritten C++ (`code`)** | **3–4 hours** | Covers design, local matches, repeated `challenge.py` evaluation and replay-guided iteration |
+| **ONNX Model (`model`)** | **8–16 hours** | Covers parallel sampling, training, ONNX export/verification and iterative tuning |
+
 ---
 
 ## 2. Minimum Reading (4 Files Including This Page)
