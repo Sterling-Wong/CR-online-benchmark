@@ -127,3 +127,9 @@ ledger="$PWD/.runtime/s2-calibration-v2"
   --output "$ledger/s2-independent.json"
 cmp "$ledger/s2-independent.json" seasons/s2-deckbuild/anchors.json
 ```
+
+## 冻结后的选手标准档与回归
+
+外部投稿 `edges-wagers8c-gc6vv6x__release-trial` 用冻结后的 S2 对手重新跑完 Docker 标准档，80 局固定牌组挑战、40 局阵容对决，两席各 60 局。120 局全部参与 BT 预估，成绩为 16 胜、0 平、104 负，预估 −106.53 分，双方零故障、零超时。逐局复核了赛程、投稿与对手包摘要、回执和容器清理记录。120 个场次均为新评测，回执清单摘要为 `18eaa16667794418f28df7565de1e1f5ad9a69a0af3e48b0b3d185df79b9334a`。
+
+最终版本的 110 项测试全部通过，其中 108 项在宿主机执行，两项 C++ SDK 测试在锁定的 GCC 14 镜像中执行。桌面和手机视口均核对了两个赛季的八项官方 BT 分数、95% 区间及赛道筛选。
