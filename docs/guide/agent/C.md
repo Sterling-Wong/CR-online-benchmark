@@ -1,3 +1,44 @@
-# C · 训练与导出 ONNX
+# C · 训练与导出 ONNX 模型
 
-请使用固定版本的 CRForge，以两席公开观测训练一个 CPU ONNX BOT。先运行环境自检，在作者环境安装训练示例使用的 ONNX 依赖。以 `python workspace/templates/onnx/train_example.py --workers 2 --output submissions/<赛季>/<登录名>__<标识>` 跑通并行采样、拟合、导出和数值核对。使用自己的算法迭代时记录数据、种子、损失与权重来源。S2 可按己方八张基础卡 ID 的排序选择同目录的专用模型。通过四局体检，用 challenge.py 做标准档评估，将 summary.md 和训练条件写入 PR，随后执行提示词 A。
+> 适用场景：从零训练 `model`（Python + ONNX Runtime CPU）赛道 BOT。开发前请先读完入口的「皇室战争速查」与 `workspace/templates/onnx/train_example.py`。
+
+## 第 1 步：检查训练环境并建包
+
+在仓库根目录执行（参加 S2 时把 `s1` 换成 `s2`）：
+
+```bash
+python workspace/doctor.py --training
+python workspace/scaffold.py s1 model alice__model
+```
+
+首次安装训练依赖（`requirements-bot.lock` 与 `onnx==1.18.0`）见 [ONNX 模板安装与训练说明](../../../workspace/templates/onnx/README.md)。
+
+## 第 2 步：跑通最小端到端训练示例
+
+用一条命令验证“并行采样 → 拟合 → 导出 CPU ONNX → 数值一致性核对”整条链路（输出目录须是新目录）：
+
+```bash
+python workspace/templates/onnx/train_example.py --workers 2 --output submissions/s1/alice__trained
+```
+
+将自己训练出的权重放入正式投稿包时，务必同步更新入口脚本 `bot.py`、权重来源说明 `weights_source` 与训练条件记录（数据、随机种子、步数、算力）。
+
+## 第 3 步：设计完整特征与训练循环
+
+- **读懂完整局面字段**：`train_example.py` 只演示了读取 4 张手牌费用。构造完整局面特征（塔血、场上单位、圣水、觉醒、合法落点位图）前，请先查阅 [完整 `observe` 样例](../PROTOCOL.md#完整-observe-样例)。
+- **并行采样环境**：单局调试用 `PublicEnv(fast=True)`，多进程批量采样用 `VectorPublicEnv(workers)`（见 [workspace/training.py](../../../workspace/training.py)）。每席只编码自己的公开观测，不泄露对手私有状态。
+- **S2 多卡组路由技巧**：S2 提交 5 套阵容时，可在同目录下按己方 8 张基础卡 ID 升序命名专用权重（`deck-<id1>-...-<id8>.onnx`），由 `bot.py` 自动路由。
+
+## 第 4 步：牢记 CPU 推理预算与超时容错
+
+| 资源 / 时限 | ONNX 模型赛道上限 | 说明 |
+| --- | --- | --- |
+| 容器配额 | `1 CPU` / `768 MiB 内存` / `48 进程或线程` | 断网、只读挂载，镜像提供固定依赖 |
+| 启动握手 | `30 秒` | 在 `start()` 内加载 `.onnx`，设单线程推理 |
+| 单步决策 | `2 秒` | 建议控制在中位 `< 50 ms`，避免整局超时 |
+| 整局累计思考 | `75 秒` | 超出即判 `seat_time_limit` 负 |
+| 超时容错 | **前 14 次单步超时降级为 `wait()`** | 单局同一席累计**第 15 次**超时判 `timeout_limit` 负 |
+
+## 第 5 步：复盘并进入提交流程
+
+按入口的 [本地命令速查](../../../AGENT_PROMPT.md#五本地命令速查) 完成单局对战、4 局体检与 `challenge.py` 测强，用 `inspect_replay.py` 复盘负局；确认达标后衔接 [A · 打包、体检与投稿](A.md) 提交作品、训练条件与 `summary.md`。

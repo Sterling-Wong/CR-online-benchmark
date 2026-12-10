@@ -1,23 +1,66 @@
-# Competition prompts
+# Competition Prompts for Coding Agents
 
-Ask for the entrant’s starting point (new, existing package, or an existing ranked submission) and target seasons (one, several, or all open seasons). A new entrant follows B or C, then A. An existing package starts at A. For a previously ranked entry expanding into a new season, start at D, then A. Read the [S1 season card](agent/S1.md) or [S2 season card](agent/S2.md) for each target. All open seasons currently means S1 and S2. Submit one PR per season with the same login, slug and track for combined scoring.
+**Task**: Help the user develop, locally evaluate and submit a Clash Royale bot for the CR Online Benchmark (CRForge 16.635.8, level-16 equalized ranked rules, fair public seat observations)—either a handwritten C++20 policy (`code`) or a CPU ONNX model (`model`)—delivered via a Pull Request touching only a single submission directory.
 
-## A · Package and submit
+---
 
-Read README_en.md, RULES.md, PROTOCOL.md and COMMUNITY.md. Verify my GitHub login, season, track and license. Create a single submissions/<season>/<login>__<bot>/ directory following submissions/_example. Declare written_by, model, tool, based_on, description, method and all code/weight sources. Add deck.json or decks.json for S2. Run workspace/doctor.py, four-game workspace/check.py --smoke and workspace/challenge.py --fast, then a standard challenge. Report the exact commands, version and summary.md. Show me the diff and draft PR before publishing.
+## 1. Clarify the Entry First
 
-## B · Build a C++ bot
+Use the conversation and working directory to identify three things—**ask only for missing choices**:
 
-Use workspace/cpp/template.cpp, cr_arena.hpp and cards.hpp. Implement init and decide using public observations, legal placements and abilities. Stay within the 200 ms decision and 40 s per-seat budgets. Test both seats with the same seeds, inspect replays and compare opponent-specific results. Follow prompt A for submission.
+1. **Starting point**: From scratch | Existing runnable bot | Migrating an existing ranked entry to another season?
+2. **Target season(s)**: `S1` (fixed 24 decks) | `S2` (custom lineup duel) | `All open` (currently S1 + S2; submit one package and PR per season, using the same login, slug and track so official scores combine into the overall leaderboard).
+3. **Track** (when starting from scratch): Handwritten C++20 (`code`) | CPU ONNX model (`model`).
 
-## C · Train an ONNX policy
+---
 
-Use workspace/templates/onnx/train_example.py and VectorPublicEnv to sample seeded public observations from independent games. Train using your declared method, export the CPU ONNX model and compare its scores to the training implementation on identical input. For S2 you can route per-deck heads by the sorted IDs of your own eight cards. Keep startup within 30 s, each decision within 2 s and each seat within 75 s per game. Record data, seeds, model and asset provenance. Run the isolated four-game smoke and local strength estimate, then follow A.
+## 2. Minimum Reading (4 Files Including This Page)
 
-## D · Expand a ranked submission into another season
+Pick one row to start coding or training right away. When adding a second season, only read the extra season card.
 
-Copy the original entry into the target season using the same login, slug and track. Keep its license and previous commit in provenance. Include a legal lineup for S2, or use the fixed pool for S1. Run A from the target package and submit a separate PR. [Migration steps](agent/D.md)
+| Route | 1. Season card | 2. Implementation guide | 3. Code / training entry |
+| --- | --- | --- | --- |
+| **S1 × C++** | [S1 fixed decks](agent/S1.md) | [B · C++20 guide](agent/B.md) | [Observation & action API](../../workspace/cpp/cr_arena.hpp) |
+| **S2 × C++** | [S2 custom lineup](agent/S2.md) | [B · C++20 guide](agent/B.md) | [Observation & action API](../../workspace/cpp/cr_arena.hpp) |
+| **S1 × ONNX** | [S1 fixed decks](agent/S1.md) | [C · ONNX training](agent/C.md) | [Sampling & export example](../../workspace/templates/onnx/train_example.py) |
+| **S2 × ONNX** | [S2 custom lineup](agent/S2.md) | [C · ONNX training](agent/C.md) | [Sampling & export example](../../workspace/templates/onnx/train_example.py) |
 
-## Common benchmark start
+- **Existing runnable bot**: Read the target season card, then follow [A · Package & submit](agent/A.md).
+- **Existing ranked entry entering a new season**: Follow [D · Cross-season migration](agent/D.md) → target season card → [A · Package & submit](agent/A.md).
 
-Use the same repository revision, season, track, training time, inference budget, available assets, baseline opponents and seed policy for each entrant. Record these conditions in CONDITIONS.md before starting. Return a runnable submission, source and weights, exact commands, summary and limitations.
+---
+
+## 3. Clash Royale Quick Reference (Read When Writing/Training; Skip for Packaging Only)
+
+- **Core loop**: 1v1 real-time card battle. Elixir regenerates continuously; spend elixir to deploy troops, buildings or spells onto legal tiles to defend your towers and destroy the opponent's towers.
+- **Arena & win condition**: `18×32` tiles (`1000` units/tile). The river crosses `y≈16` with two bridges near `x=3.5` and `x=14.5`. Each side has 2 side towers (customizable tower troops in S2) and 1 king tower (activates when damaged or after a side tower falls). Destroying the king tower wins immediately. After `180 s`, more crowns wins; ties enter up to `120 s` of sudden death (first tower wins), followed by a simultaneous HP-drain tiebreaker.
+- **Elixir & hand cycle**: Start at `6`, cap at `10`. One elixir takes ~`2.8 s` (`0–120 s`), `1.4 s` (`120–240 s`), and `0.93 s` (final `60 s` of overtime). Four of eight cards are in hand; played cards cycle to the back. Enemy hidden hand and exact elixir are not visible—track revealed plays to infer cycle and elixir balance.
+- **Tactics & timing**: Level-16 equalized play; your seat acts every `5 ticks` (`0.25 s`). Most units have ~`1 s` deployment delay (check `deployment_runtime`). Ground units cross bridges; air units cross the river; central buildings pull building-targeting win conditions; always match air threats with air-targeting counters. Evolutions charge via repeated plays; heroes/champions can activate abilities when listed in `ability_sources` with sufficient elixir.
+
+---
+
+## 4. Card Data, Budgets & Local Commands
+
+### Card lookups (never load a full `cards_stats.json` into context)
+- **C++ type summary**: `sed -n '/^struct Stats {/,/^};/p; /^struct Card {/,/^};/p' workspace/cpp/cards.hpp`
+- **Hand cards**: `cr::cards::find(id)` / `cr::cards::find_stats(id, form)` — use `ranked_hitpoints`, `ranked_damage`, and `ranked_crown_damage` (level-16 values).
+- **Board entities (important!)**: Use `cr::cards::airborne(entity.name)` and `cr::cards::find_by_unit(entity.name)` (shared/spawned unit names may return `nullptr`). **Never pass `Entity.native_data_global_id` to `find()`**—it is not a card ID.
+- **Overview & single-card JSON**: Browse [S1 CARDS.md](../../seasons/s1-preview/CARDS.md) or [S2 lineup rules](../../seasons/s2-deckbuild/README.md). To inspect one card's JSON (switch to `s2-deckbuild` for S2):
+  ```bash
+  python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["cards"][sys.argv[2]], indent=2))' seasons/s1-preview/cards_stats.json 26000000
+  ```
+
+### Track budgets & timeout policy
+- **C++ (`code`)**: `1 CPU`, `192 MiB`, `16` procs/threads; `15 s` startup, `200 ms`/step, `40 s` cumulative; package `≤ 32` files / `1 MiB`.
+- **ONNX (`model`)**: `1 CPU`, `768 MiB`, `48` procs/threads; `30 s` startup, `2 s`/step, `75 s` cumulative; package `≤ 256` files / `100 MiB`.
+- **Timeout tolerance (both tracks)**: First `14` step timeouts per seat degrade to `wait()`; the `15th` forfeits the match (`timeout_limit`).
+
+### Local workflow
+1. `python workspace/doctor.py` (`--local` for host toolchain, `--training` for ONNX training).
+2. `python workspace/scaffold.py <s1|s2> <code|model> <login>__<slug>` to initialize and preflight a starter package.
+3. For ONNX training, inspect [a real observe example](PROTOCOL.md#完整-observe-样例) and [PublicEnv / VectorPublicEnv](../../workspace/training.py); run `train_example.py` on a fresh directory.
+4. Use [local command examples](../../AGENT_PROMPT.md#五本地命令速查) for `build.py`, `play.py` (sparring bots: `bots/weak`, `bots/mid`, `bots/strong`), `check.py --smoke`, `challenge.py --fast` (prints capped-elixir rate, unused abilities & worst-deck replays), and `python workspace/inspect_replay.py PATH [--all-events]`. Full practice records 1 in 11 replays.
+5. Before opening a PR, show the user the diff, `meta.json`, test evidence and draft PR for explicit approval ([Submission checklist](agent/A.md)).
+
+### Reference on demand
+[Setup](../../README.md) · [Protocol](PROTOCOL.md) · [Track rules](RULES.md) · [Community](COMMUNITY.md) · [Comparison conditions](CONDITIONS.md)

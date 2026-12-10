@@ -31,6 +31,10 @@ void init(int assigned) {
 
 cr::Action decide(const cr::Observation& obs) {
     assert(obs.owner == seat && obs.own_player().owner == seat);
+    const int home_y = seat == 0 ? 3000 : 29000;
+    assert(obs.own_y(home_y) == 3000 && obs.is_own_side(home_y));
+    assert(!obs.is_own_side(32000 - home_y) && !obs.is_own_side(16000));
+    assert(obs.own_row(seat == 0 ? 0 : 31) == 0);
     static_assert(cr::cards::Knight.id == 26000000);
     static_assert(cr::cards::Archer.stats.base_hitpoints == 119);
     static_assert(cr::cards::Archer.stats.base_damage == 44);
@@ -40,6 +44,11 @@ cr::Action decide(const cr::Observation& obs) {
     static_assert(cr::cards::Fireball.stats.spell_radius == 2500 && cr::cards::Fireball.stats.splash.value());
     static_assert(!cr::cards::Fireball.stats.base_hitpoints.has_value());
     static_assert(cr::cards::find_stats(cr::cards::Knight.id, 2)->ability == "Knight_hero_Ability");
+    static_assert(cr::cards::find_by_unit("Knight") == cr::cards::find_stats(cr::cards::Knight.id));
+    static_assert(cr::cards::find_by_unit("Knight_EV1") == cr::cards::find_stats(cr::cards::Knight.id, 1));
+    static_assert(cr::cards::find_by_unit("") == nullptr);
+    static_assert(cr::cards::find_by_unit("Skeleton") == nullptr);
+    static_assert(cr::cards::airborne("LavaPups") && cr::cards::find_by_unit("LavaPups") == nullptr);
     static_assert(cr::cards::Rocket.ranked_crown_damage == 546);
     static_assert(cr::cards::find(cr::cards::Fireball.id)->base_cost == 4);
 
@@ -47,9 +56,19 @@ cr::Action decide(const cr::Observation& obs) {
         assert(obs.towers.size() == 6 && obs.entities.size() == 2 && obs.events.size() == 2);
         assert((obs.towers[3].position == cr::Point{9000, 29000}));
         assert(obs.entities[1].native_data_global_id == -437504191);
+        assert(cr::cards::find_by_unit(obs.entities[0].name) == cr::cards::find_stats(cr::cards::HogRider.id));
+        assert(cr::cards::find_by_unit(obs.entities[1].name) == cr::cards::find_stats(cr::cards::Knight.id, 2));
         assert(obs.events[0].seq == 1 && !obs.events[0].entity_id);
-        assert(obs.raw.get("pending_actions").as<cr::Json::Array>().empty());
+        assert(obs.pending_actions.empty());
+        const auto& evolution = obs.own_player().evolutions.at(0);
+        assert(evolution.card_id == 28000004 && evolution.deck_slot == 1);
+        assert(evolution.cycle_remaining == 2 && evolution.ready == false && !evolution.active);
+        const auto& deployment = obs.entities[0].deployment_runtime.value();
+        assert(deployment.remaining_native_ms == 750 && !deployment.remaining_wall_ms);
+        assert(deployment.phase == "deploying" && deployment.observed_tick == 125);
         const auto& ability = obs.own_player().abilities.front();
+        assert(ability.cooldown_ms == 0 && ability.remaining_cooldown_ms == 0);
+        assert(ability.charges == 1 && ability.phase == "ready");
         return cr::activate_ability(ability.source_entity, ability.ability_id);
     }
 
@@ -73,8 +92,21 @@ cr::Action decide(const cr::Observation& obs) {
     assert(!obs.is_legal_cell(0, -1, 0) && !obs.is_legal_cell(0, 0, cr::rows));
 
     if (obs.tick == 0) {
+        assert(!obs.entities[0].visible_aim && !obs.entities[0].deployment_runtime);
+        assert(obs.pending_actions.empty() && obs.own_player().evolutions.empty());
+        assert(!obs.own_player().abilities.front().remaining_cooldown_ms);
         return cr::play(0, legal.back()[0], legal.back()[1]);
     }
+    assert((obs.entities.at(1).visible_aim == cr::Point{0, 9000}));
+    assert(obs.pending_actions.size() == 2);
+    const auto& play = obs.pending_actions.at(0);
+    assert(play.requested_tick == 0 && play.expected_execution_tick == 22 && play.status == "queued");
+    assert(play.kind == "play_card" && play.hand_slot == 0 && play.card_id == cr::cards::Archer.id);
+    assert((play.target_grid == cr::Cell{0, 21}));
+    assert(play.effective_cost == 3 && !play.source_entity);
+    const auto& tap = obs.pending_actions.at(1);
+    assert(tap.kind == "activate_ability" && tap.source_entity == 21 && tap.ability_id == "example");
+    assert(!tap.target_grid && !tap.hand_slot);
     const auto& ability = obs.own_player().abilities.front();
     return cr::activate_ability(ability.source_entity, ability.ability_id);
 }
@@ -124,6 +156,15 @@ class CppSdkTests(unittest.TestCase):
                 protocol = SeatProtocol(seat)
                 first = protocol.observation(source)
                 source["tick"] = 1
+                source["entities"].append(dict(entity_id=22, owner=1-seat, entity_kind="projectile",
+                                               visible_aim=(0, 9000)))
+                source["pending_actions"] = [
+                    dict(requested_tick=0, expected_execution_tick=22, status="queued",
+                         action=dict(owner=seat, kind="play_card", hand_slot=0, target_grid=(0, 21),
+                                     card_id=26000001, metadata={"effective_cost": 3})),
+                    dict(requested_tick=1, expected_execution_tick=23, status="queued",
+                         action=dict(owner=seat, kind="activate_ability", source_entity=21, ability_id="example")),
+                ]
                 ability = source["players"][seat]["ability_runtime_states"][0]
                 ability["ability_id"] = 'Ability "测" \\ \n \U0001F680'
                 second = protocol.observation(source)

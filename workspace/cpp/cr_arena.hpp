@@ -48,6 +48,19 @@ struct Ability {
     std::string ability_id;
     std::optional<double> elixir_cost;
     std::optional<bool> available;
+    std::optional<int> cooldown_ms{};
+    std::optional<int> remaining_cooldown_ms{};
+    std::optional<int> charges{};
+    std::string phase{};
+};
+
+struct Evolution {
+    Id card_id;
+    std::optional<int> deck_slot;
+    std::string phase;
+    std::optional<std::string> base_form_id, current_form_id, next_form_id;
+    std::optional<int> cycle_required, cycle_remaining, deployments_in_cycle;
+    std::optional<bool> ready, active;
 };
 
 struct Player {
@@ -60,6 +73,13 @@ struct Player {
     std::optional<Id> next_card;
     std::optional<double> elixir_exact;
     std::vector<Ability> abilities;
+    std::vector<Evolution> evolutions{};
+};
+
+struct Deployment {
+    std::string phase;
+    std::optional<int> remaining_native_ms, remaining_wall_ms, observed_tick;
+    std::optional<bool> complete;
 };
 
 struct Entity {
@@ -72,6 +92,8 @@ struct Entity {
     std::optional<Id> native_data_global_id;
     std::string entity_kind;
     std::optional<int> shield;
+    std::optional<Deployment> deployment_runtime{};
+    std::optional<Point> visible_aim{};
 };
 
 struct Tower : Entity {
@@ -99,6 +121,20 @@ struct Placement {
     std::array<std::uint8_t, columns * rows / 8> bitmap;
 };
 
+struct PendingAction {
+    int requested_tick, expected_execution_tick;
+    std::string status, kind;
+    int owner;
+    std::optional<int> hand_slot;
+    std::optional<Cell> target_grid;
+    std::optional<Id> card_id, source_entity;
+    std::optional<std::string> ability_id;
+    std::optional<double> effective_cost;
+    std::string target_kind;
+    std::optional<int> execute_offset_ticks;
+    std::optional<std::array<double, 2>> subcell_offset;
+};
+
 struct Observation {
     explicit Observation(const Json& json);
 
@@ -118,8 +154,14 @@ struct Observation {
     std::vector<Id> ability_sources;
     std::optional<double> effective_elixir;
     std::optional<double> reserved_elixir;
+    std::vector<PendingAction> pending_actions;
 
     const Player& own_player() const;
+    // Absolute arena units -> distance along y from this seat's back edge.
+    int own_y(int y) const { return owner == 0 ? y : rows * units_per_cell - y; }
+    bool is_own_side(int y) const { return own_y(y) < rows * units_per_cell / 2; }
+    // Grid rows run from 0 to 31. The same operation converts in either direction.
+    int own_row(int row) const { return owner == 0 ? row : rows - 1 - row; }
     bool is_legal_cell(int slot, int column, int row) const;
     std::vector<Cell> legal_cells(int slot) const;
 };

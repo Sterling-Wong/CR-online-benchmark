@@ -36,6 +36,11 @@ def run(job, folder):
     stats = [dict(steps=0, bytes=0, max_bytes=0, decision_ns=0, max_decision_ns=0,
                   projection_ns=0, json_encode_ns=0, timeouts=0) for _ in range(2)]
     samples = [[], []]
+    competition = spec.get("competition", {})
+    practice_seat = competition["challenger_seat"] if competition.get("practice_diagnostics") else None
+    if practice_seat is not None:
+        practice = dict(decisions=0, at_elixir_cap=0, unused_ability_steps=0)
+        stats[practice_seat]["practice"] = practice
     fault_tick = 0
     try:
         with ExitStack() as stack:
@@ -122,6 +127,13 @@ def run(job, folder):
                     transcript.update(records.canonical([actions, receipts]) + b"\n")
                 except GameIllegalAction as exc:
                     raise BotFault("illegal_action", exc.owner) from exc
+                if practice_seat is not None:
+                    view = views[practice_seat]
+                    own = view["players"][practice_seat]
+                    practice["decisions"] += 1
+                    practice["at_elixir_cap"] += own["elixir_exact"] >= 10
+                    practice["unused_ability_steps"] += (bool(view["action_mask"]["ability_sources"])
+                                                         and actions[practice_seat]["kind"] != "activate_ability")
             result = game.result()
             if not result.get("complete", True):
                 raise RuntimeError("engine stopped before a terminal outcome")

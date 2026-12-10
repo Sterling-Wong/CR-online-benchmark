@@ -3,9 +3,10 @@
 import json
 import unittest
 
-from engine.export_cards import _metadata
+from engine.export_cards import _header, _markdown, _metadata
 from engine.match import Game
 from engine.runtime import distribution_path, tables_path
+from engine.season import load_season
 from referee.deckbuild import S2, load_rules, submitted_deck
 from referee.protocol import SeatProtocol, validate_action
 from referee.records import ROOT
@@ -70,6 +71,33 @@ class S2EngineAcceptance(unittest.TestCase):
         for card in stats["cards"].values():
             if card["rarity"] == "Champion":
                 self.assertIsNotNone(card["forms"]["normal"]["ability"])
+
+    def test_ranked_card_exports(self):
+        _, stats = _metadata(tables_path())
+        normal = stats["cards"][26000003]["forms"]["normal"]
+        self.assertEqual((normal["unit"], normal["ranked_hitpoints"], normal["ranked_damage"]),
+                         ("Giant", 6339, 404))
+        self.assertEqual(stats["cards"][26000003]["forms"]["hero"]["ranked_damage"], 404)
+        self.assertEqual(stats["cards"][28000003]["forms"]["normal"]["ranked_damage"], 2372)  # Rocket
+        self.assertEqual(stats["cards"][27000008]["forms"]["normal"]["ranked_damage"], 98)  # X-Bow
+        self.assertEqual(stats["cards"][27000002]["forms"]["normal"]["ranked_damage"], 425)  # Mortar
+        arrows = stats["cards"][28000001]["forms"]["normal"]
+        self.assertEqual((arrows["ranked_damage"], arrows["damage_waves"]), (196, 3))
+        self.assertIsNone(stats["cards"][28000009]["forms"]["normal"]["ranked_damage"])  # Poison
+        self.assertIsNone(stats["cards"][28000006]["forms"]["normal"]["ranked_damage"])  # Mirror
+        # Burrowing drill and hero Tombstone first create travel / invulnerable visual objects.
+        self.assertEqual(stats["cards"][27000013]["forms"]["normal"]["ranked_hitpoints"], 2098)
+        self.assertEqual(stats["cards"][27000009]["forms"]["hero"]["ranked_hitpoints"], 846)
+        towers = {row["unit"]: (row["ranked_hitpoints"], row["ranked_damage"])
+                  for row in stats["towers"].values()}
+        self.assertEqual(towers, {"PrincessTower": (4858, 173), "Cannoneer": (4164, 511),
+                                  "DaggerDuchess": (4406, 171), "ChefTower": (4302, 173)})
+        season = load_season()
+        ids = {c["d"] for deck in season["decks"].values() for c in deck["sp"]}
+        self.assertEqual(_header(stats, ids), (ROOT / "workspace/cpp/cards.hpp").read_text())
+        self.assertEqual(_markdown(season, stats), (ROOT / "seasons/s1-preview/CARDS.md").read_text())
+        s1 = json.loads((ROOT / "seasons/s1-preview/cards_stats.json").read_bytes())
+        self.assertEqual(s1["cards"], {str(i): stats["cards"][i] for i in ids})
 
     def test_hero_and_champion_activate_independent_slots(self):
         cards = ["knight-hero", "archer-queen", "skeletons-ev1", "ice-spirit", "fire-spirit",

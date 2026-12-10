@@ -1,13 +1,43 @@
 # B · 开发 C++20 策略
 
-把这段放在提示词 A 前面。沿用已选赛季和作品标识。
+> 适用场景：从零编写 `code`（手写 C++20）赛道 BOT。开发前请先读完入口的「皇室战争速查」与 `workspace/cpp/cr_arena.hpp`。
 
-```text
-请从零实现一个 C++20 手写 BOT，参加所选赛季的 code 赛道，完成验证后衔接模块 A。
+## 第 1 步：检查环境并一键建包
 
-1. 读 README.md、docs/guide/RULES.md、docs/guide/PROTOCOL.md 和 seasons/s1-preview/CARDS.md。再读 workspace/cpp/cr_arena.hpp、workspace/cpp/cards.hpp、workspace/cpp/template.cpp 和 bots/weak/bot.cpp。
-2. 按提示词 A 创建唯一的投稿目录，从 workspace/cpp/template.cpp 复制出 bot.cpp，参考 submissions/_example/s1/code/meta.json 写元数据。仅在投稿目录内开发，源码来源写明使用了官方模板。
-3. 实现 void init(int seat) 和 cr::Action decide(const cr::Observation& obs)。从 obs.own_player() 读取本席，使用 obs.legal_cells(slot) 或 obs.is_legal_cell(slot, col, row) 选合法落点。0 席朝大 y 进攻，1 席朝小 y 进攻。需要技能时核对公开动作窗口及相应实体。有合法目标时返回 cr::play(slot, col, row) 或 cr::activate_ability(entity_id, ability_id)，其余局面返回 cr::wait()。日志写 stderr，stdout 由 SDK 管理。
-4. 先以能稳定完赛的简单策略起步。用 python workspace/cpp/build.py <投稿目录> --output <临时路径> 检查编译，再用 workspace/check.py --smoke 与官方 C++ 陪练对打。用 workspace/play.py 将双方席位互换，在相同卡组和种子下比较结果。单步预算为 200 ms。
-5. 根据回执与可公开回放定位失误，按同一批卡组、种子和席位迭代。向我汇报策略、体检命令、胜负、皇冠、终局 tick 和场次 ID。随后按提示词 A 完成版本检查及投稿流程，已经明确的作品信息沿用当前选择。
+在仓库根目录执行（把 `alice__first` 换成实际 `<登录名>__<作品标识>`，参加 S2 把 `s1` 换成 `s2`）：
+
+```bash
+python workspace/doctor.py                  # 本机无 Docker 调试可加 --local
+python workspace/scaffold.py s1 code alice__first
 ```
+
+`scaffold.py` 会自动创建合规目录、生成初始 `bot.cpp` 与 `meta.json`（S2 同步附带示例阵容）并通过静态预检。之后只在这一份投稿目录内开发，并按实际情况更新 `meta.json` 的署名与来源。
+
+## 第 2 步：实现两个回调函数
+
+在 `bot.cpp` 中实现：
+
+- `void init(int seat)`：每局开局调用 1 次，在此重置本局跨帧状态（如记牌表、圣水估算、上一帧记录）。
+- `cr::Action decide(const cr::Observation& obs)`：每 5 tick（0.25 秒）调用 1 次，返回一个动作：
+  - **读己方与落点**：`obs.own_player()` 获取己方手牌/圣水/技能/觉醒；`obs.legal_cells(slot)` 或 `obs.is_legal_cell(slot, col, row)` 查询当前可出格。
+  - **视角翻转**：用 `obs.own_y(y)` 判断距己方底线的纵深，用 `obs.is_own_side(y)` 判断是否在己方半场，用 `obs.own_row(row)` 在相对行与出牌绝对行之间互转。
+  - **查卡牌与场上实体**：手牌用 `cr::cards::find(id)` / `find_stats(id, form)`；场上敌我单位用 `cr::cards::airborne(entity.name)` 判飞行、`find_by_unit(entity.name)` 查属性（**切勿把 `native_data_global_id` 传给 `find()`**）。
+  - **3 种返回值**：`cr::play(slot, col, row)`、`cr::activate_ability(source_entity, ability_id)` 或 `cr::wait()`。
+  - **日志规范**：调试日志一律写 `std::cerr`，严禁向 `std::cout` 输出任何内容（`stdout` 由官方 SDK 独占）。
+
+## 第 3 步：牢记运行预算与超时容错
+
+| 资源 / 时限 | C++20 赛道上限 | 说明 |
+| --- | --- | --- |
+| 容器配额 | `1 CPU` / `192 MiB 内存` / `16 进程或线程` | 断网、只读挂载，编译限时 30 秒 |
+| 启动握手 | `15 秒` | `init()` 须轻量 |
+| 单步决策 | `200 毫秒` | 建议把实际 P95 压在 `15 ms` 以内留足云端余量 |
+| 整局累计思考 | `40 秒` | 超出即判 `seat_time_limit` 负 |
+| 超时容错 | **前 14 次单步超时降级为 `wait()`** | 单局同一席累计**第 15 次**超时判 `timeout_limit` 负 |
+
+## 第 4 步：编译、对战与复盘迭代
+
+1. 按入口的 [本地命令速查](../../../AGENT_PROMPT.md#五本地命令速查) 执行 `build.py` 验证编译，并用 `play.py` 与官方陪练（`bots/weak`、`bots/mid`、`bots/strong`）在相同卡组和种子下互换 A/B 席对战。
+2. 用 `check.py --smoke` 跑 4 局对称体检，再跑 `challenge.py --fast` 看 `summary.md` 的满费溢出占比、闲置技能步数与最弱 3 套卡组。
+3. 用 `python workspace/inspect_replay.py <负局回放路径>` 在终端查看败局时间线，持续定向迭代策略。
+4. 策略稳定完赛后，衔接 [A · 打包、体检与投稿](A.md) 完成最终核验并提交 PR。

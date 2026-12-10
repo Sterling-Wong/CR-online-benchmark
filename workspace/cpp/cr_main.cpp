@@ -238,12 +238,13 @@ T convert(const Json& json) {
         return static_cast<int>(value);
     } else if constexpr (std::is_same_v<T, double>) {
         return json.number();
-    } else if constexpr (std::is_same_v<T, Point>) {
+    } else if constexpr (std::is_same_v<T, Point> || std::is_same_v<T, std::array<double, 2>>) {
         const auto& pair = json.as<Json::Array>();
         if (pair.size() != 2) {
             throw std::invalid_argument("invalid coordinate pair");
         }
-        return {convert<int>(pair[0]), convert<int>(pair[1])};
+        using Coordinate = typename T::value_type;
+        return {convert<Coordinate>(pair[0]), convert<Coordinate>(pair[1])};
     } else {
         return json.as<T>();
     }
@@ -285,6 +286,18 @@ Ability ability(const Json& value) {
     return {
         field<Id>(value, "source_entity"), field<std::string>(value, "ability_id"),
         optional<double>(value, "elixir_cost"), optional<bool>(value, "available"),
+        optional<int>(value, "cooldown_ms"), optional<int>(value, "remaining_cooldown_ms"),
+        optional<int>(value, "charges"), description(value, "phase"),
+    };
+}
+
+Evolution evolution(const Json& value) {
+    return {
+        field<Id>(value, "card_id"), optional<int>(value, "deck_slot"), description(value, "phase"),
+        optional<std::string>(value, "base_form_id"), optional<std::string>(value, "current_form_id"),
+        optional<std::string>(value, "next_form_id"), optional<int>(value, "cycle_required"),
+        optional<int>(value, "cycle_remaining"), optional<int>(value, "deployments_in_cycle"),
+        optional<bool>(value, "ready"), optional<bool>(value, "active"),
     };
 }
 
@@ -293,7 +306,18 @@ Player player(const Json& value) {
         field<int>(value, "owner"), field<int>(value, "crowns"), array(value, "tower_ids", convert<Id>),
         array(value, "hand", convert<Id>), array(value, "deck", convert<Id>), array(value, "cycle", convert<Id>),
         optional<Id>(value, "next_card"), optional<double>(value, "elixir_exact"),
-        array(value, "ability_runtime_states", ability),
+        array(value, "ability_runtime_states", ability), array(value, "evolution_runtime_states", evolution),
+    };
+}
+
+std::optional<Deployment> deployment(const Json& value) {
+    if (value.is_null()) {
+        return std::nullopt;
+    }
+    return Deployment{
+        description(value, "phase"), optional<int>(value, "remaining_native_ms"),
+        optional<int>(value, "remaining_wall_ms"), optional<int>(value, "observed_tick"),
+        optional<bool>(value, "complete"),
     };
 }
 
@@ -303,6 +327,7 @@ Entity entity(const Json& value) {
         optional<Point>(value, "position"), optional<int>(value, "hitpoints"),
         optional<int>(value, "max_hitpoints"), optional<Id>(value, "native_data_global_id"),
         description(value, "entity_kind"), optional<int>(value, "shield"),
+        deployment(value.get("deployment_runtime")), optional<Point>(value, "visible_aim"),
     };
 }
 
@@ -318,6 +343,18 @@ Event event(const Json& value) {
         field<Id>(value, "seq"), field<int>(value, "tick"), optional<int>(value, "owner"),
         field<std::string>(value, "event_type"), optional<Id>(value, "card_id"),
         optional<Id>(value, "entity_id"), optional<Point>(value, "position"), value.get("data"),
+    };
+}
+
+PendingAction pending_action(const Json& value) {
+    const auto& action = value.get("action");
+    return {
+        field<int>(value, "requested_tick"), field<int>(value, "expected_execution_tick"),
+        description(value, "status"), field<std::string>(action, "kind"), field<int>(action, "owner"),
+        optional<int>(action, "hand_slot"), optional<Cell>(action, "target_grid"), optional<Id>(action, "card_id"),
+        optional<Id>(action, "source_entity"), optional<std::string>(action, "ability_id"),
+        optional<double>(action.get("metadata"), "effective_cost"), description(action, "target_kind"),
+        optional<int>(action, "execute_offset_ticks"), optional<std::array<double, 2>>(action, "subcell_offset"),
     };
 }
 
@@ -382,7 +419,8 @@ Observation::Observation(const Json& json)
       remaining_ms(optional<int>(json.get("time"), "remaining_ms")),
       elixir_multiplier(optional<double>(json.get("time"), "elixir_multiplier")),
       players(array(json, "players", player)), towers(array(json, "towers", tower)),
-      entities(array(json, "entities", entity)), events(array(json, "events", event)) {
+      entities(array(json, "entities", entity)), events(array(json, "events", event)),
+      pending_actions(array(json, "pending_actions", pending_action)) {
     const auto& mask = json.get("action_mask");
     const auto slots = array(mask, "hand_slots", convert<bool>);
     if (slots.size() != hand_size) {
