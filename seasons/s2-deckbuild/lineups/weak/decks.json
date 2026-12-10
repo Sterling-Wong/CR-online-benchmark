@@ -13,7 +13,7 @@
         "valkyrie-hero",
         "wall-breakers"
       ],
-      "tower": 159000000
+      "tower": 159000001
     },
     {
       "schema": "cr.deck.v1",
@@ -27,7 +27,7 @@
         "witch-ev1",
         "zappies"
       ],
-      "tower": 159000001
+      "tower": 159000002
     },
     {
       "schema": "cr.deck.v1",
@@ -41,7 +41,7 @@
         "the-log",
         "x-bow"
       ],
-      "tower": 159000002
+      "tower": 159000000
     },
     {
       "schema": "cr.deck.v1",

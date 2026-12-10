@@ -7,7 +7,7 @@ from engine.runtime import LOCK
 from referee import packages
 from referee.anchors import anchor_opponent
 from referee.calibration_audit import recover_manifest, release_checks, release_metrics
-from referee.deckbuild import S1, match_decks
+from referee.deckbuild import S1, S2, match_decks
 from referee.records import digest, seal, write
 from referee.runner import LIMITS, limits_for
 
@@ -80,6 +80,40 @@ class CalibrationReleaseTests(unittest.TestCase):
         failures = release_checks(S1, evidence, ratings, decks)["failed_checks"]
         for condition in ("75–85%", "intervals overlap", "19/24", "PPO", "timed out", "15 ms"):
             self.assertTrue(any(condition in error for error in failures), failures)
+
+    def test_s2_duel_rate_boundaries_and_ppo_latency(self):
+        tiers = ("weak-duel", "mid-duel", "strong-duel")
+        ratings = {name: {"rating": value, "low": value - 10, "high": value + 10}
+                   for name, value in zip(tiers, (0, 260, 560), strict=True)}
+        decks = {f"{high}/{low}": {i: {"score": 30, "games": 36} for i in range(5)}
+                 for low, high in zip(tiers, tiers[1:])}
+        evidence = {"timeouts": {}, "decision_timings": {
+            name: {"p95_us": 14999} for name in (*tiers, "ppo-duel")}, "matchups": {}}
+
+        def record(name, opponent, scored):
+            first, second = sorted((name, opponent))
+            evidence["matchups"][f"{first}/{second}"] = (
+                {"win": scored, "loss": 180 - scored} if name == first else
+                {"win": 180 - scored, "loss": scored})
+
+        for name, wins in zip(tiers, (12, 48, 90), strict=True):
+            record(name, "ppo-duel", wins)
+        for low, high in zip(tiers, tiers[1:]):
+            for wins in (134, 135, 155, 162, 163):
+                with self.subTest(pair=(high, low), wins=wins):
+                    record("mid-duel", "weak-duel", 144)
+                    record("strong-duel", "mid-duel", 144)
+                    record(high, low, wins)
+                    failures = release_checks(S2, evidence, ratings, decks)["failed_checks"]
+                    if 135 <= wins <= 162:
+                        self.assertEqual(failures, [])
+                    else:
+                        self.assertEqual(len(failures), 1)
+                        self.assertIn("outside 75–90%", failures[0])
+        record("strong-duel", "mid-duel", 144)
+        evidence["decision_timings"]["ppo-duel"]["p95_us"] = 15000
+        self.assertEqual(release_checks(S2, evidence, ratings, decks)["failed_checks"],
+                         ["ppo-duel P95 reached 15 ms"])
 
     def test_p95_counts_every_step_on_both_seats_and_binds_the_sdk(self):
         def game(ns):
