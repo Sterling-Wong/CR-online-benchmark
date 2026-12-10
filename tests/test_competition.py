@@ -10,6 +10,7 @@ from referee import anchors, battle, packages, rating, schedule
 from referee.evaluate import evaluate_many
 from referee.records import ROOT
 from referee.runner import BotFault, Seat
+from workspace.challenge import practice_summary
 
 
 DECKS = [f"p{i:02}" for i in range(1, 25)]
@@ -150,6 +151,44 @@ class RoundTests(unittest.TestCase):
             self.assertEqual([r["spec"]["seed"] for r in first], list(range(4)))
             self.assertEqual(build.call_count, 2)
             self.assertEqual(worker.call_count, 4)
+
+
+class PracticeSummaryTests(unittest.TestCase):
+    def test_uses_challenger_seat_and_links_existing_representative_loss(self):
+        receipts = []
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            for i, (deck, seat, win) in enumerate([
+                ("p01", 0, True), ("p01", 1, False), ("p02", 1, True),
+                ("p03", 1, False), ("p04", 0, False),
+            ]):
+                ids = [deck, "p24"] if seat == 0 else ["p24", deck]
+                metrics = [{}, {}]
+                metrics[seat]["practice"] = dict(decisions=4, at_elixir_cap=i, unused_ability_steps=1)
+                receipt = dict(spec=dict(season=schedule.S1, deck_ids=ids, competition={"challenger_seat": seat}),
+                               metrics=metrics, match_id=str(i), status="completed",
+                               result={"winner": seat if win else 1 - seat}, replay={"schema": "example"})
+                receipts.append(receipt)
+                if i != 4:
+                    replay = root / "matches" / str(i) / "replay.json.gz"
+                    replay.parent.mkdir(parents=True)
+                    replay.touch()
+            summary = practice_summary(receipts, root)
+        self.assertIn("50.0%（10/20）", summary)
+        self.assertIn("未选择释放 5 个决策步", summary)
+        self.assertIn("| p01 | 1 / 2 | 50.0% | [负局](matches/1/replay.json.gz)", summary)
+        self.assertIn("| p04 | 0 / 1 | 0.0% | 无回放", summary)
+        self.assertNotIn("p02", summary)
+        self.assertNotIn("p24", summary)
+
+    def test_one_trick_deck_groups_slots_and_startup_fault_has_no_samples(self):
+        receipts = [dict(spec=dict(season=schedule.S2, deck_ids=["p01", "custom-a"],
+                                   competition={"challenger_seat": 1, "deck_ids": ["p01", slot]}),
+                         metrics=[{}, {}], match_id=str(slot), status="bot_fault", fault={"seat": 1})
+                    for slot in (0, 1)]
+        summary = practice_summary(receipts, ROOT)
+        self.assertIn("没有可统计的决策步", summary)
+        self.assertIn("| 阵容位 1/2 | 0 / 2 | 0.0% | 无回放", summary)
 
 
 class TimeoutTests(unittest.TestCase):

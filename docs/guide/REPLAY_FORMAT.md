@@ -4,11 +4,13 @@
 
 链接形如 `viewer.html?replay=replays/<match_id>.json.gz&tick=400`，其中 `tick` 可省略。回放、回执和页面在同一赛季目录下，可用静态 HTTP 服务共同托管。例如运行 `python -m http.server 8000 --directory results/s1-preview`，然后从结果页打开回放。
 
+在仓库根目录运行 `python workspace/inspect_replay.py 路径/replay.json.gz`，可在终端查看终局、双方已亮牌、破塔与关键出牌。加 `--all-events` 展开全部公开事件。同目录有 `receipt.json` 时还会显示已记录的超时与练习诊断；也可直接传回执路径。
+
 ## 归档
 
 每个回放是一个 UTF-8 JSON 对象，使用无时间戳的 gzip 压缩。评测进程从 CRForge 的两席 `PUBLIC` 观测抽取观众视角，在终局后把文件写入当前尝试目录。裁判核对 gzip SHA-256、比赛 ID 和终局，再将文件与正式回执一起保存到 `matches/<match_id>/`。回执的 `replay` 对象记录 `schema` 和压缩文件的 `sha256`。
 
-发布器从已核验的回执重新核对回放，并仅在回执的可信场次配置 `replay_public` 为 `true` 时复制到 `replays/<match_id>.json.gz`。公开预览场次默认授权发布。操作者可以在 `referee.evaluate.evaluate(..., replay_public=False)` 为待披露场次保留私存回放。公开试跑的回执仍按赛季规则记录开局参数。历史回执和 BOT 故障场次可能只有结果链接。
+发布器从已核验的回执重新核对回放，并仅在回执的可信场次配置 `replay_public` 为 `true` 时复制到 `replays/<match_id>.json.gz`。公开预览场次默认授权发布。操作者可以在 `referee.evaluate.evaluate(..., replay_public=False)` 跳过该场回放录制。公开试跑的回执仍按赛季规则记录开局参数。历史回执和 BOT 故障场次可能只有结果链接。
 
 ## JSON 字段
 

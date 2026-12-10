@@ -34,21 +34,32 @@ class TrainingParity(unittest.TestCase):
         referee_hash = hashlib.sha256()
         training_hash = hashlib.sha256()
         exchange = Seat.exchange
+        capped = unused = steps = 0
 
         def record(seat, request, *args, **kwargs):
+            nonlocal capped, unused, steps
             if request["type"] == "observe":
                 obs = json.loads(kwargs["encoded"])["observation"]
                 referee_hash.update(canonical(obs))
+                if seat.seat == 1:
+                    steps += 1
+                    capped += obs["players"][1]["elixir_exact"] >= 10
+                    # The legacy fixture only plays cards or waits.
+                    unused += bool(obs["action_mask"]["ability_sources"])
             return exchange(seat, request, *args, **kwargs)
 
         config = load_season()
         spec = {"decks": [config["decks"][k] for k in ("p01", "p02")],
+                "competition": {"challenger_seat": 1, "practice_diagnostics": True},
                 "settings": config["settings"], "seed": 1, "bots": [{"entrypoint":"bot.py"}] * 2}
         template = ROOT / "tests/fixtures/legacy_rule"
         job = {"spec":spec, "image":None, "containers":["a", "b"], "packages":[str(template)] * 2}
         with TemporaryDirectory() as temp, patch.object(Seat, "exchange", record):
             receipt = run(job, Path(temp))
         self.assertEqual(receipt["status"], "completed")
+        self.assertNotIn("practice", receipt["metrics"][0])
+        self.assertEqual(receipt["metrics"][1]["practice"],
+                         dict(decisions=steps, at_elixir_cap=capped, unused_ability_steps=unused))
         with PublicEnv() as env:
             first = env.reset()
             self.assertEqual(first, env.reset())

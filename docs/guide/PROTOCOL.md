@@ -100,6 +100,10 @@
 - 当前观察只包含新增 `events`。`seq` 对每席从 1 开始连续递增。按 `seq` 消费事件可保留公开顺序，对于随后揭示位置的动作，先收到 `position:null`，再收到具有相同 `data.native_event_id` 的 `action_position_revealed`。事件 `tick` 是 PUBLIC 报告的时刻。
 - `pending_actions` 列出本席尚待执行的命令和预期执行 tick。`status` 来自裁判的待执行状态。
 
+C++ 策略可从 `obs.own_player().evolutions` 读取觉醒剩余轮转次数 `cycle_remaining`，从 `abilities` 读取 `remaining_cooldown_ms` 和 `charges`。场上实体的 `deployment_runtime` 提供部署倒计时，投射物的 `visible_aim` 是已公开的瞄准坐标。对 `std::optional` 检查是否有值即可区分未知和已知的零。`obs.pending_actions` 的每条记录同时提供动作参数、`requested_tick` 和 `expected_execution_tick`。
+
+判断位置时可将绝对纵坐标传给 `obs.own_y(y)`，所得距离以己方底线为零、向对方递增，单位与输入相同（每格 1000）。`obs.is_own_side(y)` 在己方半场返回真，河道中线 y=16000 返回假。策略用相对行号规划落点时，将行号传给 `obs.own_row(row)` 即可得到 `cr::play` 所需的绝对行号，列号沿用原值。
+
 ### 落点位图
 
 每张位图包含 32 行、18 列，共 576 位。先遍历第 0 行的 18 列，再处理第 1 行，直至第 31 行。`i = row * 18 + col`，对应第 `i // 8` 个字节中从最低有效位起的第 `i % 8` 位。位为 1 表示该格可选。整张位图是 72 字节，采用标准 Base64 编码。仅在对应 `hand_slots` 为真时可以出牌。SDK 提供 `is_legal_cell`、`legal_cells`、`bitmap_cells`、`events_since`。

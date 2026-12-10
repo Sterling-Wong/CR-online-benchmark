@@ -77,6 +77,22 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
         self.assertTrue(all(row["opponent"] == "fixture-duel" and row["opponent_rating"] == 297.4 and
                             row["opponent_version"]["sha256"] == self.calibrated["sha256"] for row in fresh))
 
+    def test_only_full_practice_samples_replays(self):
+        with (patch.object(challenge, "load_anchors", side_effect=self.config.__getitem__),
+              patch.object(challenge, "anchor_opponent", return_value=({}, {})),
+              patch.object(challenge, "evaluate_many", side_effect=lambda jobs, **kw: [j[3] for j in jobs]),
+              patch.object(challenge, "report", return_value="")):
+            for season, lengths in ((S1, (24, 144, 600)), (S2, (20, 120, 300))):
+                for mode, length in zip(("fast", "pr", "full"), lengths, strict=True):
+                    with self.subTest(season=season, mode=mode):
+                        games, _ = challenge.challenge(self.files, {**VERSION, "season": season},
+                                                       runtime=Path(), mode=mode)
+                        self.assertEqual(len(games), length)
+                        sampled = [i for i, game in enumerate(games) if game["replay_public"]]
+                        self.assertEqual(sampled, list(range(0, length, 11 if mode == "full" else 1)))
+                        self.assertEqual({games[i]["competition"]["challenger_seat"] for i in sampled}, {0, 1})
+                        self.assertTrue(all(g["competition"]["practice_diagnostics"] for g in games))
+
     def test_practice_includes_cross_season_and_duel_games_on_one_scale(self):
         def evaluate(jobs, **_settings):
             return [job[3]["competition"] for job in jobs]

@@ -14,15 +14,23 @@ from referee.deckbuild import S1, S2
 from referee.evaluate import evaluate_many
 from referee.rating import fixed_rating, seat_score
 from referee.records import RUNTIME, atomic, write
+from referee.replay import FILE as REPLAY_FILE
 from referee.schedule import gatekeepers, s1_schedule, s2_schedule
 
 
-def match_jobs(rows, player, opponents, *, replay_public=False):
-    for row in rows:
+# An odd interval samples both challenger seats in the paired schedule.
+FULL_REPLAY_INTERVAL = 11
+
+
+def match_jobs(rows, player, opponents, *, replay_public=False, replay_interval=1, practice_diagnostics=False):
+    for index, row in enumerate(rows):
         inputs = (player, opponents[row["opponent"]])
         if row["challenger_seat"] == 1:
             inputs = inputs[::-1]
-        yield inputs, row["deck_ids"], row["seed"], {"competition": row, "replay_public": replay_public}
+        if practice_diagnostics:
+            row = {**row, "practice_diagnostics": True}
+        record_replay = replay_public and index % replay_interval == 0
+        yield inputs, row["deck_ids"], row["seed"], {"competition": row, "replay_public": record_replay}
 
 
 def fault_diagnostics(receipt, runtime):
@@ -50,7 +58,7 @@ def _samples(receipt, runtime, seat):
             return
 
 
-def report(receipts, anchors, runtime):
+def report(receipts, anchors, runtime, *, practice=False):
     results = defaultdict(Counter)
     timings = defaultdict(list)
     timeouts = Counter()
@@ -93,6 +101,52 @@ def report(receipts, anchors, runtime):
                              f"{wins / sum(counts.values()):.1%} |")
     if losses:
         lines += ["", "本方故障 " + "，".join(f"`{code}` {n} 局" for code, n in sorted(losses.items()))]
+    summary = "\n".join(lines) + "\n"
+    return summary + practice_summary(receipts, runtime) if practice else summary
+
+
+def practice_summary(receipts, runtime):
+    totals = Counter()
+    decks = defaultdict(Counter)
+    slots = defaultdict(set)
+    examples = {}
+    for receipt in receipts:
+        spec = receipt["spec"]
+        seat = spec["competition"]["challenger_seat"]
+        totals.update(receipt["metrics"][seat].get("practice", {}))
+        deck = spec["deck_ids"][seat]
+        if spec["season"] == S2:
+            slots[deck].add(spec["competition"]["deck_ids"][seat] + 1)
+        score = seat_score(receipt, seat)
+        decks[deck][score] += 1
+        replay = Path("matches") / receipt["match_id"] / REPLAY_FILE
+        if (receipt.get("replay") and (deck not in examples or score < examples[deck][0])
+                and (runtime / replay).is_file()):
+            examples[deck] = score, replay
+
+    lines = ["", "### 本方练习诊断", ""]
+    decisions = totals["decisions"]
+    if decisions:
+        capped = totals["at_elixir_cap"]
+        lines.append(f"圣水溢出占比（按决策时已满 10 费估算） {capped / decisions:.1%}（{capped}/{decisions}）。"
+                     f"技能可用但未选择释放 {totals['unused_ability_steps']} 个决策步。")
+    else:
+        lines.append("没有可统计的决策步。")
+    if decks:
+        lines += ["", "本方胜率最低的卡组（最多三套，回放优先选负局）", "",
+                  "| 卡组 | 胜 / 局 | 胜率 | 示例回放 |", "| --- | ---: | ---: | --- |"]
+
+    def win_rate(deck):
+        return decks[deck][1] / decks[deck].total()
+
+    for deck in sorted(decks, key=lambda key: (win_rate(key), key))[:3]:
+        name = "阵容位 " + "/".join(map(str, sorted(slots[deck]))) if deck in slots else deck
+        link = "无回放"
+        if deck in examples:
+            score, replay = examples[deck]
+            label = {1: "胜", 0.5: "平", 0: "负"}[score]
+            link = f"[{label}局]({replay.as_posix()})"
+        lines.append(f"| {name} | {decks[deck][1]} / {decks[deck].total()} | {win_rate(deck):.1%} | {link} |")
     return "\n".join(lines) + "\n"
 
 
@@ -128,9 +182,10 @@ def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
     if season == S2:
         ratings.update({key: value for key, value in config.get("cross_season_ratings", {}).items()
                         if key in gate_entries and key != "weak"})
-    receipts = evaluate_many(match_jobs(rows, (files, {}), opponents), runtime=runtime, season=season,
-                             local=local, workers=workers)
-    return receipts, report(receipts, ratings, runtime)
+    jobs = match_jobs(rows, (files, {}), opponents, replay_public=True, practice_diagnostics=True,
+                      replay_interval=FULL_REPLAY_INTERVAL if mode == "full" else 1)
+    receipts = evaluate_many(jobs, runtime=runtime, season=season, local=local, workers=workers)
+    return receipts, report(receipts, ratings, runtime, practice=True)
 
 
 def main(argv=None):
@@ -144,7 +199,7 @@ def main(argv=None):
     parser.add_argument("--local", action="store_true", help="run trusted code using the host toolchain")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--fast", action="store_true", help="run 24 S1 or 20 S2 practice games")
-    group.add_argument("--full", action="store_true", help="run 600 S1 or 300 S2 practice games")
+    group.add_argument("--full", action="store_true", help=f"run 600 S1 or 300 S2 games, recording one replay every {FULL_REPLAY_INTERVAL} games")
     args = parser.parse_args(argv)
     mode = "fast" if args.fast else "full" if args.full else "pr"
     try:

@@ -9,6 +9,7 @@ from .season import ROOT, load_season
 
 S1 = ROOT / "seasons/s1-preview"
 S2 = ROOT / "seasons/s2-deckbuild"
+RANKED_LEVEL = 16
 
 # Common English names and existing submission keys for games using internal aliases.
 SLUGS = {
@@ -68,7 +69,7 @@ def _load_tables(folder):
     names = ("spells_characters", "spells_buildings", "spells_other", "spells_evolved",
              "spells_hero_form", "support_cards", "characters", "buildings", "projectiles",
              "area_effect_objects", "character_abilities", "character_buffs", "game_object_filters",
-             "rarities", "actions")
+             "rarities", "globals", "actions")
     return {name: json.loads((folder / (name + ".json")).read_bytes()) for name in names}
 
 
@@ -90,6 +91,31 @@ def _first(*values):
 
 def _damage(value):
     return value.get("BaseDamage") if isinstance(value, dict) else value
+
+
+def _ranked_value(tables, base, source, *, tower_stat=None):
+    """CRForge LevelScaling at the season level, using the stat carrier's rarity."""
+    if base is None:
+        return None
+    rarity = _columns(tables, "rarities", source["Rarity"])
+    steps = RANKED_LEVEL - 1 - rarity["RelativeLevel"]
+    multiplier = 100
+    if tower_stat:
+        def number(key):
+            return _columns(tables, "globals", key)["NumberValue"]
+
+        cap = number("TOWER_SCALING_START_EXP_LEVEL") - rarity["RelativeLevel"]
+        key = tower_stat + "_INCREASE_PERCENT_PER_TOWER_LEVEL"
+        increases = [number(key)] * (cap - 1) + [number(key + "_AT_TOURNAMENTCAP")]
+        increases.extend([number(key + "_AFTER_TOURNAMENTCAP")] * (steps - cap))
+        for increase in increases[:steps]:
+            multiplier = multiplier * (100 + increase) // 100
+    else:
+        # For the 16.635.8 rarity curves through level 16 the multiplier is
+        # compounded in hundredths, truncating at each step (Common reaches 409).
+        for _ in range(steps):
+            multiplier = multiplier * rarity["PowerLevelMultiplier"] // 100
+    return base * multiplier // 100
 
 
 def _ability(tables, card, unit, projectile):
@@ -116,6 +142,32 @@ def _ability(tables, card, unit, projectile):
             "effect": effect, "action_type": action_kind, "description": summary}
 
 
+def _combat_body(tables, unit, listed):
+    """Find the deployed body when the card first summons a travel or visual object."""
+    if morph := unit.get("SpawnPathfindMorph"):
+        return _columns(tables, "buildings", morph) or _columns(tables, "characters", morph)
+    if "NO_DAMAGE" in unit.get("GameTagsToSet", "").split(","):
+        for name in listed:
+            body = _columns(tables, "buildings", name) or _columns(tables, "characters", name)
+            if body.get("Hitpoints") and "NO_DAMAGE" not in body.get("GameTagsToSet", "").split(","):
+                return body
+        return {}
+    return unit
+
+
+def _ranked_damage(tables, unit, damage_sources):
+    for source, key in damage_sources:
+        value = _damage(source.get(key))
+        if isinstance(value, int) and value > 0:
+            tower_stat = "DAMAGE" if source.get("DamageScalingMode") == "PrincessTower" else None
+            return _ranked_value(tables, value, source, tower_stat=tower_stat)
+    # A repeating attack sequence may give every strike the same damage.
+    strikes = {entry.get("Damage") for entry in unit.get("AttackSequenceList", [])}
+    if len(strikes) == 1:
+        return _ranked_value(tables, strikes.pop(), unit)
+    return None
+
+
 def _stats(tables, card, *, tower_unit=None):
     listed = card.get("SummonCharactersList") or []
     summon = tower_unit or card.get("SummonCharacter") or (listed[0] if listed else None)
@@ -134,6 +186,10 @@ def _stats(tables, card, *, tower_unit=None):
     ground = bool(unit.get("AttacksGround")) if unit else _first(projectile.get("AoeToGround"), all_targets)
     damage = _damage(_first(unit.get("Damage"), projectile.get("Damage"), card.get("InstantDamage"),
                             effect.get("Damage"), chained.get("Damage")))
+    body = _combat_body(tables, unit, listed)
+    effect_projectile = _columns(tables, "projectiles", effect.get("Projectile"))
+    damage_sources = ((body, "Damage"), (projectile, "Damage"), (card, "InstantDamage"),
+                      (effect, "Damage"), (chained, "Damage"), (effect_projectile, "Damage"))
     spell_radius = None if unit else _first(card.get("Radius"), effect.get("Radius"), projectile.get("Radius"))
     return {
         "unit": summon or None,
@@ -142,6 +198,9 @@ def _stats(tables, card, *, tower_unit=None):
         "area_effect": effect_name or None,
         "base_hitpoints": unit.get("Hitpoints"),
         "base_damage": damage,
+        "ranked_hitpoints": _ranked_value(tables, body.get("Hitpoints"), body,
+                                          tower_stat="HITPOINT" if tower_unit else None),
+        "ranked_damage": _ranked_damage(tables, body, damage_sources),
         "base_damage_per_second": buff.get("DamagePerSecond"),
         "hit_speed_ms": _first(unit.get("HitSpeed"), effect.get("HitSpeed")),
         "move_speed": unit.get("Speed"),
@@ -183,7 +242,7 @@ def _card_rows(tables):
 
 def _metadata(folder):
     tables = _load_tables(folder)
-    levels = {name: 15 - rarity["columns"]["RelativeLevel"]
+    levels = {name: RANKED_LEVEL - 1 - rarity["columns"]["RelativeLevel"]
               for name, rarity in tables["rarities"]["rows"].items()}
     champions, options, statistics = [], {}, {}
     for name, kind, forms in _card_rows(tables):
@@ -222,7 +281,9 @@ def _metadata(folder):
              "max_heroes_or_champions": 2, "max_special_slots": 3, "champions": sorted(champions),
              "towers": towers, "signature_names": SIGNATURE_NAMES, "cards": dict(sorted(options.items()))}
     stats = {"schema": "cr.card-stats.v1", **lock, "distance_units_per_tile": 1000,
-             "level": "Raw table values before level scaling. Null means the source has no direct value.",
+             "level": "base_* are raw values. ranked_hitpoints is the deployed primary body's level-16 HP "
+                      "before shields. ranked_damage is level-16 damage per direct hit or projectile "
+                      "before modifiers. Null means no direct value is available.",
              "cards": statistics, "towers": tower_stats,
              "airborne_units": sorted(name for name, row in tables["characters"]["rows"].items()
                                       if row["columns"].get("FlyingHeight"))}
@@ -251,7 +312,8 @@ def _header(stats, s1_ids):
         ability = form["ability"] or {}
         fields = [*(literal(form[k]) for k in (*numbers, *flags)), literal(form["unit"] or ""),
                   literal(ability.get("id", "")), literal(ability.get("cost")),
-                  literal(ability.get("cooldown_ms"))]
+                  literal(ability.get("cooldown_ms")), literal(form["ranked_hitpoints"]),
+                  literal(form["ranked_damage"])]
         return "{" + ", ".join(fields) + "}"
 
     for row in stats["cards"].values():
@@ -285,7 +347,7 @@ def _header(stats, s1_ids):
 namespace cr::cards {{
 
 // Generated by python -m engine.export_cards for CRForge {DATA_VERSION}.
-// Raw table values before level scaling. Nullopt denotes a missing table value.
+// base_* are raw table values. Nullopt denotes an unavailable direct value.
 // Range and radius use 1000 units per tile. Use Placement::effective_cost for Mirror.
 enum class Kind {{ troop, building, spell }};
 
@@ -296,6 +358,8 @@ struct Stats {{
     std::string_view ability;
     std::optional<int> ability_cost;
     std::optional<int> ability_cooldown_ms;
+    std::optional<int> ranked_hitpoints;  // Level-16 HP of the deployed primary body, before shields.
+    std::optional<int> ranked_damage;     // Level-16 direct hit or projectile, before modifiers.
 }};
 
 struct Card {{
@@ -340,6 +404,22 @@ inline constexpr const Stats* find_stats(std::int64_t base_id, int form = 0) {{
     return nullptr;
 }}
 
+// Exact primary unit name of one catalog form. Shared names (e.g. Skeleton)
+// and unlisted entities return nullptr. The result describes a form, not play history.
+inline constexpr const Stats* find_by_unit(std::string_view unit) {{
+    if (unit.empty()) return nullptr;
+    const Stats* result = nullptr;
+    auto scan = [&](const auto& entries) {{
+        for (const auto& entry : entries) {{
+            if (entry.stats.unit != unit) continue;
+            if (result) return false;
+            result = &entry.stats;
+        }}
+        return true;
+    }};
+    return scan(s2_cards) && scan(variants) ? result : nullptr;
+}}
+
 // Includes spawned air units (such as Lava Pups) without standalone cards.
 inline constexpr bool airborne(std::string_view unit) {{
     constexpr std::array names{{{air}}};
@@ -358,11 +438,16 @@ def _markdown(s1, stats):
     rows = [
         "# S1 卡牌速查", "",
         "S1 固定牌池覆盖 24 套牌。表中的费用为基础圣水，出牌前读取有效费用 effective_cost。", "",
-        "普通及开放形态的结构化属性见 [cards_stats.json](cards_stats.json)。血量和伤害为原始表值，",
-        "攻击间隔和冷却用毫秒，射程用千分之一格。等级缩放、多段伤害及附属单位的后续行为以引擎为准。", "",
+        "血量、伤害各列按「原始值 / 排位 16 级」列出普通形态。排位血量取落地后的主单位本体（护盾另计），",
+        "伤害为未加成的一击或一枚投射物。连击、持续伤害和附属单位需按各自机制计算。— 表示缺少直接数值。", "",
+        "按卡 ID 查 [cards_stats.json](cards_stats.json) 可取各形态的 ranked_hitpoints、ranked_damage。",
+        "攻击间隔和冷却用毫秒，射程用千分之一格。", "",
         "| card_id | 名称 | 费用 | 类型 | S1 觉醒 | 主动技能（圣水） | 血量 | 单次伤害 | 间隔 ms | 移速 | 射程／法术半径 | 目标 | 溅射 |",
         "| --- | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
     ]
+    def pair(base, ranked):
+        return " / ".join("—" if value is None else str(value) for value in (base, ranked))
+
     kinds = {"troop": "兵种", "building": "建筑", "spell": "法术"}
     included = {}
     for deck in s1["decks"].values():
@@ -379,9 +464,9 @@ def _markdown(s1, stats):
                 text = "英雄形态 " + text
         evo = "有" if 1 in forms else "—"
         normal = row["forms"]["normal"]
-        fields = ("base_hitpoints", "base_damage", "hit_speed_ms", "move_speed", "range")
-        values = [normal[field] for field in fields[:-1]]
-        values.append(_first(normal["range"], normal["spell_radius"]))
+        values = [pair(normal["base_hitpoints"], normal["ranked_hitpoints"]),
+                  pair(normal["base_damage"], normal["ranked_damage"]), normal["hit_speed_ms"],
+                  normal["move_speed"], _first(normal["range"], normal["spell_radius"])]
         numbers = " | ".join("—" if value is None else str(value) for value in values)
         targets = "仅建筑" if normal["buildings_only"] else "、".join(
             label for key, label in (("targets_ground", "地面"), ("targets_air", "空中")) if normal[key])

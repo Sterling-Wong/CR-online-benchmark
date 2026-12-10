@@ -8,7 +8,7 @@ void init(int /*seat*/) {
 }
 
 cr::Action decide(const cr::Observation& obs) {
-    const int front_row = obs.owner == 0 ? 12 : cr::rows - 1 - 12;
+    const int front_row = obs.own_row(12);
     const auto distance = [front_row](cr::Cell cell) {
         return std::abs(cell[0] - 4) + std::abs(cell[1] - front_row);
     };
