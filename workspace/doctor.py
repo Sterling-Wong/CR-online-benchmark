@@ -37,14 +37,28 @@ def command(args):
     return subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=15, text=True).strip()
 
 
+def jdk_ready():
+    java_home = os.environ.get("JAVA_HOME")
+    homes = (Path(java_home),) if java_home else (ROOT / ".runtime/jdk", Path("/usr"))
+    for home in homes:
+        java = home / "bin/java"
+        if not java.with_name("javac").exists():
+            continue
+        try:
+            version = command([str(java), "-version"])
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if re.search(r'version "21[."]', version):
+            return True
+    return False
+
+
 def check(*, local=False, training=False):
-    java = Path(os.environ.get("JAVA_HOME", "/usr")) / "bin/java"
     checks = [
         ("Python 3.12", lambda: sys.version_info[:2] == (3, 12), "python3.12 -m venv .venv"),
         ("Referee Python packages", lambda: all(importlib.util.find_spec(x) for x in
          ("jpype", "numpy", "gymnasium", "pettingzoo")), "python -m pip install -r engine/requirements.txt"),
-        ("JDK 21", lambda: bool(re.search(r'version "21[."]', command([str(java), "-version"]))) and
-         (java.parent / "javac").exists(), "export JAVA_HOME=/path/to/jdk-21"),
+        ("JDK 21", jdk_ready, "export JAVA_HOME=/path/to/jdk-21"),
         ("Local C++ compiler", lambda: shutil.which("g++") and command(["g++", "--version"]), "sudo apt install g++"),
         ("Docker Engine", lambda: command(["docker", "version", "--format", "{{.Server.Version}}"]), "sudo systemctl start docker  # then check docker info"),
         ("CRForge 16.635.8", lambda: runtime_identity(distribution_path()), "python -m engine.build --assets cdn"),
