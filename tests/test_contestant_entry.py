@@ -1,4 +1,4 @@
-"""Contestant package checks and executable protocol documentation."""
+"""Contestant package checks and protocol examples."""
 
 import io
 import json
@@ -21,9 +21,8 @@ from workspace.sdk.cr_benchmark import events_since, legal_cells
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def documented_observation():
-    document = (ROOT / "docs/guide/PROTOCOL.md").read_text()
-    return json.loads(document.split("```json\n", 1)[1].split("```", 1)[0])
+def protocol_example():
+    return json.loads((ROOT / "tests/fixtures/protocol-example.json").read_text(encoding="utf-8"))
 
 
 class ContestantCheckTests(unittest.TestCase):
@@ -100,17 +99,15 @@ class ContestantCheckTests(unittest.TestCase):
 
 class ContestantDocumentationTests(unittest.TestCase):
     def test_example_is_complete_and_action_is_legal(self):
-        document = (ROOT / "docs/guide/PROTOCOL.md").read_text()
-        payload = documented_observation()
+        example = protocol_example()
+        payload = example["observe"]
         self.assertEqual((payload["type"], payload["protocol"]), ("observe", PROTOCOL))
         obs = payload["observation"]
         self.assertEqual(len(obs["towers"]), 6)
         self.assertSetEqual({entity["name"] for entity in obs["entities"]}, {"KnightHero", "HogRider"})
         self.assertEqual([event["seq"] for event in events_since(obs)], [1, 2])
         self.assertTrue(all(list(legal_cells(obs, slot)) for slot in range(4)))
-        reply_line = next(line for line in document.splitlines()
-                          if line.startswith('{"protocol":"cr-benchmark.v1","type":"action"'))
-        action = json.loads(reply_line)["action"]
+        action = example["reply"]["action"]
         self.assertEqual(validate_action(action, obs), action)
 
     def test_card_reference_covers_the_whole_s1_pool(self):
@@ -143,7 +140,7 @@ class ContestantDocumentationTests(unittest.TestCase):
                 if tick == 125:
                     break
                 game.step(*FIXTURE_STEP.get(tick, (WAIT, WAIT)))
-        self.assertEqual(json.loads(json.dumps(observation)), documented_observation()["observation"])
+        self.assertEqual(json.loads(json.dumps(observation)), protocol_example()["observe"]["observation"])
 
 
 if __name__ == "__main__":

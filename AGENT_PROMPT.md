@@ -4,7 +4,7 @@
 
 > 请阅读 Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md，按照我的起点和目标赛季带我参赛。
 
-**任务目标**：帮用户为《皇室战争》在线 AI 对战平台（CRForge 16.635.8，16 级平等排位，公平公开视野）开发、本地自测并提交参赛 BOT——支持 **手写 C++20 策略（`code`）** 或 **CPU ONNX 模型（`model`）**，最终通过**只改动单个投稿目录的 Pull Request** 参赛打榜。[English](docs/guide/AGENT_PROMPT_en.md)
+**任务目标**：帮用户为《皇室战争》在线 AI 对战平台（CRForge 16.635.8，16 级平等排位，公平公开视野）开发、本地自测并提交参赛 BOT——支持 **手写 C++20 策略（`code`）** 或 **CPU ONNX 模型（`model`）**，最终通过**只改动单个投稿目录的 Pull Request** 参赛打榜。
 
 ---
 
@@ -25,22 +25,22 @@
 
 ---
 
-## 二、最小必读清单（含本页共 4 个文件，读完即可开工）
+## 二、开发与投稿入口
 
 ### 从零开发 / 训练（选对应一行）
 
-| 路径 | 1. 赛季卡 | 2. 开发步骤卡 | 3. 技术入口 |
+| 路径 | 赛季 | 开发任务 | 技术入口 |
 | --- | --- | --- | --- |
-| **S1 × C++** | [S1 固定卡组](docs/guide/agent/S1.md) | [B · 开发 C++20 策略](docs/guide/agent/B.md) | [C++ 观测与动作接口](workspace/cpp/cr_arena.hpp) |
-| **S2 × C++** | [S2 自组决斗](docs/guide/agent/S2.md) | [B · 开发 C++20 策略](docs/guide/agent/B.md) | [C++ 观测与动作接口](workspace/cpp/cr_arena.hpp) |
-| **S1 × ONNX** | [S1 固定卡组](docs/guide/agent/S1.md) | [C · 训练与导出 ONNX](docs/guide/agent/C.md) | [采样与导出示例](workspace/templates/onnx/train_example.py) |
-| **S2 × ONNX** | [S2 自组决斗](docs/guide/agent/S2.md) | [C · 训练与导出 ONNX](docs/guide/agent/C.md) | [采样与导出示例](workspace/templates/onnx/train_example.py) |
+| **S1 × C++** | [S1 固定卡组](seasons/s1-preview/CARDS.md) | 开发 C++20 策略 | [C++ 观测与动作接口](workspace/cpp/cr_arena.hpp) |
+| **S2 × C++** | [S2 自组决斗](seasons/s2-deckbuild/README.md) | 开发 C++20 策略 | [C++ 观测与动作接口](workspace/cpp/cr_arena.hpp) |
+| **S1 × ONNX** | [S1 固定卡组](seasons/s1-preview/CARDS.md) | 训练与导出 ONNX | [采样与导出示例](workspace/templates/onnx/train_example.py) |
+| **S2 × ONNX** | [S2 自组决斗](seasons/s2-deckbuild/README.md) | 训练与导出 ONNX | [采样与导出示例](workspace/templates/onnx/train_example.py) |
 
 ### 已有作品 / 跨季迁移
 
-- **已有本地可运行作品**：读目标赛季卡（[S1](docs/guide/agent/S1.md) 或 [S2](docs/guide/agent/S2.md)）→ 直接执行 [A · 打包、体检与投稿](docs/guide/agent/A.md)。
-- **已有站内作品拓展新赛季**：先读 [D · 跨季迁移](docs/guide/agent/D.md) → 补读目标赛季卡 → 执行 [A · 打包、体检与投稿](docs/guide/agent/A.md)。
-- **同时打多季**：共用策略来源时，只需补读新增的那张赛季卡，每季独立验证并提 PR。
+- **已有本地可运行作品**：按目标赛季要求打包、自测，再通过 PR 投稿。
+- **已有站内作品拓展新赛季**：按目标赛季重新检查牌组、打包和自测，再通过 PR 投稿。
+- **同时打多季**：共用策略来源时，按各自赛季的要求独立验证并提 PR。
 
 ---
 
@@ -122,15 +122,3 @@
 - **回放复盘**：`inspect_replay.py` 既支持传 `summary.md` 里的负局 `.json.gz`，也支持传同局 `receipt.json`；加 `--all-events` 可展开完整公开时间线。`challenge.py` 在 `--fast` 与标准档逐局录回放，`--full` 每 11 局录 1 局（全部局数均计分与统计诊断）。
 
 ---
-
-## 六、按需查阅（不要一上来全读）
-
-已读过的核心文档跨阶段直接复用，遇到对应场景再按需打开：
-
-| 什么时候需要看 | 文档 |
-| --- | --- |
-| 首次搭建本地 Python / JDK / Docker / CRForge 环境 | [README.md](README.md) |
-| 需要看完整 JSONL 报文字段、样例或位图编码细节 | [PROTOCOL.md](docs/guide/PROTOCOL.md) |
-| 提交前核对完整赛制、资源红线与文件白名单 | [RULES.md](docs/guide/RULES.md) |
-| 涉及第三方署名、许可、撤榜、复测或申诉 | [COMMUNITY.md](docs/guide/COMMUNITY.md) |
-| 参与统一条件的多模型专项横评（开工前填表记录） | [CONDITIONS.md](docs/guide/CONDITIONS.md) |

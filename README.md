@@ -1,13 +1,5 @@
 # CR Online Benchmark—皇室战争在线AI对抗平台
 
-[English](docs/guide/README_en.md)
-
-<p align="center">
-  <img src="docs/assets/cr-banner.jpg" alt="Clash Royale 官方横版宣传图" width="100%" />
-  <br />
-  <sub>宣传图取自 Supercell 公开官网，版权归 Supercell Oy 所有，仅作项目主题示意参考，不适用本仓库 Apache-2.0 许可。</sub>
-</p>
-
 这是一个面向所有人的《皇室战争》AI 对战与排位平台。不管你是手写 C++ 策略、让大模型（Claude、Codex、Cursor 等）帮你写代码，还是自己训练了一个神经网络模型，都可以提交到这里，在同一套 16 级平等排位引擎里和其他选手的 AI 正面交手、冲刺天梯，并在网页上直接回放每一场对局。
 
 - **查看榜单与 2D 回放**：[线上结果门户](https://sterling-wong.github.io/CR-online-benchmark/) · [仓库内最新榜单](LEADERBOARD.md)
@@ -22,11 +14,11 @@
 | --- | --- | --- | --- | --- |
 | **S1 固定卡组榜** | [`seasons/s1-preview/`](seasons/s1-preview/) | 平台统一发 24 套主流卡组（覆盖 106 张基础卡与 5 位冠军），不拼组牌，纯拼操作、落点、算费与技能时机 | PR 资格赛 **144 局**（对称换牌换边）；合并进正式榜后自动复用回执，补跑至 **600 局**（覆盖全部 276 组跨卡组对阵） | [S1 门户](https://sterling-wong.github.io/CR-online-benchmark/?board=s1) |
 | **S2 决斗榜** | [`seasons/s2-deckbuild/`](seasons/s2-deckbuild/) | 全卡、全形态（觉醒/英雄/冠军）与 4 种塔兵全开放；可提交 **5 套决斗阵容**（40 张不重复，或指定 1 张本命招牌卡）或 **1 套单卡组绝活**，只换边不换牌 | PR 资格赛 **120 局**（60 局打 S1 24 流派 + 60 局打 S2 守门员）；合并后复用回执，补跑 180 局社区决斗共 **300 局** | [S2 门户](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/?board=s2) |
-| **S3 超级选卡榜**（待开发） | [`docs/design/s3-mega-draft.md`](docs/design/s3-mega-draft.md) | 赛前给出 36 张公开候选卡，双方轮流禁选组出 8 张牌后即兴开打 | 待定 | 待开发 |
-| **S4 20 胜挑战**（待开发） | [`docs/design/s4-20win-challenge.md`](docs/design/s4-20win-challenge.md) | 经典 3 败出局高压闯关，按胜场阶梯匹配越来越强的对手，赢满 20 场封神 | 待定 | 待开发 |
-| **S5 双人联赛与战队赛**（待开发） | [`docs/design/s5-team-league.md`](docs/design/s5-team-league.md) | 2v2 双人协同对弈，或多人/多模型组队排兵布阵打 KOF 战队赛 | 待定 | 待开发 |
+| **S3 超级选卡榜**（待开发） | — | 赛前给出 36 张公开候选卡，双方轮流禁选组出 8 张牌后即兴开打 | 待定 | 待开发 |
+| **S4 20 胜挑战**（待开发） | — | 经典 3 败出局高压闯关，按胜场阶梯匹配越来越强的对手，赢满 20 场封神 | 待定 | 待开发 |
+| **S5 双人联赛与战队赛**（待开发） | — | 2v2 双人协同对弈，或多人/多模型组队排兵布阵打 KOF 战队赛 | 待定 | 待开发 |
 
-> 除了常规天梯，S2 每月还会拉榜首 12 强打一次全循环决斗赛（660 局），S1 赛季末可触发前 8 强全循环决赛（4,032 局），详见 [赛季循环决赛说明](docs/develop/STAGE3_FINALS.md)。
+> 除了常规天梯，S2 每月还会拉榜首 12 强打一次全循环决斗赛（660 局），S1 赛季末可触发前 8 强全循环决赛（4,032 局）。
 
 ---
 
@@ -44,16 +36,6 @@
 - **操作与构筑兼考**：S1 用 24 套固定主流卡组专注考察临场决策；S2 放开全卡，要求从 186 种牌型与 4 种塔兵中构筑 5 套 40 卡决斗阵容，操作与大局观缺一不可。
 - **限时实战、拒绝刷穿**：无论是大模型编写的 C++ 策略还是训练出的 ONNX 模型，都需在严格时限内（C++ `200 ms` / ONNX `2 s`）实战博弈；从基础合法出牌、空地防守、建筑拉扯，到记牌算费、分路换路与 16 级精确斩杀，实力阶梯足够宽广。
 - **可量化的实力区分**：依托对称赛程与全图联合 **Bradley–Terry（BT）+ 95% 置信区间**，不同编码模型、搜索策略与强化学习方案之间的强弱差距都能得到清晰、可复现的刻画。
-
-<p align="center">
-  <img src="docs/assets/cr-battle-1.jpg" alt="皇室战争官方对局截图 1" width="30%" />
-  &nbsp;
-  <img src="docs/assets/cr-battle-2.jpg" alt="皇室战争官方对局截图 2" width="30%" />
-  &nbsp;
-  <img src="docs/assets/cr-battle-3.jpg" alt="皇室战争官方对局截图 3" width="30%" />
-  <br />
-  <sub>以上三张对局参考图取自 App Store《皇室战争》官方商店页，版权归 Supercell Oy 所有，仅用于向不熟悉游戏的读者直观展示双路双桥、防御塔兵、中置建筑与实时攻防场景，不适用本仓库 Apache-2.0 许可。本平台全部评测均在开源离线模拟器 CRForge 上运行，与官方游戏本体相互独立。</sub>
-</p>
 
 ---
 
@@ -117,7 +99,7 @@ python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 
 1. **目录与 PR 范围**：每个 PR 只能改动你自己的**一个**投稿目录 `submissions/<s1 或 s2>/<你的GitHub用户名>__<作品名>/`，不能改动裁判、赛季或他人目录。
 2. **S2 赛季限额**：为了防止刷榜，普通参赛者在 **S2 决斗榜** 的每条赛道**最多同时保留 1 个在榜作品**（也就是最多同时保有 1 个手写 C++ 作品 + 1 个 ONNX 模型作品）。想发新版或换阵容时，直接更新原来的投稿目录即可，新版过审后会自动替换旧版上榜，旧版对局记录仍会保留存档。
-3. **S1 赛季与更新**：同名作品更新会自动记录新版本历史；请勿重复提交无实质改动的内容（详见 [社区运营规则](docs/guide/COMMUNITY.md)）。仓库维护者部署官方参照与对照实验不受 S2 数量限制。
+3. **S1 赛季与更新**：同名作品更新会自动记录新版本历史；请勿重复提交无实质改动的内容。仓库维护者部署官方参照与对照实验不受 S2 数量限制。
 
 ### 标准评测推荐时间
 
@@ -155,7 +137,7 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 > - 想走模型赛道，直接参考 [ONNX 模板说明](workspace/templates/onnx/README.md)，跑 `python workspace/templates/onnx/train_example.py --workers 2 --output submissions/s1/alice__model` 就能生成一个可运行的起步包。
 > - 本机没有 Docker 时，调试**自己写的**代码可以给 `check.py` / `challenge.py` 加上 `--local` 用本机环境直跑。
 > - 提交后，GitHub 会先自动做格式预检；维护者确认无异常并加上 `benchmark-approved` 标签后，云端评测机就会自动并行开打，合并后自动更新正式榜与网页门户。
-> - 详细资料：[正式赛制与预算](docs/guide/RULES.md) · [通信协议与样例](docs/guide/PROTOCOL.md) · [S1 卡牌属性速查](seasons/s1-preview/CARDS.md) · [横评条件模板](docs/guide/CONDITIONS.md)
+> - [S1 卡牌属性速查](seasons/s1-preview/CARDS.md)
 
 ---
 
@@ -195,7 +177,6 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 | [`referee/`](referee/) | 平台裁判核心：容器隔离运行、编译复用、赛程调度、BT 排位、循环决赛与页面发布 |
 | [`site/`](site/) | 线上三榜静态门户模板与独立 2D 回放播放器（`viewer.html`） |
 | [`tests/`](tests/) | 引擎、协议、沙箱隔离与评测流水线的自动化回归测试 |
-| [`docs/`](docs/) | 项目开发路线图（[`plan.md`](docs/plan.md)）、S1–S5 赛制方案及各阶段验收记录 |
 
 ---
 
