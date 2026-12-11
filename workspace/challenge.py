@@ -17,7 +17,7 @@ from referee.rating import fixed_rating, seat_score
 from referee.records import RUNTIME, atomic, write
 from referee.replay import FILE as REPLAY_FILE
 from referee.schedule import gatekeepers, s1_schedule, s2_schedule
-from workspace.timer import record_hook
+from workspace.timer import record_hook, warn_if_participant_paused
 
 
 # An odd interval samples both challenger seats in the paired schedule.
@@ -206,6 +206,7 @@ def main(argv=None):
     mode = "fast" if args.fast else "full" if args.full else "pr"
     try:
         files, metadata = submission_files(args.package, args.author)
+        warn_if_participant_paused(args.package, root=ROOT)
         output = args.output or RUNTIME / "challenge" / metadata["season"] / args.package.name / metadata["sha256"]
         receipts, summary = challenge(files, metadata, runtime=output, workers=args.workers,
                                       mode=mode, local=args.local)

@@ -5,12 +5,14 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from referee import packages
 from referee.records import RUNTIME, atomic, write
 
 SCHEMA = "cr.timer.v1"
@@ -212,6 +214,17 @@ def _resolve_session(package=None, *, root=None, runtime=None):
     return sid, sdir, _read_json(_state_path(sdir))
 
 
+def warn_if_participant_paused(package, *, root=None, runtime=None):
+    try:
+        _, _, state = _resolve_session(package, root=root, runtime=runtime)
+    except (OSError, ValueError):
+        return
+    if isinstance(state, dict) and state.get("participant") and state.get("status") == "paused":
+        print("[timer] 横评计时已暂停，暂停期间的测强不会计时或自动记入时间线。"
+              f"请先运行 python workspace/timer.py resume {shlex.quote(str(package))}。",
+              file=sys.stderr, flush=True)
+
+
 def _last_snapshot_sha(state):
     for event in reversed(state.get("events", [])):
         if event.get("snapshot") and event.get("package_sha256"):
@@ -245,7 +258,8 @@ def _append_event(state, session_dir, kind, *, root, now, note="", metrics=None,
     return event, timing
 
 
-def start_session(package, *, budget_minutes=None, track=None, force=False, root=None, runtime=None, now=None):
+def start_session(package, *, budget_minutes=None, track=None, force=False, participant=False,
+                  root=None, runtime=None, now=None):
     base_root = root or ROOT
     current = time.time() if now is None else float(now)
     rel, pkg_path = _normalize_package(package, base_root)
@@ -285,6 +299,8 @@ def start_session(package, *, budget_minutes=None, track=None, force=False, root
         "pauses": [],
         "events": [],
     }
+    if participant:
+        state["participant"] = True
     _append_event(state, sdir, "start", root=base_root, now=current, note=f"开始标准限时评测（预算 {minutes:g} 分钟）",
                   snapshot=info["exists"])
     write(spath, state)
@@ -382,6 +398,10 @@ def _render_conditions_draft(state, timing, pkg_info):
         "| --- | --- |",
         f"| 作品、赛季及赛道 | `{state['package']}` / `{state.get('season') or '未指定'}` / `{state['track']}` |",
         f"| Git commit、提交包 SHA-256 | `{state.get('git_head') or '未知'}` / `{pkg_info.get('sha256') or '未知'}` |",
+    ]
+    if referee_sha := pkg_info.get("referee_package_sha256"):
+        lines.append(f"| 裁判口径的投稿包 SHA-256 | {referee_sha} |")
+    lines += [
         f"| 人工、AI 或人机协作，模型版本与工具 | {model_tool} |",
         f"| 预算时限与实际耗时 | 预算 `{state['budget_minutes']:g} min`，有效 `{_format_duration(timing['active_seconds'])}`，墙钟 `{_format_duration(timing['wall_seconds'])}`，超时 `{_format_duration(timing['overtime_seconds'])}` |",
         f"| 暂停与异常说明 | {pause_text} |",
@@ -414,12 +434,39 @@ def _render_conditions_draft(state, timing, pkg_info):
     return "\n".join(lines) + "\n"
 
 
+def _participant_package_sha256(session_dir, package_path, season):
+    material_names = ("DEVLOG.md", "POSTMORTEM.md")
+    issues = []
+
+    def nonempty(path):
+        return path.is_file() and path.stat().st_size > 0
+
+    for name in material_names:
+        if not nonempty(session_dir / name):
+            issues.append(f"记录目录里缺少非空 {name}")
+    replays = [path for path in (session_dir / "highlights").glob("*.json.gz") if nonempty(path)]
+    if not 2 <= len(replays) <= 3:
+        issues.append(f"highlights/ 需要 2–3 个非空 .json.gz 回放，当前 {len(replays)} 个")
+    reserved = (*material_names, "highlights")
+    misplaced = sorted(path.relative_to(package_path).as_posix()
+                       for path in package_path.rglob("*") if path.name in reserved)
+    if misplaced:
+        issues.append("作品包内有横评素材，请移至记录目录：" + "、".join(misplaced))
+    if issues:
+        raise ValueError("横评素材检查未通过：" + "；".join(issues))
+    return packages.inspect(packages.directory(package_path), require_profile=True, season=season)["sha256"]
+
+
 def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
     base_root = root or ROOT
     current = time.time() if now is None else float(now)
     _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
     if state["status"] == "finished":
         raise ValueError("当前计时会话已经结束")
+    _, pkg_path = _normalize_package(state["package"], base_root)
+    referee_sha = None
+    if state.get("participant"):
+        referee_sha = _participant_package_sha256(sdir, pkg_path, state["season"])
     if state["status"] == "paused" and state.get("active_pause"):
         pause_info = state["active_pause"]
         duration = max(0.0, current - float(pause_info.get("started_epoch", current)))
@@ -438,8 +485,9 @@ def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
     state["finished_epoch"] = current
     _append_event(state, sdir, "finish", root=base_root, now=current, note=note.strip() or "结束本次计时评测", snapshot=True)
     final_timing = compute_timing(state, current)
-    _, pkg_path = _normalize_package(state["package"], base_root)
     pkg_info = _package_info(pkg_path)
+    if referee_sha is not None:
+        pkg_info["referee_package_sha256"] = referee_sha
     write(_state_path(sdir), state)
     timeline = {
         "schema": SCHEMA,
@@ -455,6 +503,8 @@ def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
         "pauses": state["pauses"],
         "events": state["events"],
     }
+    if referee_sha is not None:
+        timeline["referee_package_sha256"] = referee_sha
     timeline_path = sdir / "timeline.json"
     conditions_path = sdir / "conditions-draft.md"
     write(timeline_path, timeline)
@@ -510,6 +560,7 @@ def main(argv=None):
     p_start.add_argument("package", type=Path, help="投稿目录，如 submissions/s1/alice__first")
     p_start.add_argument("--budget", type=float, help="评测时长预算（分钟；默认 code=180，model=480）")
     p_start.add_argument("--track", choices=("code", "model"), help="显式指定赛道（默认读取 meta.json 或按 code）")
+    p_start.add_argument("--participant", action="store_true", help="启用专用横评告警与封箱校验")
     p_start.add_argument("--force", action="store_true", help="覆盖已有同名计时会话")
 
     for name in ("status", "check"):
@@ -538,7 +589,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "start":
-            state, sdir = start_session(args.package, budget_minutes=args.budget, track=args.track, force=args.force)
+            state, sdir = start_session(args.package, budget_minutes=args.budget, track=args.track,
+                                        force=args.force, participant=args.participant)
             timing = compute_timing(state)
             _print_status(state, timing, phase_hint(state, timing))
             print(f"记录目录：{sdir}")

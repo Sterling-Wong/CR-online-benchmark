@@ -27,8 +27,21 @@ python workspace/templates/onnx/train_example.py --workers 2 --output submission
 
 ## 第 3 步：设计完整特征与训练循环
 
-- **读懂完整局面字段**：`train_example.py` 只演示了读取 4 张手牌费用。构造完整局面特征（塔血、场上单位、圣水、觉醒、合法落点位图）前，请先查阅 [完整 `observe` 样例](../PROTOCOL.md#完整-observe-样例)。
+- **读懂完整局面字段**：`train_example.py` 只演示了读取 4 张手牌费用。构造完整局面特征（塔血、`towers[].tower_troop_id`、场上单位、圣水、`evolution_runtime_states`、`ability_sources`、合法落点位图与手牌 `form_code`：`0` 普通 / `1` 觉醒 / `2` 英雄）前，请先查阅 [完整 `observe` 样例](../PROTOCOL.md#完整-observe-样例)。
 - **并行采样环境**：单局调试用 `PublicEnv(fast=True)`，多进程批量采样用 `VectorPublicEnv(workers)`（见 [workspace/training.py](../../../workspace/training.py)）。每席只编码自己的公开观测，不泄露对手私有状态。
+- **S2 自组卡组采样**：`PublicEnv.reset(deck_a, deck_b, seed)` 与 `VectorPublicEnv.reset([(deck_a, deck_b, seed), ...])` 除接受 S1 预设名（`"p01"`–`"p24"`）外，也直接接受 `referee.deckbuild` 解析出的 S2 阵容字典：
+
+```python
+from pathlib import Path
+from referee.deckbuild import submitted_deck, submitted_lineup
+from workspace.training import PublicEnv
+
+deck = submitted_deck(Path("submissions/s2/alice__model/deck.json").read_bytes())
+# 五套阵容用：decks = submitted_lineup({"decks.json": Path("submissions/s2/alice__model/decks.json").read_bytes()})["decks"]
+with PublicEnv(fast=True) as env:
+    obs_a, obs_b = env.reset(deck, "p02", seed=1)
+```
+
 - **S2 多卡组路由技巧**：S2 提交 5 套阵容时，可在同目录下按己方 8 张基础卡 ID 升序命名专用权重（`deck-<id1>-...-<id8>.onnx`），由 `bot.py` 自动路由。
 
 ## 第 4 步：牢记 CPU 推理预算与超时容错

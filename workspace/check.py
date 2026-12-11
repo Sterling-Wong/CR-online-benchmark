@@ -14,7 +14,7 @@ from referee.packages import check_submission_path, directory, inspect
 from referee.records import RUNTIME
 from referee.schedule import smoke_schedule
 from workspace.challenge import fault_diagnostics, match_jobs
-from workspace.timer import record_hook
+from workspace.timer import record_hook, warn_if_participant_paused
 
 
 def submission_files(path, author=None):
@@ -46,6 +46,7 @@ def main(argv=None):
     print(json.dumps(metadata, ensure_ascii=False))
     if not args.smoke:
         return 0
+    warn_if_participant_paused(args.package, root=ROOT)
     season = metadata["season"]
     try:
         mid = next(entry for entry in load_anchors(S1)["anchors"] if entry["id"] == "mid")

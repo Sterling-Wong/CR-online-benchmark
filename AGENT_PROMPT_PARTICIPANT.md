@@ -15,19 +15,19 @@
    - **作品目录名**：`submissions/<s1或s2>/<昵称或GitHub名>__<模型标识>`（前半段须符合 GitHub 用户名规范：**仅含 ASCII 字母、数字和单个连字符 `-`，禁止下划线 `_` 及首尾连字符**；后半段须以字母或数字开头，仅含 ASCII 字母/数字/下划线/连字符；默认 S1）。
    - **目标赛季与赛道**：默认 `S1`（固定 24 套卡组）× `code`（手写 C++20）；如需 `S2` 或 `model`（ONNX）按用户指定执行。
    - **时间预算**：默认 `code = 180 分钟`（3 小时）、`model = 480 分钟`（8 小时），按用户指定覆盖。
-   - **署名与环境元数据**：确认 `written_by`（仅取 `ai` / `human+ai` / `human`，纯 Agent 参赛填 `ai`）以及实际使用的模型版本、工具/CLI、思考档位（如实写入 `meta.json`，思考档位附在 `model` 或 `description` 字段中，并清除模板默认的 `"Codex"` 残留）。
+   - 如实记录 `written_by`（仅取 `ai` / `human+ai` / `human`，纯 Agent 参赛填 `ai`）、模型版本与工具/CLI，清除模板默认的 `"Codex"` 残留。思考档位附在 `model` 字段，无法确认时标注「思考档位无法确认」，继续开表。
 
 ---
 
 ## 一、计时器与时间纪律（必须严格执行）
 
-确认参数并建包后，立刻按以下纪律执行全流程计时：
+开表前只允许阅读本参赛提示词和环境配置说明、确认参赛参数、配通环境、跑首局验证并原样执行脚手架。建包后立即开表。研读赛季卡、开发指南、SDK 接口及卡表，以及策略设计、编码、训练和开发测试，都计入比赛时间。
 
 ### 1. 开表与建包顺序
 ```bash
 pkg=submissions/s1/<昵称>__<模型标识>
 python workspace/scaffold.py s1 code <昵称>__<模型标识>
-python workspace/timer.py start "$pkg" --budget 180
+python workspace/timer.py start "$pkg" --participant --budget 180
 ```
 记下 `timer.py start` 输出的 **记录目录**（形如 `.runtime/timer/s1__<昵称>__<模型标识>`），后文简称为 `$TIMEDIR`。
 
@@ -38,7 +38,7 @@ python workspace/timer.py start "$pkg" --budget 180
   - **剩余 `30 ~ 15 分钟`**：停止大架构重写，聚焦修最弱 3 套卡组、溢出圣水、显性 bug 等高收益项。
   - **剩余 `≤ 15 分钟`**：停止新增功能，进入收尾阶段——跑最终 `check.py --smoke`、跑最终 `challenge.py`、补全 `meta.json` 与 `NOTES.md`、写出 `$TIMEDIR/POSTMORTEM.md` 并挑出精选回放。
   - **剩余 `0`（已到时限）**：**立即停止修改策略代码（`bot.cpp` / 模型权重）**，仅允许完成最终文档整理并执行 `python workspace/timer.py finish` 封箱。
-- **中断与限流处理**：遇到 API 限流、工具卡死或用户暂时离开，执行 `python workspace/timer.py pause --reason <原因>` 暂停；恢复工作时执行 `python workspace/timer.py resume`。
+- **中断与限流处理**：遇到 API 限流、工具卡死或用户暂时离开，执行 `python workspace/timer.py pause --reason <原因>` 暂停；恢复工作时执行 `python workspace/timer.py resume`。暂停期间启动四局体检或测强会在开跑前提示恢复计时。
 - **计时诚信红线**：**严禁手动修改 `.runtime/timer/` 中的 `state.json` / `timeline.json`**，也不得无故执行 `timer.py start --force` 重开或借 `pause` 规避正常开发计时。
 
 ---
@@ -104,11 +104,11 @@ python workspace/timer.py start "$pkg" --budget 180
 | 目的 | 命令 |
 | --- | --- |
 | **建包** | `python workspace/scaffold.py s1 code <昵称>__<模型标识>` |
-| **计时操作** | `python workspace/timer.py start "$pkg" --budget 180` · `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
+| **计时操作** | `python workspace/timer.py start "$pkg" --participant --budget 180` · `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
 | **编译 C++** | `python workspace/cpp/build.py "$pkg" --output /tmp/bot` |
 | **单局对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1` |
 | **四局体检** | `python workspace/check.py "$pkg" --author <昵称> --smoke` |
-| **本地测强** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice`（标准档去掉 `--fast`） |
+| **本地测强** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice`（S1 快速档仅用 `p01`–`p12` 与 `weak` 打 24 局镜像换边赛，标准档去掉 `--fast`） |
 | **终端复盘** | `python workspace/inspect_replay.py <replay.json.gz 路径>`（加 `--all-events` 展开完整时间线） |
 
 > 官方陪练：`bots/weak`（0 分基准）、`bots/mid`、`bots/strong`、`bots/moonlight_ppo_basic_128`（强化学习锚点，标准 `challenge.py` 会与之对局）。本机无 Docker 时可对自己的可信代码加 `--local`。
@@ -118,13 +118,14 @@ python workspace/timer.py start "$pkg" --budget 180
 
 ## 四、公平纪律与封箱交卷（防剧透）
 
-1. **改动边界**：只允许修改 `$pkg` 内的作品文件以及 `$TIMEDIR` 内的素材文件，**严禁改动仓库内任何裁判、引擎、SDK、官方 BOT 或配置代码**；C++ 赛道禁止夹带神经网络权重，也不要复制官方 `cr_arena.hpp`/`cards.hpp`/`cr_main.cpp` 进投稿包。
-2. **封箱步骤**：
+1. **禁止阅读、借鉴或复用现成策略源码**，包括官方 BOT、已有投稿和外部成品 BOT。按开表规定使用官方 SDK、卡表和脚手架，可以通过工具运行官方陪练并查看公开回放。
+2. **改动边界**：只允许修改 `$pkg` 内的作品文件以及 `$TIMEDIR` 内的素材文件，**严禁改动仓库内任何裁判、引擎、SDK、官方 BOT 或配置代码**；C++ 赛道禁止夹带神经网络权重，也不要复制官方 `cr_arena.hpp`/`cards.hpp`/`cr_main.cpp` 进投稿包。
+3. **封箱步骤**：
    - 确认最终版通过 `python workspace/check.py "$pkg" --author <昵称> --smoke` 且已完成最终 `challenge.py`；
-   - 核对 `meta.json`（真实写清 `written_by`（仅取 `ai`/`human+ai`/`human`）、`method`、`model`、`tool`、`license`、`description`，思考档位附在 `model` 或 `description` 中，清除模板默认的 `"Codex"` 残留）和可选的 `NOTES.md`；
-   - 手动核验 `$TIMEDIR/DEVLOG.md`、`$TIMEDIR/POSTMORTEM.md`、`$TIMEDIR/highlights/` 均已齐备（`timer.py finish` 不会自动校验这 3 项）；
-   - 执行 `python workspace/timer.py finish` 自动生成 `timeline.json` 与 `conditions-draft.md`。
-3. **禁止公开剧透**：**严禁自动 `git push` 或向公开仓库提交 Pull Request！** 封箱完成后，向用户汇报最终成绩，并列出打包发给主理人的 3 项路径：
+   - 核对 `meta.json`（真实写清 `written_by`（仅取 `ai`/`human+ai`/`human`）、`method`、`model`、`tool`、`license`、`description`，思考档位附在 `model` 中，无法确认时标注「思考档位无法确认」，清除模板默认的 `"Codex"` 残留）和可选的 `NOTES.md`；
+   - 执行 `python workspace/timer.py finish`。工具会检查 `$TIMEDIR/DEVLOG.md`、`$TIMEDIR/POSTMORTEM.md` 均为非空文件，`$TIMEDIR/highlights/` 下有 2–3 个非空 `.json.gz`，并检查作品包内是否误放这些素材。检查失败时会保留当前会话，按提示补齐素材或纠正路径后再封箱。
+   - 封箱成功后，`timeline.json` 和 `conditions-draft.md` 会额外记录裁判口径的包 SHA-256，JSON 字段为 `referee_package_sha256`。
+4. **禁止公开剧透**：**严禁自动 `git push` 或向公开仓库提交 Pull Request！** 封箱完成后，向用户汇报最终成绩，并列出打包发给主理人的 3 项路径：
    - 作品包：`$pkg`
    - 完整素材包：`$TIMEDIR`（含 `timeline.json`、`conditions-draft.md`、`DEVLOG.md`、`POSTMORTEM.md`、`snapshots/`、`highlights/`）
    - 可选加分项：用户按自己所用工具顺手导出一份原始对话记录（transcript）一同附上。

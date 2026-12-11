@@ -2,13 +2,16 @@
 import io
 import json
 from contextlib import redirect_stderr, redirect_stdout
+from gzip import compress
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from workspace import check, timer
+from referee import packages
+from referee.deckbuild import S1
+from workspace import challenge, check, timer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -103,6 +106,7 @@ class TimerTests(unittest.TestCase):
 
         timeline = json.loads(timeline_path.read_text(encoding="utf-8"))
         self.assertEqual(timeline["schema"], timer.SCHEMA)
+        self.assertNotIn("referee_package_sha256", timeline)
         self.assertEqual(len(timeline["pauses"]), 1)
         self.assertEqual(timeline["pauses"][0]["reason"], "api_rate_limit")
         kinds = [e["kind"] for e in timeline["events"]]
@@ -130,7 +134,9 @@ class TimerTests(unittest.TestCase):
         stdout = io.StringIO()
         with patch.object(timer, "ROOT", self.root), patch.object(timer, "RUNTIME", self.runtime):
             with redirect_stdout(stdout):
-                self.assertEqual(timer.main(["start", str(self.package), "--budget", "90"]), 0)
+                self.assertEqual(timer.main(["start", str(self.package), "--budget", "90", "--participant"]), 0)
+            _, _, state = timer._resolve_session(self.package)
+            self.assertTrue(state["participant"])
             stdout.truncate(0)
             stdout.seek(0)
             with redirect_stdout(stdout):
@@ -161,6 +167,85 @@ class TimerTests(unittest.TestCase):
         _, _, state = timer._resolve_session(pkg, root=self.root, runtime=self.runtime)
         self.assertEqual(state["events"][-1]["kind"], "smoke")
         self.assertTrue(state["events"][-1]["metrics"]["passed"])
+
+    def test_participant_finish_checks_materials_and_exports_referee_digest(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        started, session = timer.start_session(
+            self.package, participant=True, root=self.root, runtime=self.runtime, now=100.0,
+        )
+
+        def finish():
+            return timer.finish_session(self.package, root=self.root, runtime=self.runtime, now=200.0)
+
+        with self.assertRaisesRegex(ValueError, "DEVLOG.md"):
+            finish()
+        (session / "DEVLOG.md").write_text("开发记录", encoding="utf-8")
+        (session / "POSTMORTEM.md").touch()
+        with self.assertRaisesRegex(ValueError, "POSTMORTEM.md"):
+            finish()
+        (session / "POSTMORTEM.md").write_text("复盘", encoding="utf-8")
+        highlights = session / "highlights"
+        highlights.mkdir()
+        (highlights / "win.json.gz").write_bytes(compress(b"{}"))
+        (highlights / "loss.json.gz").touch()
+        with self.assertRaisesRegex(ValueError, "highlights"):
+            finish()
+        (highlights / "loss.json.gz").write_bytes(compress(b"{}"))
+
+        for name, reported in (("DEVLOG.md", "DEVLOG.md"), ("notes/POSTMORTEM.md", "POSTMORTEM.md"),
+                               ("highlights/replay.json.gz", "highlights")):
+            with self.subTest(misplaced=name):
+                misplaced = self.package / name
+                misplaced.parent.mkdir(parents=True, exist_ok=True)
+                misplaced.write_bytes(compress(b"{}") if name.endswith(".gz") else b"misplaced")
+                try:
+                    with self.assertRaisesRegex(ValueError, f"作品包内有横评素材.*{reported}"):
+                        finish()
+                finally:
+                    misplaced.unlink()
+                    if misplaced.parent != self.package:
+                        misplaced.parent.rmdir()
+        self.assertEqual(timer._resolve_session(self.package, root=self.root, runtime=self.runtime)[2], started)
+        self.assertFalse((session / "timeline.json").exists())
+
+        _, _, _, timeline_path, conditions_path = finish()
+        timeline = json.loads(timeline_path.read_text(encoding="utf-8"))
+        expected = packages.inspect(packages.directory(self.package), require_profile=True, season=S1)["sha256"]
+        self.assertEqual(timeline["referee_package_sha256"], expected)
+        self.assertEqual(timeline["final_package_sha256"], started["events"][0]["package_sha256"])
+        self.assertIn(expected, conditions_path.read_text(encoding="utf-8"))
+
+    def test_participant_pause_notice_is_printed_before_smoke_and_challenge(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        stderr = io.StringIO()
+        with (
+            patch.object(check, "ROOT", self.root),
+            patch.object(challenge, "ROOT", self.root),
+            patch.object(timer, "RUNTIME", self.runtime),
+            patch.object(check, "anchor_opponent", return_value=({}, {})),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(stderr),
+        ):
+            for participant in (None, False, True):
+                if participant is not None:
+                    timer.start_session(self.package, participant=participant, force=True,
+                                        root=self.root, runtime=self.runtime, now=100.0)
+                    timer.pause_session(self.package, root=self.root, runtime=self.runtime, now=110.0)
+                for module, runner, args, result in (
+                    (check, "evaluate_many", ["--smoke"], []),
+                    (challenge, "challenge", ["--output", str(self.runtime / "practice")], ([], "")),
+                ):
+                    with self.subTest(participant=participant, command=runner):
+                        stderr.seek(0)
+                        stderr.truncate(0)
+
+                        def evaluate(*_args, **_kwargs):
+                            self.assertEqual("timer.py resume" in stderr.getvalue(), participant is True)
+                            return result
+
+                        with patch.object(module, runner, side_effect=evaluate) as evaluation:
+                            self.assertEqual(module.main([str(self.package), *args]), 0)
+                        evaluation.assert_called_once()
 
 
 if __name__ == "__main__":
