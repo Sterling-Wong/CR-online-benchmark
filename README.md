@@ -81,7 +81,7 @@
 
 打开任意 Coding Agent（Claude Code、Codex、Cursor 等），直接复制发送，它会自动完成克隆、依赖、引擎数据表与 Docker 镜像配置，并跑通首局验证：
 
-> 请帮我按 https://github.com/Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md「零、先做环境自检与补齐」和 README.md 配置本地环境（克隆仓库、Python 3.12 虚拟环境、依赖、CRForge 引擎与 Docker 镜像），直到 `python workspace/doctor.py` 无 MISSING 且跑通 `python workspace/play.py --bot-a bots/weak --bot-b bots/mid`。注意：现在只配环境，不要启动计时器，也不要写 BOT；涉及 sudo 或系统软件安装前先让我确认。
+> 请帮我按 https://github.com/Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md「零、先做环境自检与补齐」和 README.md 配置本地环境（克隆仓库、Python 3.12 虚拟环境、依赖、CRForge 引擎、PPO_BASIC_128 锚点模型与 Docker 镜像），直到 `python workspace/doctor.py` 无 MISSING 且跑通 `python workspace/play.py --bot-a bots/weak --bot-b bots/mid`。注意：现在只配环境，不要启动计时器，也不要写 BOT；涉及 sudo 或系统软件安装前先让我确认。
 
 ### 手动命令配置
 
@@ -98,14 +98,30 @@ python -m pip install -r engine/requirements.txt
 # 2. 自动拉取锁定版本的 CRForge 引擎与 16.635.8 游戏数据表
 python -m engine.build --assets cdn
 
-# 3. 构建本地隔离评测镜像与 C++ 编译镜像
-docker build --platform linux/amd64 -t cr-benchmark-bot:s1 .
+# 3. 下载并校验官方 PPO_BASIC_128 锚点 ONNX 权重（本地标准测强 challenge.py 需要）
+mkdir -p .runtime/downloads
+curl -fL https://github.com/Sterling-Wong/CR-online-benchmark/releases/download/s0-ppo-basic-128-v1/moonlight-ppo-basic-128-onnx-cpu.tar.gz \
+  -o .runtime/downloads/moonlight-ppo-basic-128-onnx-cpu.tar.gz
+echo "f8614087df5dfbfe8337e7b64ba31da371333fcaaf81909321e4959bd86cfe95  .runtime/downloads/moonlight-ppo-basic-128-onnx-cpu.tar.gz" | sha256sum -c -
+tar -xzf .runtime/downloads/moonlight-ppo-basic-128-onnx-cpu.tar.gz -C bots/moonlight_ppo_basic_128
+
+# 4. 加载锁定的评测镜像，再构建 C++ 编译镜像
+(
+  cd .runtime/downloads &&
+  cr_runtime_release=https://github.com/Sterling-Wong/CR-online-benchmark/releases/download/cr-hosted-runtime-v1 &&
+  curl -fLO "$cr_runtime_release/bot-image.tar.gz" &&
+  curl -fLO "$cr_runtime_release/SHA256SUMS" &&
+  sha256sum -c SHA256SUMS &&
+  docker load -i bot-image.tar.gz
+) &&
+cr_bot_image=$(python -c 'from referee.runner import official_image; print(official_image())') &&
+docker tag "$cr_bot_image" cr-benchmark-bot:s1
 docker build --platform linux/amd64 -f Dockerfile.compiler -t cr-benchmark-compiler:s1 .
 
-# 4. 一键环境自检（缺哪项会直接打印修复命令）
+# 5. 一键环境自检（缺哪项会直接打印修复命令）
 python workspace/doctor.py
 
-# 5. 让 weak 和 mid 打一局，验证一切正常
+# 6. 让 weak 和 mid 打一局，验证一切正常
 python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 ```
 

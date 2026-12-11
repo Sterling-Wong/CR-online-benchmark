@@ -55,7 +55,7 @@ python workspace/challenge.py submissions/<赛季>/<登录名>__<标识> --fast 
 
 ## 第 4 步：征得用户同意后提交 PR
 
-1. **公开提交前先汇报并征求明确同意**：向用户完整展示改动文件清单、`meta.json`、可选的 `deck.json`/`decks.json`、许可证、本地体检与 `summary.md` 证据，以及拟提交的 PR 标题和正文。
+1. **公开提交前先汇报并征求明确同意**：向用户完整展示改动文件清单、`meta.json`、可选的 `deck.json`/`decks.json`、许可证、本地体检与 `summary.md` 证据，以及拟提交的 PR 标题和按 [PR 模板](../../../.github/PULL_REQUEST_TEMPLATE.md) 起草的正文。
 2. **隐私与安全检查**：确认所有待提交内容中**不含任何密钥、令牌、本机绝对路径或其他隐私信息**；不要代用户发表未获同意的评论或 Issue。
 3. **推送并发起 PR**：获得用户明确同意后，仅提交这一个投稿目录，推送到用户的 fork，向 `Sterling-Wong/CR-online-benchmark` 的 `main` 发起 PR（使用 `gh` 时用 `--body-file` 指向仓库外的正文文件；若无 `gh`，提供创建 PR 的链接、标题和正文供用户一键提交）。
 4. **回报结果**：贴出 PR 地址与对应赛道结果页。提醒用户：PR 打开后会先跑静态预检，维护者审查当前 commit 并加上 `benchmark-approved` 标签后自动触发云端隔离评测；评测结束后可按 commit 查询状态、回执与公开回放。

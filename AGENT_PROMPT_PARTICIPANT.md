@@ -10,7 +10,7 @@
 
 ## 零、开表前先确认环境与参赛参数（不计入比赛时间）
 
-1. **环境必须先通再开表**：确认已在 `CR-online-benchmark` 仓库根目录且激活 `.venv`，快速核验 `python workspace/doctor.py`（本机无 Docker 时加 `--local`）无 `MISSING`（若本机尚未配好环境，先按 [环境说明与本地配置](README.md#环境说明与本地配置) 补齐并跑通 `weak vs mid`——无 Docker 时同样加 `--local`，**未配通前严禁启动计时器**）。
+1. **环境必须先通再开表**：确认已在 `CR-online-benchmark` 仓库根目录且激活 `.venv`，快速核验 `python workspace/doctor.py`（ONNX 训练加 `--training`，本机无 Docker 时加 `--local`）无 `MISSING`（包含 CRForge 引擎、**`PPO_BASIC_128` 锚点 ONNX 权重**与运行/编译环境；若缺失，按 `doctor.py` 打印的修复命令与 [环境说明与本地配置](README.md#环境说明与本地配置) 补齐并跑通 `weak vs mid`——无 Docker 时同样加 `--local`，**未配通前严禁启动计时器**）。
 2. **只确认缺失的参赛参数**（用户已在首句给出的直接沿用）：
    - **作品目录名**：`submissions/<s1或s2>/<昵称或GitHub名>__<模型标识>`（前半段须符合 GitHub 用户名规范：**仅含 ASCII 字母、数字和单个连字符 `-`，禁止下划线 `_` 及首尾连字符**；后半段须以字母或数字开头，仅含 ASCII 字母/数字/下划线/连字符；默认 S1）。
    - **目标赛季与赛道**：默认 `S1`（固定 24 套卡组）× `code`（手写 C++20）；如需 `S2` 或 `model`（ONNX）按用户指定执行。
@@ -85,6 +85,8 @@ python workspace/timer.py start "$pkg" --budget 180
 | **S2 × C++** | [S2 自组决斗](seasons/s2-deckbuild/README.md) · [S2 赛季卡](docs/guide/agent/S2.md) | [C++ 接口](workspace/cpp/cr_arena.hpp) · [C++ 开发指南](docs/guide/agent/B.md) |
 | **S1/S2 × ONNX** | 同上 | [采样与导出示例](workspace/templates/onnx/train_example.py) · [ONNX 指南](docs/guide/agent/C.md) |
 
+> 阅读 `B.md` / `C.md` 时，**忽略其末尾跳转 `A.md` 提交 PR 的步骤**，一律按本页「四、公平纪律与封箱交卷」完成封箱与私发交卷。
+
 ### 1 分钟认识《皇室战争》
 - **核心玩法**：1v1 实时卡牌攻防；消耗持续回复的圣水在 `18 × 32` 棋盘合法格内下兵、建防御建筑或放法术，用更少费用守住己方防御塔并拆掉对方塔。
 - **场地与胜负**：河道在 `y ≈ 16`，左右桥中心约 `x = 3.5` 与 `x = 14.5`；0 席在下朝大 `y` 攻，1 席在上朝小 `y` 攻（务必用 `own_y()` / `own_row()` 换算）。拆掉国王塔直接 3 冠胜；常规 180 秒按皇冠定胜负，平冠进最多 120 秒突然死亡，仍平进 Tiebreaker 匀速扣血。
@@ -109,7 +111,8 @@ python workspace/timer.py start "$pkg" --budget 180
 | **本地测强** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice`（标准档去掉 `--fast`） |
 | **终端复盘** | `python workspace/inspect_replay.py <replay.json.gz 路径>`（加 `--all-events` 展开完整时间线） |
 
-> 官方陪练：`bots/weak`（0 分基准）、`bots/mid`、`bots/strong`。本机无 Docker 时可对自己的可信代码加 `--local`。C++ 单席预算：`1 CPU / 192 MiB / 200 ms 单步 / 40 s 整局`（前 14 次单步超时降级 `wait()`，第 15 次判负）。
+> 官方陪练：`bots/weak`（0 分基准）、`bots/mid`、`bots/strong`、`bots/moonlight_ppo_basic_128`（强化学习锚点，标准 `challenge.py` 会与之对局）。本机无 Docker 时可对自己的可信代码加 `--local`。
+> 赛道预算与包体上限：C++（`code`）单席 `1 CPU / 192 MiB / 15 s 启动 / 200 ms 单步 / 40 s 整局`，包体 `≤ 32 文件 / 1 MiB`；ONNX（`model`）单席 `1 CPU / 768 MiB / 30 s 启动 / 2 s 单步 / 75 s 整局`，包体 `≤ 256 文件 / 100 MiB`（双赛道均享前 14 次单步超时降级 `wait()`、第 15 次判负）。
 
 ---
 

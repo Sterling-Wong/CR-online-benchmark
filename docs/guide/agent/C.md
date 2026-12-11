@@ -23,6 +23,8 @@ python workspace/templates/onnx/train_example.py --workers 2 --output submission
 
 将自己训练出的权重放入正式投稿包时，务必同步更新入口脚本 `bot.py`、权重来源说明 `weights_source` 与训练条件记录（数据、随机种子、步数、算力）。
 
+参加 S2 时，第 1 步用 `python workspace/scaffold.py s2 model alice__model` 建正式包。上面的训练示例固定使用 S1 的 `p01/p02` 采样，将 `--output` 指向尚不存在的临时目录（如 `.runtime/onnx-s2-example`）。导出后把 `bot.py` 和 `policy.onnx` 复制进正式包，保留 `deck.json`，或按 [S2 组牌规则](../../../seasons/s2-deckbuild/README.md) 换成 `decks.json`。按实际训练更新正式包 `meta.json` 的 `code_source`、`weights_source`、`based_on` 和署名，再运行 `python workspace/check.py submissions/s2/alice__model --author alice` 预检。
+
 ## 第 3 步：设计完整特征与训练循环
 
 - **读懂完整局面字段**：`train_example.py` 只演示了读取 4 张手牌费用。构造完整局面特征（塔血、场上单位、圣水、觉醒、合法落点位图）前，请先查阅 [完整 `observe` 样例](../PROTOCOL.md#完整-observe-样例)。
