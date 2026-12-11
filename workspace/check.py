@@ -14,6 +14,7 @@ from referee.packages import check_submission_path, directory, inspect
 from referee.records import RUNTIME
 from referee.schedule import smoke_schedule
 from workspace.challenge import fault_diagnostics, match_jobs
+from workspace.timer import record_hook
 
 
 def submission_files(path, author=None):
@@ -61,6 +62,15 @@ def main(argv=None):
             failed = True
             for line in fault_diagnostics(receipt, RUNTIME):
                 print(line, file=sys.stderr)
+    notice = record_hook(
+        args.package,
+        "smoke",
+        note=f"{len(receipts)} 局对称体检" + ("存在故障" if failed else "通过"),
+        metrics={"passed": not failed, "matches": len(receipts)},
+        root=ROOT,
+    )
+    if notice:
+        print(notice, file=sys.stderr)
     return int(failed)
 
 

@@ -3,6 +3,7 @@ import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,7 @@ from referee.rating import fixed_rating, seat_score
 from referee.records import RUNTIME, atomic, write
 from referee.replay import FILE as REPLAY_FILE
 from referee.schedule import gatekeepers, s1_schedule, s2_schedule
+from workspace.timer import record_hook
 
 
 # An odd interval samples both challenger seats in the paired schedule.
@@ -213,8 +215,22 @@ def main(argv=None):
     write(output / "match-ids.json", [receipt["match_id"] for receipt in receipts])
     print(summary, end="")
     print(output / "summary.md")
-    return int(any(r["status"] == "bot_fault" and r["fault"]["seat"] == r["spec"]["competition"]["challenger_seat"]
-                   for r in receipts))
+    faults = sum(
+        r["status"] == "bot_fault" and r["fault"]["seat"] == r["spec"]["competition"]["challenger_seat"]
+        for r in receipts
+    )
+    match = re.search(r"预估 BT 分 ([+-]?\d+(?:\.\d+)?)", summary)
+    bt_estimate = float(match.group(1)) if match else None
+    notice = record_hook(
+        args.package,
+        f"challenge_{mode}",
+        note=f"本地 {mode} 测强（{len(receipts)} 局）",
+        metrics={"mode": mode, "matches": len(receipts), "bt_estimate": bt_estimate, "faults": faults},
+        root=ROOT,
+    )
+    if notice:
+        print(notice, file=sys.stderr)
+    return int(faults > 0)
 
 
 if __name__ == "__main__":

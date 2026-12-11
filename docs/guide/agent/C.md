@@ -11,7 +11,7 @@ python workspace/doctor.py --training
 python workspace/scaffold.py s1 model alice__model
 ```
 
-首次安装训练依赖（`requirements-bot.lock` 与 `onnx==1.18.0`）见 [ONNX 模板安装与训练说明](../../../workspace/templates/onnx/README.md)。
+首次安装训练依赖（`requirements-bot.lock` 与 `onnx==1.18.0`）见 [ONNX 模板安装与训练说明](../../../workspace/templates/onnx/README.md)。若采用标准限时评测，环境通过后运行 `python workspace/timer.py start submissions/s1/alice__model --track model`（默认 `480` 分钟，可用 `--budget <分钟>` 调整）启动计时。
 
 ## 第 2 步：跑通最小端到端训练示例
 
@@ -41,4 +41,4 @@ python workspace/templates/onnx/train_example.py --workers 2 --output submission
 
 ## 第 5 步：复盘并进入提交流程
 
-按入口的 [本地命令速查](../../../AGENT_PROMPT.md#五本地命令速查) 完成单局对战、4 局体检与 `challenge.py` 测强，用 `inspect_replay.py` 复盘负局；确认达标后衔接 [A · 打包、体检与投稿](A.md) 提交作品、训练条件与 `summary.md`。
+按入口的 [本地命令速查](../../../AGENT_PROMPT.md#五本地命令速查) 完成单局对战、4 局体检与 `challenge.py` 测强，用 `inspect_replay.py` 复盘负局；若处于标准限时模式，定期用 `python workspace/timer.py check` 查看余时并在收尾执行 `finish`。确认达标后衔接 [A · 打包、体检与投稿](A.md) 提交作品、训练条件与 `summary.md`。

@@ -8,20 +8,42 @@
 
 ---
 
-## 一、开场先确认 3 件事
+## 零、先做环境自检与补齐（动手前必做）
+
+在开始写策略或训练模型之前，先确认本地环境完整可用（若是限时开发/横评，务必把环境配通后再开始计时）：
+
+1. **确认仓库与虚拟环境**：检查当前是否已在 `CR-online-benchmark` 仓库根目录且已激活 Python 3.12 的 `.venv`；若尚未克隆或缺少基础环境，先按 [环境说明与本地配置](README.md#环境说明与本地配置) 协助用户完成克隆与环境初始化。
+2. **执行一键自检**：
+   ```bash
+   python workspace/doctor.py
+   ```
+   - 准备走 ONNX 模型训练赛道时加 `--training`；本机无 Docker、仅调试自己写的可信代码时加 `--local`。
+3. **按提示补齐缺失项**：若输出存在 `MISSING`，严格按 `doctor.py` 打印的修复命令与 [环境说明与本地配置](README.md#环境说明与本地配置) 逐项协助补齐（依赖包、JDK 21、CRForge 引擎与数据表、Docker 评测/编译镜像等）；涉及 `sudo`、系统安装或需要用户授权的操作，先列出命令征得同意后再执行。
+4. **复检并跑通首局验证**：重新运行 `python workspace/doctor.py` 确认全部通过（无 `MISSING`），再跑一局官方陪练对战验证全链路正常：
+   ```bash
+   python workspace/play.py --bot-a bots/weak --bot-b bots/mid
+   ```
+   全部通过后再进入下面的开发流程；若因本机条件限制无法补齐某项，向用户明确说明已通过项、缺失项与对应影响。
+
+---
+
+## 一、开场先确认 4 件事
 
 先结合当前对话和工作目录判断以下信息，**只询问缺失项**，用户已明确的内容直接沿用：
 
 1. **当前起点**：从零开发 ｜ 已有可运行成品 ｜ 已有站内作品想跨赛季拓展？
 2. **目标赛季**：`S1`（固定 24 套卡组）｜ `S2`（全卡自组决斗）｜ `全部开放`（S1 + S2，每季独立打包、体检、测强、提 PR；同一登录名、作品标识和赛道的正式成绩自动汇总进总榜）？
 3. **参赛赛道**（从零起步且未指定时问）：手写 C++20（`code`）｜ 训练 ONNX 模型（`model`）？
+4. **是否采用标准评测时间**：`标准限时评测`（完成环境自检后启动官方计时器 `python workspace/timer.py start`，开发中定期 `check`/`status` 查余时并控制迭代节奏，收尾 `finish` 导出时间线与条件记录）｜ `自由不限时`（普通社区打榜，跳过计时器）？
 
-**标准评测推荐时间**（供规划开发与迭代节奏）：
+**标准评测推荐时间与官方计时器默认预算**（可通过 `--budget <分钟>` 按横评要求调整）：
 
-| 赛道 | 推荐时间 | 说明 |
-| --- | --- | --- |
-| **手写 C++ 赛道（`code`）** | **3–4 小时** | 覆盖策略设计、编译对战、多轮 `challenge.py` 测强与回放复盘优化 |
-| **ONNX 模型赛道（`model`）** | **8–16 小时** | 覆盖并行采样、模型训练、导出校验与多轮测强调优 |
+| 赛道 | 推荐时间 | `timer.py` 默认预算 | 说明 |
+| --- | --- | --- | --- |
+| **手写 C++ 赛道（`code`）** | **3–4 小时** | `180 分钟`（3 小时） | 覆盖策略设计、编译对战、多轮 `challenge.py` 测强与回放复盘优化 |
+| **ONNX 模型赛道（`model`）** | **8–16 小时** | `480 分钟`（8 小时） | 覆盖并行采样、模型训练、导出校验与多轮测强调优 |
+
+> 若选择**标准限时评测**：在完成第零步环境自检、准备动手前立刻执行 `python workspace/timer.py start "$pkg"`（可加 `--budget <分钟>`）；每完成一轮核心修改或测强后运行 `python workspace/timer.py check` 查看剩余时间与阶段提示（遇 API 限流或离开时用 `pause --reason ...` / `resume` 暂停恢复）；计时激活期间，`check.py --smoke` 与 `challenge.py` 会自动往时间线记录成绩与代码快照；结束前执行 `python workspace/timer.py finish` 导出 `.runtime/timer/.../timeline.json` 与 `conditions-draft.md`（勿提交进投稿目录）。
 
 ---
 
@@ -110,15 +132,17 @@
 | --- | --- |
 | **1. 环境自检** | `python workspace/doctor.py`（训练加 `--training`，本机无 Docker 调试加 `--local`） |
 | **2. 一键建包并预检** | `python workspace/scaffold.py s1 code alice__first` |
-| **3. 编译 C++** | `python workspace/cpp/build.py "$pkg" --output /tmp/bot` |
-| **4. 单局本地对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1` |
-| **5. 四局对称体检** | `python workspace/check.py "$pkg" --author alice --smoke` |
-| **6. 本地测强估分** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice` |
-| **7. 终端复盘回放** | `python workspace/inspect_replay.py "$(find .runtime/practice/matches -maxdepth 2 -name replay.json.gz -print -quit)"` |
+| **3. 限时评测计时（可选）** | `python workspace/timer.py start "$pkg"`（`check`/`status` 查余时、`pause`/`resume` 暂停恢复、`mark` 打点、`finish` 导出时间线） |
+| **4. 编译 C++** | `python workspace/cpp/build.py "$pkg" --output /tmp/bot` |
+| **5. 单局本地对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1` |
+| **6. 四局对称体检** | `python workspace/check.py "$pkg" --author alice --smoke` |
+| **7. 本地测强估分** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice` |
+| **8. 终端复盘回放** | `python workspace/inspect_replay.py "$(find .runtime/practice/matches -maxdepth 2 -name replay.json.gz -print -quit)"` |
 
 - **官方陪练**：`bots/weak`（0 分基准）、`bots/mid`（中档默认陪练）、`bots/strong`（强档手写标杆）。
 - **S2 单局参数**：己方用第 1 套阵容打固定陪练时加 `--season s2 --deck-a 0 --deck-b p02`；双方都有阵容时各传 `0..4` 槽位。
 - **本机无 Docker**：调试**自己写的可信代码**时，编译、单局、体检和测强均可加 `--local`。
+- **标准限时计时**：启用 `timer.py start` 后，运行 `check.py --smoke` 或 `challenge.py` 会自动在 `.runtime/timer/` 下追加里程碑、本地估分与代码快照；`timer.py finish` 会导出 `timeline.json` 与 `conditions-draft.md` 供横评复盘，所有计时产物均留在 `.runtime/`，不会污染投稿包。
 - **回放复盘**：`inspect_replay.py` 既支持传 `summary.md` 里的负局 `.json.gz`，也支持传同局 `receipt.json`；加 `--all-events` 可展开完整公开时间线。`challenge.py` 在 `--fast` 与标准档逐局录回放，`--full` 每 11 局录 1 局（全部局数均计分与统计诊断）。
 
 ---

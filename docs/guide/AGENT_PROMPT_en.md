@@ -6,18 +6,19 @@
 
 ## 1. Clarify the Entry First
 
-Use the conversation and working directory to identify three things—**ask only for missing choices**:
+Use the conversation and working directory to identify four things—**ask only for missing choices**:
 
 1. **Starting point**: From scratch | Existing runnable bot | Migrating an existing ranked entry to another season?
 2. **Target season(s)**: `S1` (fixed 24 decks) | `S2` (custom lineup duel) | `All open` (currently S1 + S2; submit one package and PR per season, using the same login, slug and track so official scores combine into the overall leaderboard).
 3. **Track** (when starting from scratch): Handwritten C++20 (`code`) | CPU ONNX model (`model`).
+4. **Standard timed benchmark**: `Standard timed run` (after passing environment checks, run `python workspace/timer.py start <pkg>` before coding, check remaining time with `timer.py check` / `status`, pause/resume on rate limits or breaks, and run `timer.py finish` to export `timeline.json` and `conditions-draft.md`) | `Untimed open run`.
 
-**Recommended time for a standard benchmark run:**
+**Recommended time & default timer budgets for a standard benchmark run** (override with `--budget <minutes>`):
 
-| Track | Recommended Time | Notes |
-| --- | --- | --- |
-| **Handwritten C++ (`code`)** | **3–4 hours** | Covers design, local matches, repeated `challenge.py` evaluation and replay-guided iteration |
-| **ONNX Model (`model`)** | **8–16 hours** | Covers parallel sampling, training, ONNX export/verification and iterative tuning |
+| Track | Recommended Time | Default `timer.py` Budget | Notes |
+| --- | --- | --- | --- |
+| **Handwritten C++ (`code`)** | **3–4 hours** | `180 min` (3 h) | Covers design, local matches, repeated `challenge.py` evaluation and replay-guided iteration |
+| **ONNX Model (`model`)** | **8–16 hours** | `480 min` (8 h) | Covers parallel sampling, training, ONNX export/verification and iterative tuning |
 
 ---
 
@@ -65,9 +66,10 @@ Pick one row to start coding or training right away. When adding a second season
 ### Local workflow
 1. `python workspace/doctor.py` (`--local` for host toolchain, `--training` for ONNX training).
 2. `python workspace/scaffold.py <s1|s2> <code|model> <login>__<slug>` to initialize and preflight a starter package.
-3. For ONNX training, inspect [a real observe example](PROTOCOL.md#完整-observe-样例) and [PublicEnv / VectorPublicEnv](../../workspace/training.py); run `train_example.py` on a fresh directory.
-4. Use [local command examples](../../AGENT_PROMPT.md#五本地命令速查) for `build.py`, `play.py` (sparring bots: `bots/weak`, `bots/mid`, `bots/strong`), `check.py --smoke`, `challenge.py --fast` (prints capped-elixir rate, unused abilities & worst-deck replays), and `python workspace/inspect_replay.py PATH [--all-events]`. Full practice records 1 in 11 replays.
-5. Before opening a PR, show the user the diff, `meta.json`, test evidence and draft PR for explicit approval ([Submission checklist](agent/A.md)).
+3. For standard timed evaluations, start `python workspace/timer.py start <pkg> [--budget MINUTES]` after environment checks, check remaining time via `python workspace/timer.py check` (or `status`), pause/resume on interruptions, and export `timeline.json` + `conditions-draft.md` via `python workspace/timer.py finish` (kept under `.runtime/timer/`, outside the PR). While running, `check.py --smoke` and `challenge.py` automatically append snapshots and score milestones.
+4. For ONNX training, inspect [a real observe example](PROTOCOL.md#完整-observe-样例) and [PublicEnv / VectorPublicEnv](../../workspace/training.py); run `train_example.py` on a fresh directory.
+5. Use [local command examples](../../AGENT_PROMPT.md#五本地命令速查) for `build.py`, `play.py` (sparring bots: `bots/weak`, `bots/mid`, `bots/strong`), `check.py --smoke`, `challenge.py --fast` (prints capped-elixir rate, unused abilities & worst-deck replays), and `python workspace/inspect_replay.py PATH [--all-events]`. Full practice records 1 in 11 replays.
+6. Before opening a PR, show the user the diff, `meta.json`, test evidence and draft PR for explicit approval ([Submission checklist](agent/A.md)).
 
 ### Reference on demand
 [Setup](../../README.md) · [Protocol](PROTOCOL.md) · [Track rules](RULES.md) · [Community](COMMUNITY.md) · [Comparison conditions](CONDITIONS.md)

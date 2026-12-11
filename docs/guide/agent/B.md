@@ -11,7 +11,7 @@ python workspace/doctor.py                  # 本机无 Docker 调试可加 --lo
 python workspace/scaffold.py s1 code alice__first
 ```
 
-`scaffold.py` 会自动创建合规目录、生成初始 `bot.cpp` 与 `meta.json`（S2 同步附带示例阵容）并通过静态预检。之后只在这一份投稿目录内开发，并按实际情况更新 `meta.json` 的署名与来源。
+`scaffold.py` 会自动创建合规目录、生成初始 `bot.cpp` 与 `meta.json`（S2 同步附带示例阵容）并通过静态预检。之后只在这一份投稿目录内开发，并按实际情况更新 `meta.json` 的署名与来源。若采用标准限时评测，在环境自检通过后运行 `python workspace/timer.py start submissions/s1/alice__first`（可用 `--budget <分钟>` 覆盖默认 `180` 分钟）启动计时。
 
 ## 第 2 步：实现两个回调函数
 
@@ -39,5 +39,5 @@ python workspace/scaffold.py s1 code alice__first
 
 1. 按入口的 [本地命令速查](../../../AGENT_PROMPT.md#五本地命令速查) 执行 `build.py` 验证编译，并用 `play.py` 与官方陪练（`bots/weak`、`bots/mid`、`bots/strong`）在相同卡组和种子下互换 A/B 席对战。
 2. 用 `check.py --smoke` 跑 4 局对称体检，再跑 `challenge.py --fast` 看 `summary.md` 的满费溢出占比、闲置技能步数与最弱 3 套卡组。
-3. 用 `python workspace/inspect_replay.py <负局回放路径>` 在终端查看败局时间线，持续定向迭代策略。
-4. 策略稳定完赛后，衔接 [A · 打包、体检与投稿](A.md) 完成最终核验并提交 PR。
+3. 用 `python workspace/inspect_replay.py <负局回放路径>` 在终端查看败局时间线，持续定向迭代策略。若处于标准限时模式，建议每轮测强后用 `python workspace/timer.py check` 核对剩余时间（`check.py --smoke` 与 `challenge.py` 会自动记录成绩与代码快照）。
+4. 策略稳定完赛后，衔接 [A · 打包、体检与投稿](A.md) 完成最终核验并提交 PR（限时评测记得执行 `python workspace/timer.py finish`）。

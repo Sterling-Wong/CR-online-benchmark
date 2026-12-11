@@ -49,7 +49,7 @@ python workspace/check.py submissions/<赛季>/<登录名>__<标识> --author <�
 python workspace/challenge.py submissions/<赛季>/<登录名>__<标识> --fast --workers 2
 ```
 
-核对回执里的 `status`、场次 ID、终局、实际卡组与赛道；结合 `summary.md` 的 **满费溢出占比、技能可用未释放步数、最弱 3 套卡组及负局回放**（用 `python workspace/inspect_replay.py <回放路径>` 查看）修复问题后重跑。如因本地缺少环境无法完成某项检查，须向用户如实说明“已通过哪些、还缺哪些”。
+核对回执里的 `status`、场次 ID、终局、实际卡组与赛道；结合 `summary.md` 的 **满费溢出占比、技能可用未释放步数、最弱 3 套卡组及负局回放**（用 `python workspace/inspect_replay.py <回放路径>` 查看）修复问题后重跑。如因本地缺少环境无法完成某项检查，须向用户如实说明“已通过哪些、还缺哪些”。若本次开启了标准限时评测计时器，完成最终核验后运行 `python workspace/timer.py finish` 导出 `.runtime/timer/` 下的 `timeline.json` 与 `conditions-draft.md`（切勿复制到投稿目录内）。
 
 ---
 

@@ -16,9 +16,22 @@
 | BT 分和 95% Bootstrap 区间 |  |
 | 源码及权重许可、可公开资产位置 |  |
 
-## 专项横评的时间建议
+## 专项横评的时间建议与官方计时器
 
-组织者在开工前选定同赛道统一的时长、硬件和练习种子段，并记入上表。手写 C++ 横评建议 2–3 小时，涵盖阅读、实现、测强和迭代。ONNX 限时横评建议 4–8 小时，并固定多核 CPU 与一张 GPU。若只给 2–3 小时，可采用启发式教师采样、监督蒸馏和短周期微调。
+组织者在开工前选定同赛道统一的时长、硬件和练习种子段，并记入上表。手写 C++ 横评建议 2–4 小时（`timer.py` 默认 180 分钟），涵盖阅读、实现、测强和迭代。ONNX 限时横评建议 8–16 小时（`timer.py` 默认 480 分钟），并固定多核 CPU 与一张 GPU；若只给 2–3 小时，可采用启发式教师采样、监督蒸馏和短周期微调。
+
+限时横评统一使用 `workspace/timer.py` 记录有效开发时长与里程碑（所有记录保存在 `.runtime/timer/<会话>/`，不进入投稿包）：
+
+```bash
+python workspace/timer.py start submissions/s1/alice__first --budget 180
+python workspace/timer.py check                    # 随时查余时与阶段提示（等价于 status）
+python workspace/timer.py pause --reason rate_limit
+python workspace/timer.py resume
+python workspace/timer.py mark "首版跑通防守拉扯"
+python workspace/timer.py finish                   # 导出 timeline.json 与 conditions-draft.md
+```
+
+计时运行期间，`check.py --smoke` 与 `challenge.py` 会自动追加成绩里程碑与代码快照，方便赛后核验、复盘及制作时间线展示。
 
 社区 ONNX 投稿的离线训练时长不限，作者记录实际算力、训练步数和权重来源。正式评测按赛道执行 CPU 推理预算，模型包上限为 100 MiB。[正式赛制](RULES.md)
 
