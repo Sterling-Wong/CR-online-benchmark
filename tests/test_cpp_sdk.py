@@ -175,8 +175,8 @@ class CppSdkTests(unittest.TestCase):
                 )
 
     def test_protocol_example_has_towers_entities_and_events(self):
-        example = (ROOT / "docs/guide/PROTOCOL.md").read_text(encoding="utf-8").split("\n```json\n", 1)[1]
-        data = json.loads(example.split("\n```", 1)[0])
+        example = ROOT / "tests/fixtures/protocol-example.json"
+        data = json.loads(example.read_text(encoding="utf-8"))["observe"]
         self.assertEqual(
             self.play(1, [data["observation"]]),
             [{"kind": "activate_ability", "source_entity": 6, "ability_id": "Knight_hero_Ability"}],

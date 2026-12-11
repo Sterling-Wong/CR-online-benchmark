@@ -30,10 +30,11 @@ class ContestantGuideTests(unittest.TestCase):
                         anchors = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings}
                         self.assertIn(unquote(link.fragment), anchors)
 
-    def test_modular_routes_and_open_seasons(self):
+    def test_development_routes_and_open_seasons(self):
         router = (ROOT / "AGENT_PROMPT.md").read_text()
-        for module in ("A", "B", "C", "D", "S1", "S2"):
-            self.assertIn(f"(docs/guide/agent/{module}.md)", router)
+        for target in ("seasons/s1-preview/CARDS.md", "seasons/s2-deckbuild/README.md",
+                       "workspace/cpp/cr_arena.hpp", "workspace/templates/onnx/train_example.py"):
+            self.assertIn(f"({target})", router)
         self.assertIn("全部开放", router)
         for season in ("s1", "s2"):
             self.assertTrue((ROOT / "submissions" / season).is_dir())
