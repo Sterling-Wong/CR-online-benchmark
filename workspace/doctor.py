@@ -36,7 +36,9 @@ def check(*, local=False, training=False):
         ("Training export", lambda: importlib.util.find_spec("onnx"), "python -m pip install onnx==1.18.0"),
     ]
     optional = set()
-    if not local:
+    if local:
+        optional.update({"Docker Engine", "BOT image", "Compiler image"})
+    else:
         optional.update({"Local C++ compiler", "Local ONNX inference"})
     if not training:
         optional.add("Training export")
@@ -56,6 +58,6 @@ def check(*, local=False, training=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--local", action="store_true", help="also require host C++ and ONNX inference")
+    parser.add_argument("--local", action="store_true", help="require host C++ and ONNX inference instead of Docker")
     parser.add_argument("--training", action="store_true", help="also require the ONNX training and export tools")
     raise SystemExit(check(**vars(parser.parse_args())))

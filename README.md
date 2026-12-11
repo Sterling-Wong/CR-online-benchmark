@@ -12,7 +12,7 @@
 
 * **查看榜单与 2D 回放**：[线上结果门户](https://sterling-wong.github.io/CR-online-benchmark/) · [仓库内最新榜单](LEADERBOARD.md)
 
-\---
+---
 
 ## 赛季一览
 
@@ -28,7 +28,7 @@
 
 > 除常规天梯外，S2 每月还会拉榜首 12 强打一次全循环决斗赛（660 局），S1 赛季末可触发前 8 强全循环决赛（4,032 局）。
 
-\---
+---
 
 ## 评测特色
 
@@ -47,15 +47,15 @@
 
 <p align="center">
   <img src="assets/readme/cr-battle-1.jpg" alt="皇室战争官方对局截图 1" width="30%" />
-  \\\&nbsp;
+  &nbsp;
   <img src="assets/readme/cr-battle-2.jpg" alt="皇室战争官方对局截图 2" width="30%" />
-  \\\&nbsp;
+  &nbsp;
   <img src="assets/readme/cr-battle-3.jpg" alt="皇室战争官方对局截图 3" width="30%" />
   <br />
   <sub>以上三张对局参考图取自 App Store《皇室战争》官方商店页，版权归 Supercell Oy 所有，仅用于直观展示双路双桥、防御塔兵、中置建筑与实时攻防场景，不适用本仓库 Apache-2.0 许可。本平台全部评测均在开源离线模拟器 CRForge 上运行，与官方游戏本体相互独立。</sub>
 </p>
 
-\---
+---
 
 ## 官方陪练
 
@@ -66,9 +66,9 @@
 |`weak`|[`bots/weak/`](bots/weak/)|入门手写 C++ 机器人，定时在左路出牌；天梯固定作为 **0 分基准点**|
 |`mid`|[`bots/mid/`](bots/mid/)|中档手写 C++ 陪练，懂得基础防守与进攻弱塔；也是本地 4 局体检（`--smoke`）默认对手|
 |`strong`|[`bots/strong/`](bots/strong/)|强档手写 C++ 陪练，综合评估两路压力、法术覆盖、友军支援与主动技能|
-|`PPO\\\_BASIC\\\_128`|[`bots/moonlight\\\_ppo\\\_basic\\\_128/`](bots/moonlight_ppo_basic_128/)|强化学习训练的神经网络参考模型（ONNX CPU 版，[下载推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)），用于跨赛道切磋|
+|`PPO_BASIC_128`|[`bots/moonlight_ppo_basic_128/`](bots/moonlight_ppo_basic_128/)|强化学习训练的神经网络参考模型（ONNX CPU 版，[下载推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)），用于跨赛道切磋|
 
-\---
+---
 
 ## 环境说明与本地配置
 
@@ -81,7 +81,7 @@
 
 打开任意 Coding Agent（Claude Code、Codex、Cursor 等），直接复制发送，它会自动完成克隆、依赖、引擎数据表与 Docker 镜像配置，并跑通首局验证：
 
-> 请帮我按 https://github.com/Sterling-Wong/CR-online-benchmark 的 AGENT\\\_PROMPT.md「零、先做环境自检与补齐」和 README.md 配置本地环境（克隆仓库、Python 3.12 虚拟环境、依赖、CRForge 引擎与 Docker 镜像），直到 `python workspace/doctor.py` 无 MISSING 且跑通 `python workspace/play.py --bot-a bots/weak --bot-b bots/mid`。注意：现在只配环境，不要启动计时器，也不要写 BOT；涉及 sudo 或系统软件安装前先让我确认。
+> 请帮我按 https://github.com/Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md「零、先做环境自检与补齐」和 README.md 配置本地环境（克隆仓库、Python 3.12 虚拟环境、依赖、CRForge 引擎与 Docker 镜像），直到 `python workspace/doctor.py` 无 MISSING 且跑通 `python workspace/play.py --bot-a bots/weak --bot-b bots/mid`。注意：现在只配环境，不要启动计时器，也不要写 BOT；涉及 sudo 或系统软件安装前先让我确认。
 
 ### 手动命令配置
 
@@ -109,11 +109,11 @@ python workspace/doctor.py
 python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 ```
 
-> - 离线构建或数据表校验见 \\\[engine/README.md](engine/README.md)。
+> - 离线构建或数据表校验见 [engine/README.md](engine/README.md)。
 > - 训练 ONNX 模型需额外安装 `requirements-bot.lock` 与 `onnx==1.18.0`，可用 `python workspace/doctor.py --training` 检查。
-> - 查看已下载的 `.json.gz` 对局回放无需配环境，直接用浏览器打开 \\\[site/viewer.html](site/viewer.html) 拖入即可播放。
+> - 查看已下载的 `.json.gz` 对局回放无需配环境，直接用浏览器打开 [site/viewer.html](site/viewer.html) 拖入即可播放。
 
-\---
+---
 
 ## 如何投稿
 
@@ -125,7 +125,7 @@ python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 
 把下面这句话发给 Coding Agent，它会按你的起点、目标赛季和赛道自动引导开发、自测与投稿：[参赛入口](AGENT_PROMPT.md) 
 
-> 请阅读 Sterling-Wong/CR-online-benchmark 的 AGENT\\\_PROMPT.md，按照我的起点和目标赛季带我参赛。
+> 请阅读 Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md，按照我的起点和目标赛季带我参赛。
 
 ### 方式二：自己手动投稿（4 步搞定）
 
@@ -133,25 +133,25 @@ python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 
 ```bash
 # 1. 一键初始化合规作品目录并静态预检（S2 换 s2，模型赛道换 model）
-python workspace/scaffold.py s1 code alice\\\_\\\_first
-# 编辑 submissions/s1/alice\\\_\\\_first/bot.cpp 与 meta.json（可选加 ≤ 64 KiB 的 NOTES.md）
+python workspace/scaffold.py s1 code alice__first
+# 编辑 submissions/s1/alice__first/bot.cpp 与 meta.json（可选加 ≤ 64 KiB 的 NOTES.md）
 
 # 2. 本地 4 局对称体检（和 mid 对打，检查编译、协议与稳定性）
-python workspace/check.py submissions/s1/alice\\\_\\\_first --author alice --smoke
+python workspace/check.py submissions/s1/alice__first --author alice --smoke
 
 # 3. 本地测强并生成 summary.md（--fast 跑 24 局快速估分；去掉 --fast 跑标准档）
-python workspace/challenge.py submissions/s1/alice\\\_\\\_first --fast --workers 2
+python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 ```
 
 4. **发起 PR**：将作品目录推送到自己 Fork 的仓库，向本仓库 `main` 提交 PR 并贴入 `summary.md`。
 
-> - 模型赛道起步参考 \\\[ONNX 模板说明](workspace/templates/onnx/README.md)，跑 `python workspace/templates/onnx/train\\\_example.py --workers 2 --output submissions/s1/alice\\\_\\\_model` 即可生成可运行起步包。
-> - 本机无 Docker 时，调试自己写的可信代码可加 `--local` 直跑；S1 卡牌速查见 \\\[CARDS.md](seasons/s1-preview/CARDS.md)。
+> - 模型赛道起步参考 [ONNX 模板说明](workspace/templates/onnx/README.md)，跑 `python workspace/templates/onnx/train_example.py --workers 2 --output submissions/s1/alice__model` 即可生成可运行起步包。
+> - 本机无 Docker 时，调试自己写的可信代码可加 `--local` 直跑；S1 卡牌速查见 [CARDS.md](seasons/s1-preview/CARDS.md)。
 > - 提交后 GitHub 会先跑格式预检；维护者审核并打上 `benchmark-approved` 标签后云端自动并行评测，合并即更新正式榜与网页门户。
 
 ### 投稿规则与数量限制
 
-1. **目录与 PR 范围**：每个 PR 只能改动自己的**单个**投稿目录 `submissions/<s1 或 s2>/<GitHub用户名>\\\_\\\_<作品名>/`，不得改动裁判、赛季或他人目录。
+1. **目录与 PR 范围**：每个 PR 只能改动自己的**单个**投稿目录 `submissions/<s1 或 s2>/<GitHub用户名>__<作品名>/`，不得改动裁判、赛季或他人目录。
 2. **S2 赛季限额**：普通参赛者在 S2 每条赛道**最多同时保留 1 个在榜作品**（即最多 1 个 `code` + 1 个 `model`）；更新原目录过审后自动替换旧版，旧版对局记录仍保留存档。
 3. **S1 更新**：同名作品更新自动记录版本历史，请勿重复提交无实质改动的内容。官方参照与对照实验不受 S2 数量限制。
 
@@ -165,16 +165,16 @@ python workspace/challenge.py submissions/s1/alice\\\_\\\_first --fast --workers
 |**ONNX 模型赛道（`model`）**|**8–16 小时**|`480 分钟`（8 小时）|覆盖并行采样、训练收敛、导出校验与多轮调优（自由打榜不限离线训练时长）|
 
 ```bash
-python workspace/timer.py start submissions/s1/alice\\\_\\\_first --budget 180
+python workspace/timer.py start submissions/s1/alice__first --budget 180
 python workspace/timer.py check                    # 随时查余时与阶段提示
-python workspace/timer.py pause --reason api\\\_rate\\\_limit
+python workspace/timer.py pause --reason api_rate_limit
 python workspace/timer.py resume
 python workspace/timer.py finish                   # 导出 timeline.json 与 conditions-draft.md 到 .runtime/timer/
 ```
 
 > 计时运行期间，`check.py --smoke` 与 `challenge.py` 会自动向时间线追加估分与代码快照；所有计时产物留在 `.runtime/timer/`，不污染投稿包。
 
-\---
+---
 
 ## 公平性与竞技性
 
@@ -188,22 +188,22 @@ python workspace/timer.py finish                   # 导出 timeline.json 与 co
 4. **科学的排位算法（Bradley–Terry）**：固定 `weak = 0` 分，**每高 400 分对应 10 倍胜负赔率（期望胜率约 91%）**，附 **95% Bootstrap 置信区间**；双赛道共尺排位，入榜后按同分段附近匹配并基于全量回执联合拟合。
 5. **仅限离线模拟评测，请勿用于官方游戏本体**：本平台基于开源模拟器 CRForge 的结构化公开状态，与官方客户端存在明确区别；**不支持也不鼓励将任何代码、策略或权重用于《皇室战争》官方游戏本体或自动化外挂**，违规后果由使用者自行承担。
 
-\---
+---
 
 ## 仓库目录
 
 |目录|作用|
 |-|-|
-|[`bots/`](bots/)|4 位官方陪练与参考 BOT（`weak`、`mid`、`strong`、`PPO\\\_BASIC\\\_128`）|
+|[`bots/`](bots/)|4 位官方陪练与参考 BOT（`weak`、`mid`、`strong`、`PPO_BASIC_128`）|
 |[`workspace/`](workspace/)|选手开发套件：C++/Python SDK、起步模板、`doctor.py`、`timer.py`、`play.py`、`check.py`、`challenge.py` 与离线训练接口 `training.py`|
-|[`submissions/`](submissions/README.md)|社区公开投稿区（外部 PR 唯一允许改动的目录）与 [`\\\_example/`](submissions/_example/) 四份示范包|
+|[`submissions/`](submissions/README.md)|社区公开投稿区（外部 PR 唯一允许改动的目录）与 [`_example/`](submissions/_example/) 四份示范包|
 |[`seasons/`](seasons/)|各赛季规则配置：S1 的 24 套牌池与卡牌属性表、S2 全卡组牌规则、官方锚点配置|
 |[`engine/`](engine/README.md)|CRForge 模拟器锁定版本、构建脚本、卡牌导出与公开视野桥接|
 |[`referee/`](referee/)|平台裁判核心：容器隔离运行、编译复用、赛程调度、BT 排位、循环决赛与页面发布|
 |[`site/`](site/)|线上三榜静态门户模板与独立 2D 回放播放器（`viewer.html`）|
 |[`tests/`](tests/)|引擎、协议、沙箱隔离与评测流水线的自动化回归测试|
 
-\---
+---
 
 ## 许可与致谢
 
