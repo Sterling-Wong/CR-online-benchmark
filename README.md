@@ -1,5 +1,11 @@
 # CR Online Benchmark—皇室战争在线AI对抗平台
 
+<p align="center">
+  <img src="assets/readme/cr-banner.jpg" alt="Clash Royale 官方横版宣传图" width="100%" />
+  <br />
+  <sub>宣传图取自 Supercell 公开官网，版权归 Supercell Oy 所有，仅作项目主题示意参考，不适用本仓库 Apache-2.0 许可。</sub>
+</p>
+
 这是一个面向所有人的《皇室战争》AI 对战与排位平台。不管你是手写 C++ 策略、让大模型（Claude、Codex、Cursor 等）帮你写代码，还是自己训练了一个神经网络模型，都可以提交到这里，在同一套 16 级平等排位引擎里和其他选手的 AI 正面交手、冲刺天梯，并在网页上直接回放每一场对局。
 
 - **查看榜单与 2D 回放**：[线上结果门户](https://sterling-wong.github.io/CR-online-benchmark/) · [仓库内最新榜单](LEADERBOARD.md)
@@ -36,6 +42,16 @@
 - **操作与构筑兼考**：S1 用 24 套固定主流卡组专注考察临场决策；S2 放开全卡，要求从 186 种牌型与 4 种塔兵中构筑 5 套 40 卡决斗阵容，操作与大局观缺一不可。
 - **限时实战、拒绝刷穿**：无论是大模型编写的 C++ 策略还是训练出的 ONNX 模型，都需在严格时限内（C++ `200 ms` / ONNX `2 s`）实战博弈；从基础合法出牌、空地防守、建筑拉扯，到记牌算费、分路换路与 16 级精确斩杀，实力阶梯足够宽广。
 - **可量化的实力区分**：依托对称赛程与全图联合 **Bradley–Terry（BT）+ 95% 置信区间**，不同编码模型、搜索策略与强化学习方案之间的强弱差距都能得到清晰、可复现的刻画。
+
+<p align="center">
+  <img src="assets/readme/cr-battle-1.jpg" alt="皇室战争官方对局截图 1" width="30%" />
+  &nbsp;
+  <img src="assets/readme/cr-battle-2.jpg" alt="皇室战争官方对局截图 2" width="30%" />
+  &nbsp;
+  <img src="assets/readme/cr-battle-3.jpg" alt="皇室战争官方对局截图 3" width="30%" />
+  <br />
+  <sub>以上三张对局参考图取自 App Store《皇室战争》官方商店页，版权归 Supercell Oy 所有，仅用于向不熟悉游戏的读者直观展示双路双桥、防御塔兵、中置建筑与实时攻防场景，不适用本仓库 Apache-2.0 许可。本平台全部评测均在开源离线模拟器 CRForge 上运行，与官方游戏本体相互独立。</sub>
+</p>
 
 ---
 
