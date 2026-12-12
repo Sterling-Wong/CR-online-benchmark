@@ -13,6 +13,8 @@ cr::Action decide(const cr::Observation& obs) {
     const auto deadline = s1::forecast::Clock::now() + std::chrono::milliseconds(9);
     const s1::Board board(obs);
     const auto actions = s1::candidates(board, ledger);
+    if (auto block = s1::forecast::intercept(board, actions, deadline - std::chrono::milliseconds(7)))
+        return *block;
     auto baseline = s1::forecast::choose(board, ledger, actions);
     return s1::beam::choose(board, ledger, actions, std::move(baseline), deadline);
 }

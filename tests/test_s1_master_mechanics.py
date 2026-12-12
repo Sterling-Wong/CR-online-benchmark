@@ -72,8 +72,19 @@ cr::Action decide(const cr::Observation& obs) {
     view.phase = "normal";
     const Board regulation(view);
     assert(value({home, away}, regulation, deadline, 4).value() > -finish_value);
+    double loss = 0.;
+    assert(value({home, away}, regulation, deadline, 4, nullptr, &loss));
+    assert(loss == 1.); // overkill and enemy damage do not count
     home.king = true;
     assert(value({home, away}, regulation, deadline, 4) == -finish_value);
+    if (obs.tick == 360) {
+        const Board rush(obs);
+        const auto actions = candidates(rush, Ledger{});
+        assert(!intercept(rush, actions, Deadline::min()));
+        const auto answer = intercept(rush, actions, deadline);
+        assert(answer);
+        return *answer;
+    }
     return cr::wait();
 }
 '''
@@ -96,6 +107,15 @@ class S1MasterMechanicsTests(unittest.TestCase):
             self.binaries = {"probe": binary}
             result = anchors.S1CppAnchorTests.observe(self, "probe", 0, anchors.visible(0))
             self.assertEqual(result, [{"kind": "wait"}])
+            for seat in (0, 1):
+                source = anchors.visible(seat, elixir=5.)
+                source.update(tick=360, phase="normal")
+                source["time"].update(elixir_multiplier=1, remaining_ms=162000)
+                source["entities"] = [anchors.unit(seat, False, 12, "HogRider", 3500, 16000, 2400)]
+                anchors.placement(source, seat, 0, 27000000, 3, [(8, 9)])
+                self.assertEqual(anchors.S1CppAnchorTests.observe(self, "probe", seat, source), [
+                    {"kind": "play_card", "hand_slot": 0, "target_grid": [8, anchors.grid_y(seat, 9)]},
+                ])
 
 
 if __name__ == "__main__":
