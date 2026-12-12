@@ -45,7 +45,8 @@ case "$1" in
     case "$LEG" in
       pair|calibration)
         opts=()
-        if [[ "$LEG" == pair ]]; then opts+=(--pair "$PAIR"); fi
+        if [[ "$LEG" == pair ]]; then opts+=(--pair "$PAIR" --suite "$SUITE"); fi
+        if [[ -n "$BASELINE" ]]; then opts+=(--baseline-commit "$BASELINE"); fi
         /usr/bin/time -v "$py" -u -m referee.s1_cloud play --event "$EVENT" "${opts[@]}" --shard "$shard" --workers "$WORKERS" --runtime "$ledger" --output "$out/summary.json"
         ;;
       *)
@@ -92,19 +93,7 @@ case "$1" in
     games=$(find "$out" -name receipt.json | wc -l)
     echo "$name: $games verified receipts, $bytes compressed bytes" | tee -a "$GITHUB_STEP_SUMMARY"
     if [[ "$STORAGE" == log ]]; then
-      echo "::group::Compressed pilot evidence $name"
-      python3 - "$name" "$stage/evidence.tar.gz" <<'PYTHON'
-import base64, hashlib, sys
-from pathlib import Path
-data = Path(sys.argv[2]).read_bytes()
-if len(data) > 8 * 1024**2:
-    raise SystemExit("pilot receipt bundle exceeds 8 MiB, select smaller shards")
-chunks = [data[i:i+3072] for i in range(0, len(data), 3072)]
-for i, chunk in enumerate(chunks):
-    print("S1EVIDENCE", sys.argv[1], i, base64.b64encode(chunk).decode())
-print("S1EVIDENCE", sys.argv[1], len(chunks), "sha256=" + hashlib.sha256(data).hexdigest())
-PYTHON
-      echo "::endgroup::"
+      python3 workspace/s1_evidence.py --emit "$name" "$stage/evidence.tar.gz"
     fi
     ;;
   *) exit 2 ;;

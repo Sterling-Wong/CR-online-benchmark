@@ -9,9 +9,22 @@ import sys
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--emit", action="store_true", help="write a small verified bundle to the run log")
     parser.add_argument("name")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    if args.emit:
+        if args.output.stat().st_size > 8 * 1024**2:
+            raise ValueError("evidence bundle exceeds 8 MiB, use smaller shards")
+        raw = args.output.read_bytes()
+        print(f"::group::Compressed evidence {args.name}")
+        n = 0
+        for offset in range(0, len(raw), 3072):
+            print("S1EVIDENCE", args.name, n, base64.b64encode(raw[offset:offset + 3072]).decode())
+            n += 1
+        print("S1EVIDENCE", args.name, n, "sha256=" + hashlib.sha256(raw).hexdigest())
+        print("::endgroup::")
+        return
     marker = re.compile(r"\bS1EVIDENCE " + re.escape(args.name) + r" (\d+) (\S+)\s*$")
     parts = []
     checksum = None

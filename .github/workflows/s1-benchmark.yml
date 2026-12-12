@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      summarize: ${{ steps.matrix.outputs.summarize }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -53,12 +54,15 @@ jobs:
       COUNT: ${{ matrix.count }}
       WORKERS: ${{ matrix.workers }}
       PAIR: ${{ matrix.pair }}
+      SUITE: ${{ matrix.suite }}
+      BASELINE: ${{ matrix.baseline }}
       STORAGE: ${{ matrix.storage }}
       RESUME: ${{ matrix.resume }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: ${{ runner.temp }}/crforge
@@ -87,3 +91,26 @@ jobs:
           compression-level: 0
           retention-days: 2
           if-no-files-found: error
+  summarize:
+    name: Verify all shards and build the scorecard
+    needs: [plan, games]
+    if: needs.plan.outputs.summarize == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reconcile every receipt and generate results
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: .
+        run: python3.12 .github/scripts/s1-results.py
+      - name: Preserve the verified report and rehearsal page
+        env:
+          EVENT: ${{ fromJSON(needs.plan.outputs.matrix).include[0].event }}
+        run: |
+          cd "$RUNNER_TEMP/s1-verified"
+          tar -czf reports.tar.gz -C reports .
+          python3.12 "$GITHUB_WORKSPACE/workspace/s1_evidence.py" --emit "s1-$EVENT-reports" reports.tar.gz

@@ -259,8 +259,24 @@ inline bool spell_hits(const Card& card, Position point, Position target, double
     if (card.id == Log.id)
         return std::abs(point.x - target.x) <= radius + padding && target.y >= point.y - .35 - padding &&
                target.y <= point.y + 8.5 + padding;
+    if (card.id == BarbLog.id) {
+        // CRForge BarbLogProjectileRolling has a 4.5-tile path and 0.6-tile depth radius.
+        const double forward = target.y - point.y;
+        return std::abs(point.x - target.x) <= radius + padding &&
+               forward >= -.6 - padding && forward <= 5.1 + padding;
+    }
     const double reach = radius + padding;
     return distance_squared(point, target) <= reach * reach;
+}
+
+inline Position barrel_target(const Unit& unit) {
+    auto point = unit.point;
+    if (unit.stats && unit.entity->entity_kind == "character" && point.y > 8. &&
+        unit.stats->buildings_only.value_or(false)) {
+        // Fast tower attackers keep approaching while the barrel starts rolling.
+        point.y -= std::min(1.05, unit.stats->move_speed.value_or(0) * .008);
+    }
+    return point;
 }
 
 inline double spell_score(const Board& board, const Ledger& ledger, const Card& card,
@@ -272,7 +288,7 @@ inline double spell_score(const Board& board, const Ledger& ledger, const Card& 
     for (const auto& unit : board.units) {
         if (unit.entity->owner == board.obs.owner ||
             (unit.flying && !stats.targets_air.value_or(card.id == Rage.id)) ||
-            !spell_hits(card, point, unit.point, radius))
+            !spell_hits(card, point, card.id == BarbLog.id ? barrel_target(unit) : unit.point, radius))
             continue;
         const double damage_fraction = std::min(1., damage / unit.health);
         value += std::min(3.5, unit.material) * damage_fraction * (unit.point.y < 15. ? 2.7 : 1.85);
@@ -453,6 +469,12 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                     continue;
                 if (considered++ >= 18)
                     break;
+                if (id == BarbLog.id) {
+                    const auto target = barrel_target(unit);
+                    cast({target.x, std::max(.5, target.y - 1.45)});
+                    cast({target.x, std::max(.5, target.y - 3.05)});
+                    continue;
+                }
                 const double lead = unit.entity->entity_kind == "character" && id != Log.id ? .9 : 0.;
                 cast({unit.point.x, unit.point.y - lead});
             }

@@ -242,10 +242,50 @@ inline double future_cost(const Board& board, const Candidate& candidate) {
     return .22 * candidate.cost + std::max(0., 3.4 - future) * (.42 + .23 * other_danger);
 }
 
+// Reserve a short response window when a revealed fast threat can end overtime.
+inline const cr::Tower* vulnerable_tower(const Board& board, const Ledger& ledger) {
+    if (board.obs.phase != "overtime")
+        return nullptr;
+    const cr::Tower* target = nullptr;
+    for (const auto& side : board.lanes) {
+        if (side.own && side.own->tower_kind != "king" && side.own->hitpoints.value_or(4858) <= 750 &&
+            (!target || side.own->hitpoints < target->hitpoints))
+            target = side.own;
+    }
+    if (!target || !target->position)
+        return nullptr;
+
+    const bool ready_pressure = std::ranges::any_of(ledger.seen, [&](const auto& reveal) {
+        const auto* card = find(reveal.first);
+        if (!card || ledger.out_of_cycle(card->id) || card->base_cost > 4 ||
+            card->base_cost > ledger.upper + .75)
+            return false;
+        return remote(card->id) || (card->stats.buildings_only.value_or(false) &&
+                                    card->stats.move_speed.value_or(0) >= 90);
+    });
+    return ready_pressure ? target : nullptr;
+}
+
+inline bool preserves_reserve(const Board& board, const cr::Tower* vulnerable, const Candidate& candidate) {
+    if (!vulnerable || !candidate.card || candidate.cost < 5. || candidate.score >= 90. ||
+        candidate.card->kind != Kind::troop || !candidate.stats->buildings_only.value_or(false) ||
+        candidate.point.y >= 8. || lane(candidate.point) == lane(position(board.obs, *vulnerable->position)))
+        return true;
+    // A rear tank across the board cannot answer a fast attack on this tower.
+    const double elixir = board.obs.effective_elixir.value_or(0.);
+    const double reaction_income = .25 * board.obs.elixir_multiplier.value_or(1.);
+    return elixir - candidate.cost + reaction_income >= 3.;
+}
+
 inline cr::Action choose(const Board& board, const Ledger& ledger, const std::vector<Candidate>& actions) {
-    if (actions.empty())
+    const auto* vulnerable = vulnerable_tower(board, ledger);
+    const auto eligible = [&](const Candidate& candidate) {
+        return preserves_reserve(board, vulnerable, candidate);
+    };
+    const auto first = std::ranges::find_if(actions, eligible);
+    if (first == actions.end())
         return cr::wait();
-    const auto& leading = actions.front();
+    const auto& leading = *first;
     const auto fallback = leading.score > 0. ? leading.action : cr::wait();
     if (leading.score >= 90. || board.units.size() > 27)
         return fallback;
@@ -263,6 +303,8 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
     for (const auto& candidate : actions) {
         if (candidate.score < -2.5 || searched >= 9)
             break;
+        if (!eligible(candidate))
+            continue;
         double estimate = candidate.score;
         if (candidate.card) {
             const int slot = std::get<cr::Play>(candidate.action).slot;

@@ -40,6 +40,18 @@ tar -xzf "$out/evidence.tar.gz" -C "$out"
 
 冒烟证据的 label 为 `smoke`。若使用 artifact，改为 `gh run download "$RUN_ID" -R "$repo" -n "$name" -D "$out"`，再解压。每片仅包含已校验回执、指定回放和相应报告或计划。
 
+## 策略迭代和跨牌组对照
+
+首批云端试战使用提交 `894042e`。Expert 对 Strong 为 3 胜 1 负，Expert 与 Master 各胜 2 局，两者对 PPO 均为 0 胜 4 负。这 16 局中两档候选 BOT 均无故障、无超时。14 局独立横评冒烟复用了已封存的前两局，补齐其余 12 局，成功重建矩阵和两份回放。[首批完整运行](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48936491311)
+
+首批四局试战在两名 worker 上用时 30–67 秒，每组压缩证据约 0.14–0.25 MiB。复查失局后，修正了野蛮人滚桶的前向命中范围，以及 Master 在加时弱塔濒危时对另一侧后排重型投入的估值。要验证实际收益，标准调优档每组使用同一套 144 局开局，覆盖全部 24 套牌，使用双席和预留调优种子。它允许对照同一仓库中指定提交的历史 Expert、Master；代码保持独立包身份。
+
+```bash
+dispatch '{"mode":"study","event":"s1-cpp-strength-v2","shards":4,"workers":2,"baseline_commit":"894042ed7e6978721dec01e918f02559f1823adf","storage":"log"}'
+```
+
+这项对照包含 6 组、共 864 局，每个分片 36 局。完整运行结束后打开 Actions 摘要，查看各组胜平负、卡组覆盖、两席决策 P95、故障和超时。单独复验某一组可用 `"mode":"pair","pair":"master_previous/master","suite":"standard"` 并填写同一事件、分片总数、基线提交。回收总报告时向 `workspace/s1_evidence.py` 传入 `s1-<event>-reports`。各组原始回执和精选回放仍可按分片取回。三人彩排另行调度，使用不同的事件 ID 和题库。
+
 ## 六锚点定标
 
 旧 3,600 局在本地运行，环境和裁判摘要与新版云端评测不同。本轮重跑 15 对 × 600 局。调优种子为 1–10000，最终定标沿用独立练习种子，正式横评在收卷后使用线上种子。以下分片数仅为命令示例，须按首批实测速率和压缩体积调整。

@@ -139,6 +139,44 @@ class S1CppAnchorTests(unittest.TestCase):
                         {"kind": "play_card", "hand_slot": 3, "target_grid": [3, grid_y(seat, 8)]},
                     ] * 2)
 
+
+    def test_master_preserves_reserve_for_vulnerable_tower_in_sudden_death(self):
+        for seat in (0, 1):
+            with self.subTest(seat=seat):
+                # Public tower/field situation from pilot a4d397195b at tick 5020.
+                # The replay omits the actual hand and mask. Isolate the rear Giant play.
+                source = visible(seat, elixir=8.6)
+                source["tick"] = 5020
+                source["players"][seat]["crowns"] = 1
+                source["players"][1-seat]["crowns"] = 1
+                for tower in source["towers"]:
+                    own = tower["owner"] == seat
+                    hp = {
+                        "king": 6128 if own else 7190,
+                        "princess_left": 650 if own else 0,
+                        "princess_right": 0 if own else 1589,
+                    }[tower["tower_kind"]]
+                    tower.update(hitpoints=hp, active=hp > 0)
+                source["entities"] = [
+                    unit(seat, True, 31, "BabyDragon_EV1", 14570, 15615, 466),
+                    unit(seat, False, 32, "BlowdartGoblin", 11537, 22386, 417),
+                    unit(seat, False, 33, "ValkyrieHero", 13736, 15393, 1131),
+                ]
+                placement(source, seat, 0, 26000085, 7, [(14, 3)])
+                source["action_mask"]["placement_masks"]["0"]["form_code"] = 1
+                for index, card in enumerate((26000058, 26000070, 26000030, 27000000, 26000060, 26000011)):
+                    source["events"].append(dict(
+                        owner=1-seat, event_type="action_executed", card_id=card, tick=4640+index*50,
+                        data={"native_event_id": f"crforge.enemy.{index}"},
+                    ))
+                self.assertEqual(self.observe("master", seat, source), [{"kind": "wait"}])
+                # Keep the same public threat and placement at full elixir, with room for a defense.
+                source["action_mask"]["reasons"]["effective_elixir"] = 10.
+                source["tick"] += 5
+                self.assertEqual(self.observe("master", seat, source), [
+                    {"kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 3)]},
+                ])
+
     def test_skill_needs_available_mask_and_cost(self):
         for bot in self.binaries:
             with self.subTest(bot=bot):
