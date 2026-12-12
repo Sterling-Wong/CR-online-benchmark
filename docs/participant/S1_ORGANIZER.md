@@ -50,7 +50,7 @@ tar -xzf "$out/evidence.tar.gz" -C "$out"
 dispatch '{"mode":"study","event":"s1-cpp-strength-v2","shards":4,"workers":2,"baseline_commit":"894042ed7e6978721dec01e918f02559f1823adf","storage":"log"}'
 ```
 
-这项对照包含 6 组、共 864 局，每个分片 36 局。完整运行结束后打开 Actions 摘要，查看各组胜平负、卡组覆盖、两席决策 P95、故障和超时。单独复验某一组可用 `"mode":"pair","pair":"master_previous/master","suite":"standard"` 并填写同一事件、分片总数、基线提交。回收总报告时向 `workspace/s1_evidence.py` 传入 `s1-<event>-reports`。各组原始回执和精选回放仍可按分片取回。三人彩排另行调度，使用不同的事件 ID 和题库。
+v2 对照运行了 6 组，共 864 局。从 v3 起，同场增加 Strong 对 PPO 的对照，指定历史基线时共有 7 组，每组 144 局。将上例的事件和基线提交分别改为本次事件 ID 和待比较的旧版提交。指定 `"only":[0]` 可先筛选每组 36 局，共 252 局。省略 `only` 会运行完整的 1,008 局。每个工作流最多并发 16 台免费标准运行器，实际启动数取决于账户当时的可用配额。每次运行的 Actions 摘要列出各组胜平负、已有样本中得分率达五成的卡组数、两席决策 P95、故障和超时。单独复验某一组可用 `"mode":"pair","pair":"master_previous/master","suite":"standard"` 并填写同一事件、分片总数、基线提交。回收总报告时向 `workspace/s1_evidence.py` 传入 `s1-<event>-reports`。各组原始回执和精选回放仍可按分片取回。三人彩排另行调度，使用不同的事件 ID 和题库。
 
 ## 六锚点定标
 

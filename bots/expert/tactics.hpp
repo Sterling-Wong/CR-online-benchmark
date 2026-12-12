@@ -1,4 +1,4 @@
-// Tactical evaluation for the official Expert and Master packages.
+// Tactical evaluation for the official Expert package.
 #pragma once
 #include "cards.hpp"
 #include "cr_arena.hpp"
@@ -156,8 +156,6 @@ struct Board {
             if (unit.entity->owner == obs.owner) {
                 if (p.y > 10.5)
                     side.support += unit.material * (p.y > 15 ? 1. : .55);
-                if (p.y < 15.5 && unit.entity->entity_kind == "character")
-                    side.defense += unit.material;
                 continue;
             }
             if (p.y < 19 && (unit.entity->entity_kind == "character" || p.y < 14)) {
@@ -170,6 +168,24 @@ struct Board {
             }
             if (p.y > 15)
                 side.attack += unit.material * std::clamp((p.y - 12.) / 8., .2, 1.);
+        }
+        for (auto& side : lanes) {
+            if (!side.threat)
+                continue;
+            for (const auto& unit : units) {
+                if (unit.entity->owner != obs.owner || !unit.stats || unit.point.y > 17. ||
+                    unit.stats->buildings_only.value_or(false) ||
+                    (side.threat->flying && !unit.stats->targets_air.value_or(false)))
+                    continue;
+                const double range = unit.stats->range.value_or(1250) / 1000.;
+                const auto gap = std::max(0., std::sqrt(distance_squared(unit.point, side.threat->point)) - range);
+                const bool building = unit.entity->entity_kind == "building";
+                if (building && gap > 1.0)
+                    continue;
+                // Local DPS and proximity matter more than a friendly body elsewhere in the lane.
+                const double reach = 2.0 + unit.stats->move_speed.value_or(0) / 65.;
+                side.defense += unit.material * std::clamp(1. - gap / reach, 0., 1.);
+            }
         }
         auto priority = [&](int index) {
             const auto& side = lanes[index];
@@ -184,8 +200,7 @@ struct Board {
     static double residual(const Lane& side) {
         if (!side.threat)
             return 0.;
-        const double support = side.threat->flying ? .18 : .56;
-        return std::max(0., side.danger - support * side.defense);
+        return std::max(0., side.danger - .75 * side.defense);
     }
 };
 
@@ -365,7 +380,16 @@ inline double attack_value(const Board& board, const Ledger& ledger, const Card&
     double value = (elixir - reserve) * 1.15 - .33 * cost - std::min(7., .62 * risk);
     value += side == board.focus ? 1.0 : -.53;
     const double own_recovery = std::min(10., elixir - cost +
-                                         board.obs.elixir_multiplier.value_or(1.));
+                                         .6 * board.obs.elixir_multiplier.value_or(1.));
+    if (cost >= 4. && own_recovery < 3.) {
+        const auto endangered = [&](int threatened) {
+            const auto& lane = board.lanes[threatened];
+            return lane.threat && lane.threat->point.y < 13.5 && Board::residual(lane) > 2.0 &&
+                   (threatened != side || remote(card.id) || p.y < 6.);
+        };
+        if (endangered(0) || endangered(1))
+            return -20.;
+    }
     if (risk > 1.5)
         value -= std::max(0., 3.5 - own_recovery) * .85;
     if (win_condition) {
@@ -381,10 +405,17 @@ inline double attack_value(const Board& board, const Ledger& ledger, const Card&
             value += .7 - .22 * push.support;
         if (p.y > 13. && p.y < 18. && cost >= 6. && !committed)
             value -= 2.4;
-    } else if (push.support > 2. && p.y > 8. && p.y < 16.) {
-        value += std::min(1.7, push.support * .3);
-        if (stats.range.value_or(0) > 3500)
-            value += .65;
+    } else {
+        if (push.support > 2. && p.y > 8. && p.y < 16.) {
+            value += std::min(1.7, push.support * .3);
+            if (stats.range.value_or(0) > 3500)
+                value += .65;
+        } else if (stats.ranked_hitpoints.value_or(0) < 1400) {
+            if (p.y > 11.)
+                value -= 1.6;
+            else if (p.y >= 6.)
+                value += .35;
+        }
     }
     if (elixir > 9.4)
         value += (elixir - 9.4) * 4.;
@@ -504,13 +535,17 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
 
             if (push.threat) {
                 const auto threat = push.threat->point;
-                const double reach = std::clamp(stats.range.value_or(1000) / 1000., 1.4, 4.3);
+                const double reach = std::clamp(stats.range.value_or(1000) / 1000., 2., 3.7);
                 const double forward = std::clamp(threat.y - reach, 2.5, 14.5);
                 const double inside = (threat.x + 9.) / 2.;
+                const double inward = std::clamp(threat.x + (side ? -1.4 : 1.4), 1., 17.);
                 const std::array spots = {
                     Position{building ? (side ? 9.5 : 8.5) : threat.x, building ? 11.5 : forward},
                     Position{building ? (side ? 10.5 : 7.5) : inside, building ? 9.5 : forward},
                     Position{building ? (side ? 10.5 : 7.5) : x, std::max(3.5, forward - 2.)},
+                    cost <= 2. && !stats.flying.value_or(false) && threat.y > 9. && threat.y < 14.
+                        ? Position{side ? 8.5 : 9.5, 10.5}
+                        : Position{inward, forward},
                 };
                 for (auto spot : spots) {
                     if (const auto cell = nearest(obs, cells, spot, 2.8)) {
@@ -540,7 +575,8 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                     add(*cell, attack_value(board, ledger, *card, stats, side, elixir, cost, back) + 1.1);
             }
             const double rear = stats.range.value_or(0) > 3500 ? 10.5 : 12.5;
-            const std::array spots = {Position{x, 14.5}, Position{x, rear}, Position{x, 5.5}};
+            const double develop = stats.ranked_hitpoints.value_or(0) < 1400 ? 8.5 : 5.5;
+            const std::array spots = {Position{x, 14.5}, Position{x, rear}, Position{x, develop}, Position{x, 5.5}};
             for (auto spot : spots) {
                 if (const auto cell = nearest(obs, cells, spot, 2.8)) {
                     const auto p = cell_position(obs, *cell);

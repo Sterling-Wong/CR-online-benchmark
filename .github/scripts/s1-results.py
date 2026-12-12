@@ -66,7 +66,9 @@ def main():
                 rating = f"{row['joint_bt']['rating']:.1f}" if row["joint_bt"] else "未定标"
                 print(f"| {row['name']} | {rating} | {row['results']['faults']} | {row['results']['timeouts']} |", file=page)
         else:
-            print("| 左方 / 右方 | 左胜 | 和 | 右胜 | 卡组数 | 左 / 右 P95 (ms) | 双方超时 / 故障 |\n|---|---:|---:|---:|---:|---:|---:|", file=page)
+            if len({r["index"] for r in rows}) < rows[0]["count"]:
+                print("本轮仅汇总选定分片。逐卡组结果用于筛选候选版本，每组标准赛程为 144 局。\n", file=page)
+            print("| 左方 / 右方 | 左胜 | 和 | 右胜 | 覆盖卡组 | 左 / 右达五成卡组数 | 左 / 右 P95 (ms) | 双方超时 / 故障 |\n|---|---:|---:|---:|---:|---:|---:|---:|", file=page)
             environments = set()
             for label, shards in groups.items():
                 ledger = root / ("ledger-" + label)
@@ -75,6 +77,8 @@ def main():
                 path = result / f"{label}.json"
                 command = [sys.executable, "-m", "referee.s1_cloud", "analyze", "--suite", row["suite"],
                            "--pair", row["pair"], "--event", row["event"], "--runtime", ledger, "--output", path]
+                if len(shards) < row["count"]:
+                    command.append("--allow-partial")
                 if row["baseline"]:
                     command += ["--baseline-commit", row["baseline"]]
                 subprocess.run(command, check=True)
@@ -83,11 +87,22 @@ def main():
                 if len(environments) > 1:
                     raise ValueError("study matchups used different environments")
                 left, right = row["pair"].split("/")
+                expected_pairs = s1_cloud.trial_jobs({left: left, right: right}, row["pair"], row["event"], suite=row["suite"])
+                expected_missing = {opts["competition"]["schedule_id"] for *_, opts in expected_pairs}
+                for settings, _ in shards:
+                    shard = f"{settings['index']}/{settings['count']}"
+                    expected_missing.difference_update(opts["competition"]["schedule_id"] for *_, opts in
+                                                       s1_cloud.partition(expected_pairs, shard))
+                if set(report["missing_schedule_ids"]) != expected_missing:
+                    raise ValueError("receipts differ from the selected study shards")
+                decks = report["deck_results"]
+                coverage = " / ".join(str(sum(d["score"] * 2 >= d["games"] for d in decks[a + "/" + b].values()))
+                                      for a, b in ((left, right), (right, left)))
                 score = report["matchups"]["/".join(sorted((left, right)))]
                 wins, losses = (score.get(k, 0) for k in (("win", "loss") if left < right else ("loss", "win")))
                 timing = report["decision_timings"]
                 p95 = " / ".join(f"{timing[n]['p95_us'] / 1000:.2f}" for n in (left, right) if n in timing)
-                print(f"| {left} / {right} | {wins} | {score.get('draw', 0)} | {losses} | {len(report['decks_covered'])} | {p95} | {sum(report['timeouts'].values())} / {sum(report['bot_faults'].values())} |", file=page)
+                print(f"| {left} / {right} | {wins} | {score.get('draw', 0)} | {losses} | {len(report['decks_covered'])} | {coverage} | {p95} | {sum(report['timeouts'].values())} / {sum(report['bot_faults'].values())} |", file=page)
 
 
 if __name__ == "__main__":

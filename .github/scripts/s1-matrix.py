@@ -41,14 +41,16 @@ if mode == "pilot":
 elif mode == "study":
     if baseline:
         comparisons += ["expert_previous/expert", "master_previous/master"]
-    legs = [("pair", p) for p in comparisons]
+    # Keep a same-opening Strong/PPO control for the S1 ladder check.
+    legs = [("pair", p) for p in [*comparisons, "strong/moonlight_ppo_basic_128"]]
 else:
     legs = [(mode, pair)]
 
 matrix = []
-for leg, pairing in legs:
-    label = pairing.replace("/", "-") if leg == "pair" else leg
-    for index in indices:
+# Round-robin the matchups so early results cover opponents and version controls.
+for index in indices:
+    for leg, pairing in legs:
+        label = pairing.replace("/", "-") if leg == "pair" else leg
         matrix.append({"leg": leg, "index": index, "count": count, "event": event,
                        "pair": pairing, "label": label, "storage": storage, "suite": suite,
                        "baseline": baseline if "_previous" in pairing else "",
@@ -56,6 +58,6 @@ for leg, pairing in legs:
 if len(matrix) > 256:
     raise ValueError("select fewer shard indices; the GitHub Actions matrix limit is 256 jobs")
 with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-    print("summarize=" + str(mode in ("study", "rehearsal") and len(indices) == count).lower(), file=output)
+    print("summarize=" + str(mode == "study" or (mode == "rehearsal" and len(indices) == count)).lower(), file=output)
     print("matrix=" + json.dumps({"include": matrix}, separators=(",", ":")), file=output)
 print(f"{event}: {mode}, shards {indices}/{count}, {workers} workers per runner")
