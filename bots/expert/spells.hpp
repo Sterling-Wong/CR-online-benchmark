@@ -16,65 +16,6 @@ struct SpellTarget {
     bool urgent, stationary, tower, awake, king;
 };
 
-// Earthquake checks a circle against the square collision box. Only
-// spend early if the runner can still benefit and both targets overlap.
-inline bool quake_covers(double x, double y, double cx, double cy, double extent) {
-    const double dx = std::max(0., std::abs(cx - x) - extent);
-    const double dy = std::max(0., std::abs(cy - y) - extent);
-    return dx * dx + dy * dy < 3.5 * 3.5;
-}
-
-inline std::optional<cr::Action> break_pull(const cr::Observation& obs) {
-    for (int slot = 0; slot < cr::hand_size; ++slot) {
-        const auto& p = obs.placements[slot];
-        if (!p || !obs.hand_slots[slot] ||
-            p->effective_card_id.value_or(p->visible_card_id.value_or(0)) != Earthquake.id ||
-            p->effective_cost.value_or(Earthquake.base_cost) > obs.effective_elixir.value_or(0.))
-            continue;
-        std::array<int, 2> health{};
-        for (const auto& u : obs.entities) {
-            if (!u.position || u.entity_kind != "character")
-                continue;
-            const int y = obs.own_y((*u.position)[1]);
-            if (u.owner != obs.owner) {
-                if (y < 15000)
-                    return std::nullopt;
-            } else if (y >= 14000 && y <= 20000 &&
-                       (u.name == HogRider.stats.unit || u.name.starts_with(RoyalHogs.stats.unit))) {
-                health[(*u.position)[0] >= 9000] += u.hitpoints.value_or(0);
-            }
-        }
-        for (const auto& t : obs.towers) {
-            if (t.owner == obs.owner || !t.position || t.tower_kind == "king" || !t.active.value_or(false))
-                continue;
-            const bool right = (*t.position)[0] >= 9000;
-            if (health[right] < 950)
-                continue;
-            for (const auto& b : obs.entities) {
-                if (b.owner == obs.owner || b.entity_kind != "building" || !b.position ||
-                    b.hitpoints.value_or(b.max_hitpoints.value_or(0)) < 450)
-                    continue;
-                const double bx = (*b.position)[0] / 1000., by = obs.own_y((*b.position)[1]) / 1000.;
-                const double tx = (*t.position)[0] / 1000., ty = obs.own_y((*t.position)[1]) / 1000.;
-                if (by < 17. || by > 24. || std::abs(bx - tx) > 6.)
-                    continue;
-                const double half = b.name.starts_with("Tesla") ? .5 :
-                    b.name.starts_with("Tombstone") || b.name.starts_with("GoblinCage") ? 1. : .6;
-                for (int row : {21, 22, 20, 23}) {
-                    for (int col : {5, 4, 6, 3, 7}) {
-                        const int x = right ? 17 - col : col;
-                        if (quake_covers(x + .5, row + .5, bx, by, half) &&
-                            quake_covers(x + .5, row + .5, tx, ty, 1.) &&
-                            obs.is_legal_cell(slot, x, obs.own_row(row)))
-                            return cr::play(slot, x, obs.own_row(row));
-                    }
-                }
-            }
-        }
-    }
-    return std::nullopt;
-}
-
 inline bool rolling(cr::Id id) { return id == Log.id || id == BarbLog.id; }
 
 inline double damage(cr::Id id, const Stats& stats) {

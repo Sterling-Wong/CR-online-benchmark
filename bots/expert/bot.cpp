@@ -83,6 +83,19 @@ assault::Rotation rotation;
 assault::Plan plan;
 assault::Wave wave;
 
+// After an exchange there is time to rebuild a hand if neither player
+// has a body left to support. Keep the opening and punish windows live.
+bool rebuild(const cr::Observation& obs, double elixir) {
+    if (!memory.enemy_plays || elixir >= 9.1 || memory.enemy_elixir < 4. ||
+        obs.elixir_multiplier.value_or(1.) > 1. || obs.phase == "overtime")
+        return false;
+    for (const auto& e : obs.entities) {
+        if (e.entity_kind == "character" || e.entity_kind == "building")
+            return false;
+    }
+    return true;
+}
+
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
                               const std::array<double, 2> &pushing) {
@@ -317,9 +330,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability && rebuild(obs, elixir))
+        return cr::wait();
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
-        if (auto play = expert::break_pull(obs))
-            return *play;
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = rotation.begin(obs, (*target->position)[0] > 9000, memory.enemy_elixir))

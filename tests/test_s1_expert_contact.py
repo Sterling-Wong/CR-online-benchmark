@@ -174,31 +174,31 @@ class ExpertContactTests(unittest.TestCase):
                     "target_grid": [col, grid_y(seat, 20 if mode == "covered" else 14)],
                 }, mode)
 
-    def test_earthquake_overlaps_tower_corner_and_bridge_defense(self):
+    def test_recharge_between_exchanges_ends_on_contact_or_full_hand(self):
         for seat in (0, 1):
-            col = 12 if seat else 5
-            src = visible(seat, elixir=3.)
-            src.update(tick=245, phase="normal", events=[])
-            src["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
-            runner = unit(seat, True, 41, "HogRider", 14500 if seat else 3500, 16400, 2010)
-            cannon = unit(seat, False, 79, "Cannon", 9500 if seat else 8500, 22500, 1245)
-            cannon["entity_kind"] = "building"
-            src["entities"] = [runner, cannon]
-            placement(src, seat, 0, 28000014, 3, [(col, 21), (col, 20)])
-            for mode in ("covered", "too_far", "masked", "spent", "no_push", "low"):
+            src = visible(seat, elixir=7.5)
+            src.update(tick=605, phase="normal", events=[dict(
+                owner=1-seat, event_type="action_executed", card_id=26000010,
+                tick=565, data={"native_event_id": "crforge.enemy.7"})])
+            src["time"].update(elixir_multiplier=1, remaining_ms=149750, elapsed_ms=30250)
+            src["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011, 26000038]
+            col = 16 if seat else 1
+            placement(src, seat, 0, 26000021, 4, [(col, 14)])
+            for mode in ("even", "opening", "full", "double", "spent", "ally"):
                 frame = copy.deepcopy(src)
-                if mode == "too_far":
-                    frame["entities"][1]["position"][0] = 7500 if seat else 10500
-                if mode == "masked":
-                    placement(frame, seat, 0, 28000014, 3, [(col, 20)])
+                if mode == "opening":
+                    frame["events"].clear()
+                if mode == "full":
+                    frame["action_mask"]["reasons"]["effective_elixir"] = 9.25
+                if mode == "double":
+                    frame["time"]["elixir_multiplier"] = 2
                 if mode == "spent":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 2.95
-                if mode == "no_push":
-                    frame["entities"].pop(0)
-                if mode == "low":
-                    frame["entities"][0]["hitpoints"] = 500
-                expect = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 21)]}
-                self.assertEqual(self.observe(seat, frame), expect if mode == "covered" else {"kind": "wait"}, mode)
+                    frame["events"][0]["card_id"] = 26000009
+                if mode == "ally":
+                    frame["entities"] = [unit(seat, True, 54, "Knight", 3500, 13000, 1650)]
+                launch = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
+                self.assertEqual(self.observe(seat, frame), {"kind": "wait"} if mode == "even" else launch, mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
