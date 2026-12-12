@@ -54,7 +54,25 @@ v2 对照运行了 6 组，共 864 局。v3 加入 Strong 对 PPO，完成 7 组
 
 v4 在新开局上加入旧 Expert、旧 Master 对同一 PPO 的两组对照，并直接测量 Master 对 Strong 的表现。指定历史基线时共有 10 组，每组 144 局，可比较相同开局、相同物理席位上的版本收益。将上例的事件和基线提交分别改为本次事件 ID 和待比较的旧版提交。指定 `"only":[0]` 可先筛选每组 36 局，共 360 局。省略 `only` 会运行完整的 1,440 局。汇总包中的 `ppo-revision-comparison.json` 给出两次版本对同一 PPO 的得分率差值，按镜像和跨卡组分层、整对换边抽样计算 95% 区间。
 
+v4 已完成 1,440 局，零故障、零超时。Expert 对 Strong 为 68/144（47.22%），Master 对 Expert 为 90/144（62.50%）。对同一个 PPO、同一批开局，Expert 比 v3 多赢 4 局，Master 少赢 3 局，两组版本差的配对 95% 区间均跨过零。两档仍需在独立开局上改善。[v4 云端成绩](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48943476797)
+
 每个工作流最多并发 16 台免费标准运行器，实际启动数取决于账户当时的可用配额。每次运行的 Actions 摘要列出各组胜平负、已有样本中得分率达五成的卡组数、两席决策 P95、故障和超时。单独复验某一组可用 `"mode":"pair","pair":"master_previous/master","suite":"standard"` 并填写同一事件、分片总数、基线提交。回收总报告时向 `workspace/s1_evidence.py` 传入 `s1-<event>-reports`。各组原始回执和精选回放仍可按分片取回。三人彩排另行调度，使用不同的事件 ID 和题库。
+
+### 本地小批次迭代
+
+本轮维护者调优使用本机锁定的 CRForge、BOT 运行镜像和编译镜像。先把待测版本和对手保存为独立目录，确保同一批次读到同一份源码。从仓库根目录运行以下命令，`crforge` 目录及两份镜像的准备方式见仓库 README。
+
+```bash
+python -m workspace.s1_local_study --candidate /path/to/frozen-expert \
+  --opponent bots/strong --split train --pairs 4 --workers 2 \
+  --runtime .runtime/s1-local --output .runtime/s1-local/expert-train.json
+```
+
+每个开局固定物理席位的卡组和种子，交换双方打两局。`--pairs 4` 对一个对手为 8 局，同时传两个 `--opponent` 为 16 局。对同一迭代的各版本保持开局与对手顺序一致。先用 `train` 改策略，再用 `validation` 选版本，冻结后才打开 `holdout`。三段种子互斥，`--offset` 可以选择同段的下一批。结果文件给出软件包摘要、每局回执、双方超时、胜平负和决策 P95；计时来自本机 Docker。正式强度门槛使用独立云端赛程。
+
+本次本地复验中，Master 把公开的快攻牌分别放在左右路推演，再比较当前出牌和下一步。冻结版在留出开局对 Strong 为 7/16，与 v4 持平；对 PPO 为 8/16，v4 为 7/16。32 局有 4 局负转胜、3 局胜转负，决策 P95 为 2.879 ms。这个版本作为后续本地基线。
+
+Expert 两轮分别冻结了按已有守军补防、按投射物飞行时间预估命中的版本。第一轮留出比分为 9/32，同题 v4 为 12/32。第二轮使用新种子，留出比分为 7/32，同题 v4 为 8/32。保留 v4 Expert。完整的 47 个本地批次、软件包、回执与精选对局复盘存放在维护者工作区的 `.runtime/s1-evidence/s1-local-v5/`。
 
 ## 六锚点定标
 
