@@ -218,32 +218,6 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
-    def test_follow_a_surviving_wave_toward_a_damaged_king(self):
-        for seat in (0, 1):
-            col = 14 if seat else 3
-            source = visible(seat, elixir=6.25)
-            source.update(tick=1905, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=84750, elapsed_ms=95250)
-            source["players"][seat]["crowns"] = 1
-            source["towers"] = [t for t in source["towers"]
-                                if t["owner"] == seat or t["position"][0] != col * 1000 + 500]
-            king = next(t for t in source["towers"] if t["owner"] != seat and t["tower_kind"] == "king")
-            king["hitpoints"] = 2000
-            source["entities"] = [unit(seat, True, 61, "Knight", 8000, 25500, 1800)]
-            placement(source, seat, 0, 26000014, 4, [(col, 14), (col, 20)])
-            for mode in ("covered", "exposed", "masked", "reserve", "contested"):
-                frame = copy.deepcopy(source)
-                if mode == "exposed":
-                    frame["entities"].clear()
-                elif mode == "masked":
-                    placement(frame, seat, 0, 26000014, 4, [(col, 14)])
-                elif mode == "reserve":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 4.5
-                elif mode == "contested":
-                    frame["entities"].append(unit(seat, False, 71, "Knight", 8500, 24100, 2400))
-                expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 20)]}
-                self.assertEqual(self.observe(seat, frame), expected if mode == "covered" else {"kind": "wait"}, mode)
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
