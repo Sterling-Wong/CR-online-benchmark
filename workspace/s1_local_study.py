@@ -15,11 +15,20 @@ from referee.runner import official_image
 BLOCKS = {"train": 1000, "validation": 4000, "holdout": 7000}
 
 
-def openings(split):
+def openings(split, series=0):
     rng = random.Random(BLOCKS[split])
     decks = sorted(load_decks())
     rng.shuffle(decks)
-    seeds = rng.sample(range(BLOCKS[split], BLOCKS[split] + 900), len(decks))
+    population = range(BLOCKS[split], BLOCKS[split] + 900)
+    seeds = rng.sample(population, len(decks))
+    if series:
+        remaining = sorted(set(population) - set(seeds))
+        start = (series - 1) * len(decks)
+        if start < 0 or start + len(decks) > len(remaining):
+            raise ValueError("local series is outside the available seed range")
+        rng.shuffle(remaining)
+        seeds = remaining[start:start + len(decks)]
+        random.Random(f"s1-local-{split}-{series}").shuffle(decks)
     for index, seed in enumerate(seeds):
         i = index // 2
         left = decks[i] if index % 2 == 0 else decks[-1 - i]
@@ -34,13 +43,17 @@ def main():
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--opponent", required=True, action="append", type=Path)
     parser.add_argument("--split", required=True, choices=BLOCKS)
+    parser.add_argument("--series", type=int, default=0, help="independent set of training, validation or holdout openings")
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--pairs", type=int, default=4)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--runtime", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    schedule = list(openings(args.split))
+    try:
+        schedule = list(openings(args.split, args.series))
+    except ValueError as error:
+        parser.error(str(error))
     end = args.offset + args.pairs
     if args.offset < 0 or args.pairs < 1 or end > len(schedule) or args.workers < 1:
         parser.error("specify a valid opening range and a positive worker count")
@@ -67,7 +80,7 @@ def main():
                       "score": score, "crowns": receipt["result"].get("crowns") if receipt.get("result") else None,
                       "status": receipt["status"], "timeouts": sum(s["timeouts"] for s in receipt["metrics"])})
     timings = calibration_audit.release_metrics(results, args.runtime.resolve(), [])["decision_timings"]
-    report = {"provenance": "local-docker", "split": args.split, "offset": args.offset, "pairs": args.pairs,
+    report = {"provenance": "local-docker", "split": args.split, "series": args.series, "offset": args.offset, "pairs": args.pairs,
               "decision_timings": timings, "image": results[0]["spec"]["image"],
               "candidate": packages.inspect(candidate[0])["sha256"],
               "opponents": {peer[1]["official"]: packages.inspect(peer[0])["sha256"] for peer in opponents},
