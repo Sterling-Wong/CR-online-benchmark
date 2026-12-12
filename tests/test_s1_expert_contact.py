@@ -38,6 +38,55 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_precontact_uses_same_advancing_body_and_can_delay_a_pull(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            for mode in ("moving", "spare_time", "full", "retreat", "replaced", "gap"):
+                with self.subTest(seat=seat, mode=mode):
+                    y = 17500 if mode in ("spare_time", "full") else 16500
+                    first = visible(seat, elixir=10. if mode == "full" else 6.5)
+                    first.update(tick=180, phase="normal", events=[])
+                    first["time"].update(elixir_multiplier=1, remaining_ms=171000, elapsed_ms=9000)
+                    prior = y - 600 if mode == "retreat" else y + 600
+                    first["entities"] = [unit(seat, False, 33, "HogRider", 3500, prior, 2711)]
+                    view = copy.deepcopy(first)
+                    view["tick"] += 10 if mode == "gap" else 5
+                    uid = 34 if mode == "replaced" else 33
+                    view["entities"] = [unit(seat, False, uid, "HogRider", 3500, y, 2711)]
+                    placement(view, seat, 0, 27000000, 3, [(7, 10), (8, 9), (5, 10)])
+                    placement(view, seat, 2, 26000014, 4, [(5, 8), (3, 14), (14, 14)])
+                    action = S1CppAnchorTests.observe(self, "expert", seat, first, view)[-1]
+                    if mode in ("moving", "full"):
+                        self.assertEqual(action["hand_slot"], 0)
+                    else:
+                        self.assertEqual(action, {"kind": "wait"})
+
+    def test_reinforce_or_split_only_after_pricing_the_home_lane(self):
+        for seat in (0, 1):
+            for mode, slot in (("support", 3), ("split", 1), ("defend", 0), ("save", None)):
+                with self.subTest(seat=seat, mode=mode):
+                    frame = visible(seat, elixir=5. if mode == "save" else 8.)
+                    frame.update(tick=850, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=1, remaining_ms=137500, elapsed_ms=42500)
+                    defender = "Knight" if mode == "split" else "Musketeer"
+                    frame["entities"] = [
+                        unit(seat, True, 30, "Giant", 3500, 17500, 1200),
+                        unit(seat, False, 31, defender, 3500, 23500, 700),
+                    ]
+                    if mode == "defend":
+                        frame["entities"].append(unit(seat, False, 36, "HogRider", 14500, 13200, 2500))
+                    placement(frame, seat, 0, 27000000, 3, [(10, 10), (9, 9), (12, 10)])
+                    placement(frame, seat, 1, 26000021, 4, [(16, 14), (1, 14)])
+                    placement(frame, seat, 2, 26000014, 4, [(5, 8), (3, 14), (14, 14), (12, 8)])
+                    placement(frame, seat, 3, 28000000, 4, [(3, 23), (3, 24), (3, 25)])
+                    action = self.observe(seat, frame)
+                    if slot is None:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], slot)
+                        self.assertEqual(action["target_grid"][0] < 9, mode == "support")
+
     def test_compare_interception_and_wait_in_both_seats(self):
         # All hand slots and deployment masks here are synthetic. The Sparky
         # approach is based on the public 9 s bridge position in #169/#180.

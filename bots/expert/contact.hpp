@@ -32,6 +32,16 @@ struct History {
                 return std::sqrt(p.gap2(t.p)) * 20. / (now - tick);
         return -1.;
     }
+    bool approaching(const cr::Entity& e, Point p, int now) const {
+        if (e.deployment_runtime && e.deployment_runtime->remaining_native_ms.value_or(0) > 0)
+            return true;
+        if (tick < 0 || tick + 5 != now)
+            return false;
+        for (const auto& t : tracks)
+            if (e.owner == t.owner && e.entity_id == t.id)
+                return t.p.y - p.y > .12 && p.gap2(t.p) < 1.;
+        return false;
+    }
     void update(const cr::Observation& o) {
         tick = o.tick;
         tracks.clear();
@@ -47,7 +57,7 @@ struct Piece {
     double hp, full, worth;
     bool own, building;
     bool tower = false, king = false, air = false, vs_air = false, vs_ground = true, structures = false;
-    bool splash = false, burst = false, miner = false;
+    bool approaching = false, splash = false, burst = false, miner = false;
     double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
     int target = -1, strikes = 0, beam = 0;
@@ -157,6 +167,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
         a.air = airborne(e.name);
+        a.approaching = prev.approaching(e, p, o.tick);
         a.hp += e.shield.value_or(0);
         a.full += e.shield.value_or(0);
         if (e.deployment_runtime)
@@ -208,7 +219,8 @@ struct Cast {
 
 struct Result {
     double loss[2]{}, first[2]{99., 99.}, survivors[2]{}, pressure[2]{};
-    double towers[2]{};
+    int destroyed[2]{};
+    double low[2]{1e4, 1e4}, nearest[2]{1e4, 1e4};
     int won = 0;
     double end = 0.;
     double early[2]{};
@@ -249,6 +261,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     int lead = 0;
     for (const auto& p : o.players)
         lead += p.owner == o.owner ? p.crowns : -p.crowns;
+    for (const auto& a : f)
+        if (a.tower)
+            out.low[a.own] = std::min(out.low[a.own], a.hp);
     std::vector<double> damage(f.size());
     std::vector<Point> pos(f.size());
     std::vector<int> hits(f.size());
@@ -404,8 +419,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     }
     for (auto& a : f) {
         if (a.tower) {
-            double lost = std::clamp(a.full - a.hp, 0., a.full);
-            out.towers[a.own] += lost + (a.hp <= 0 ? 1800. : 0.);
+            out.nearest[a.own] = std::min(out.nearest[a.own], std::max(0., a.hp));
+            if (a.hp <= 0.)
+                ++out.destroyed[a.own];
         } else if (a.hp > 0 && a.arrival <= out.end) {
             double retained = a.worth * (.25 + .75 * std::min(1., a.hp / a.full));
             out.survivors[a.own] += retained * (a.building ? .42 : 1.);

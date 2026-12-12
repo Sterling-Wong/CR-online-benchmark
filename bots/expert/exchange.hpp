@@ -53,7 +53,7 @@ template <class Memory> const Card* reply(const Memory& m, const Order& move) {
     return best;
 }
 
-inline std::vector<Order> orders(const cr::Observation& o, const Field& f) {
+inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool counter = false) {
     std::vector<Order> choices;
     for (int i = 0; i < cr::hand_size; ++i) {
         auto& p = o.placements[i];
@@ -85,7 +85,7 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f) {
         };
         if (id == GoblinBarrel.id || id == Miner.id || id == GoblinDrill.id || id == Graveyard.id) {
             for (auto& a : f)
-                if (a.tower && !a.king && !a.own)
+                if (a.tower && !a.own && (!a.king || (counter && o.own_player().crowns > 0)))
                     offer({a.p.x + (a.p.x < 9 ? -1. : 1.), a.p.y});
             continue;
         }
@@ -96,8 +96,32 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f) {
             if (auto aim = expert::spell_cast(o, i, *c, *s, cost))
                 offer({aim->cell[0] + .5, o.own_row(aim->cell[1]) + .5});
         }
+        if (counter) {
+            for (const auto& a : f) {
+                if (a.tower || !a.own || a.p.y < 15.)
+                    continue;
+                const double x = a.p.x < 9 ? 3.5 : 14.5;
+                if (spell) {
+                    for (const auto& b : f)
+                        if (!b.own && !b.tower && a.p.gap2(b.p) < 49.) {
+                            offer(b.p);
+                            for (const auto& t : f)
+                                if (t.tower && !t.own && b.p.gap2(t.p) < 25.)
+                                    offer({(b.p.x + t.p.x) * .5, (b.p.y + t.p.y) * .5});
+                        }
+                } else if (c->kind == Kind::troop) {
+                    if (o.own_player().crowns > 0 && a.p.y >= 18.) {
+                        offer({x, 20.5}, 1.5);
+                        offer({x < 9 ? 8.5 : 9.5, 20.5}, 1.);
+                    }
+                    offer({x, 14.5});
+                    if (s->range.value_or(0) > 3000)
+                        offer({x, 12.5});
+                }
+            }
+        }
         for (const auto& b : f) {
-            if (b.own || b.tower || b.p.y > 19.)
+            if (counter || b.own || b.tower || b.p.y > 19.)
                 continue;
             const bool left = b.p.x < 9;
             const double inner = left ? 1. : -1.;
@@ -137,13 +161,81 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f) {
 inline double utility(const Result& r, double enemy_budget) {
     if (r.won)
         return r.won * (30000. - 400. * r.end);
-    double attack = r.towers[0] - r.loss[0];
-    double defense = r.towers[1] - r.loss[1];
+    // Damage on the weakest surviving tower closes the next crown race.
+    // Once it falls, count the crown independently of earlier damage.
+    const auto progress = [&](int side) {
+        return std::min(2200., r.low[side]) - std::min(2200., r.nearest[side]);
+    };
+    double focus = .48 * (progress(0) - progress(1));
+    double crowns = 1800. * (r.destroyed[0] - r.destroyed[1]);
     // Later predictions assume no further plays and are less reliable.
     double confidence = std::clamp(1. - enemy_budget * .065, .42, 1.);
-    return attack - defense + r.early[0] + confidence * (r.loss[0] - r.early[0]) - r.early[1] -
+    return focus + crowns + r.early[0] + confidence * (r.loss[0] - r.early[0]) - r.early[1] -
            .78 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]);
+}
+
+// A surviving wave may already be forcing a response. Price the marginal
+// value of reinforcement against the same opposing deployments as waiting.
+// Recompute on each public frame. A predicted reply never queues a card.
+template <class Memory>
+std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, const Memory& m,
+                                      std::chrono::steady_clock::time_point deadline) {
+    constexpr int horizon = 44;
+    const double elixir = o.effective_elixir.value_or(0.);
+    if (elixir < 1. || f.size() > 24)
+        return std::nullopt;
+    const auto idle = project(f, o, horizon);
+    if (idle.loss[1] > 0. || idle.won < 0)
+        return std::nullopt;
+    auto choices = orders(o, f, true);
+    if (choices.empty())
+        return std::nullopt;
+    const double refill = o.elixir_multiplier.value_or(1.) / 2.8;
+    const double reserve = std::min(3.5, m.enemy_elixir) - 1.5 * refill;
+    double best = 0.;
+    std::optional<cr::Action> chosen;
+    const auto value = [&](const Result& r) {
+        // A terminal prediction many seconds away can still be interrupted.
+        return r.won ? r.won * (16000. - 700. * r.end) : utility(r, m.enemy_elixir);
+    };
+    std::stable_sort(choices.begin(), choices.end(), [](const Order& a, const Order& b) {
+        return a.spell() != b.spell() ? a.spell() : a.cost < b.cost;
+    });
+    for (const auto& move : choices) {
+        if (std::chrono::steady_clock::now() >= deadline)
+            break;
+        auto line = f;
+        move.add(line);
+        Cast cast = move.spell() ? Cast{move.card, move.p} : Cast{};
+        const auto played = project(line, o, horizon, cast);
+        double gain = value(played) - value(idle);
+        if (gain <= 0. && !played.won && !idle.won)
+            continue;
+        if (const auto* guard = reply(m, move)) {
+            bool pull = guard->kind == Kind::building;
+            const double x = move.p.x < 9 ? 3.5 : 14.5;
+            Point q{pull ? (x < 9 ? 7.5 : 10.5) : x, pull ? 21.5 : 20.5};
+            // Place a blocker ahead of the visible wave near the crown.
+            if (!pull)
+                for (const auto& a : f)
+                    if (!a.tower && a.own && std::abs(a.p.x - x) < 4.)
+                        q.y = std::max(q.y, std::min(24., a.p.y + 1.5));
+            auto passive = f;
+            deploy(passive, *guard, guard->stats, q, guard->base_cost, false, .5);
+            deploy(line, *guard, guard->stats, q, guard->base_cost, false, .5);
+            const double response = guard->base_cost * 190.;
+            double pass = std::min(value(idle), value(project(passive, o, horizon)) + response);
+            double force = std::min(value(played), value(project(line, o, horizon, cast)) + response);
+            gain = .25 * gain + .75 * (force - pass);
+        }
+        gain -= 235. * move.cost + 165. * std::max(0., reserve - elixir + move.cost);
+        if (gain > best) {
+            best = gain;
+            chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
+        }
+    }
+    return chosen;
 }
 
 template <class Memory>
@@ -156,7 +248,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
     const auto f = observe(o, history);
     if (f.size() > 32)
         return std::nullopt;
-    bool contact = false, support = false;
+    bool contact = false, support = false, incoming = false;
     for (auto& b : f) {
         if (b.tower)
             continue;
@@ -164,14 +256,20 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
             support |= b.p.y >= 15. && b.hp > 450;
             continue;
         }
+        if (!b.building && b.approaching && b.p.y <= 19. && b.hp >= 400. &&
+            (b.speed >= 1.7 || b.hp >= 3200. || b.range >= 3.5 || b.charge > 0.))
+            incoming = true;
         if (!b.building && (b.p.y <= 14.75 || (b.range >= 4. && b.p.y <= 17.5)))
             contact = true;
         for (auto& a : f)
             if (a.tower && a.own && b.damage > 0. && b.p.gap2(a.p) <= std::pow(b.reach(a), 2))
                 contact = true;
     }
-    if (!contact)
+    if (!contact && !incoming) {
+        if (support && o.tick % 10 == 0)
+            return counterpush(o, f, m, deadline);
         return std::nullopt;
+    }
     // A rolling spell against a fresh swarm has value beyond the visible
     // bodies (e.g. more Graveyard spawns). Keep the dedicated spell model
     // for hands with no alternative troop or structure to compare.
@@ -198,7 +296,12 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                        std::max(0., need - elixir - 2. * refill)) -
                260. * std::min(cost, std::max(0., elixir + 1.5 * refill - 10.));
     };
+    if (!contact && idle.loss[1] < 250. && !idle.won)
+        return std::nullopt;
     auto choices = orders(o, f);
+    // Before the river, also price delaying the best intervention by two
+    // decisions. Spend now if delaying costs a hit or a terminal outcome.
+    double later = best;
     // Evaluate low-cost answers first on crowded frames.
     std::stable_sort(choices.begin(), choices.end(),
                      [](const Order& a, const Order& b) { return a.cost < b.cost; });
@@ -226,11 +329,19 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
         value -= budget(move.cost);
         if (far && idle.loss[1] > 0. && !played.won)
             value -= .45 * std::min(2000., idle.loss[1]);
+        if (!contact && value > best && !move.forward() && elixir + refill < 10.) {
+            auto delayed = f;
+            move.add(delayed, .5);
+            cast.start = .5;
+            auto after = project(delayed, o, horizon, cast);
+            if (after.loss[1] <= played.loss[1] + 50. && !after.won && !played.won)
+                later = std::max(later, utility(after, m.enemy_elixir) - budget(move.cost) + 65.);
+        }
         if (value > best) {
             best = value;
             chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
         }
     }
-    return chosen;
+    return later > best ? cr::wait() : chosen;
 }
 } // namespace contact
