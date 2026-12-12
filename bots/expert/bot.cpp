@@ -124,6 +124,54 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
+// Does the tower and an existing frontline have time for this trade?
+// Re-evaluate on the next observation. Unknown HP or a second approach
+// gives control straight back to the normal contact search.
+inline bool covered(const cr::Observation& obs, const cr::Entity& first) {
+    if (obs.phase == "overtime" || obs.remaining_ms.value_or(0) < 18000 ||
+        obs.effective_elixir.value_or(0.) >= 8.5 || !first.position)
+        return false;
+    const bool right = (*first.position)[0] > 9000;
+    const int x = right ? 14500 : 3500;
+    if (!std::ranges::any_of(obs.towers, [&](const auto& t) {
+            return t.owner == obs.owner && t.position && t.active.value_or(false) &&
+                   t.tower_kind != "king" && t.hitpoints.value_or(0) >= 2200 &&
+                   ((*t.position)[0] > 9000) == right;
+        }))
+        return false;
+    double incoming = 0., cover = 0., earliest = 10.;
+    for (const auto& u : obs.entities) {
+        if (!u.position || (u.entity_kind != "character" && u.entity_kind != "building"))
+            continue;
+        const auto& p = *u.position;
+        const double y = obs.own_y(p[1]) / 1000.;
+        if (y > 17.)
+            continue;
+        const auto* s = combat::profile(u.name).stats;
+        const double hp = u.hitpoints.value_or(0) + u.shield.value_or(0);
+        if (u.owner != obs.owner) {
+            if (!s || !u.hitpoints || hp <= 0. || y < 9. || std::abs(p[0] - x) > 4400 ||
+                s->flying.value_or(false) || s->buildings_only.value_or(false) ||
+                s->ranked_damage.value_or(600) > 500 || s->range.value_or(6000) >= 3500 ||
+                u.name.starts_with(cr::cards::Ghost.stats.unit) ||
+                u.name == cr::cards::Assassin.stats.unit || u.name == cr::cards::MegaKnight.stats.unit)
+                return false;
+            incoming += hp;
+            const double gap = std::hypot((p[0] - x) / 1000., y - 6.5) -
+                               1.5 - s->range.value_or(1250) / 1000.;
+            earliest = std::min(earliest, gap * 50. / std::max(1, s->move_speed.value_or(60)));
+        } else if (s && hp >= 250. && !s->buildings_only.value_or(false) &&
+                   s->targets_ground.value_or(true) && !s->flying.value_or(false) &&
+                   s->ranked_damage.value_or(0) > 0 && y >= 6. &&
+                   std::hypot(p[0] - (*first.position)[0], p[1] - (*first.position)[1]) <= 3600) {
+            const double dps = 1000. * *s->ranked_damage / std::max(500, s->hit_speed_ms.value_or(1200));
+            cover += std::min(hp, 3. * dps);
+        }
+    }
+    return cover >= 200. && incoming > 0. && incoming <= 1700. &&
+           incoming <= cover + 210. * std::clamp(earliest, 0., 3.);
+}
+
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
@@ -314,10 +362,6 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    if (!finish && !ability) {
-        if (auto defense = assault::intercept(obs))
-            return *defense;
-    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
@@ -330,6 +374,8 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto play = pressure(obs, *target, elixir, escort_ready))
             return *play;
     }
+    if (threat && !finish && !ability && !active_siege && covered(obs, *threat))
+        return cr::wait();
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
     if (!immediate && !finish && !pressured && !threat && !ability &&

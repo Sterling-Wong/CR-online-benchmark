@@ -94,24 +94,20 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
                 self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
-    def test_intercept_unsupported_runners_on_their_path(self):
+    def test_only_defer_a_light_attack_under_existing_cover(self):
         for seat in (0, 1):
-            for col, name in [(3, "Wallbreaker"), (14, "HogRider")]:
-                source = visible(seat, elixir=2.)
-                source.update(tick=155, phase="normal", events=[])
-                x = col * 1000 + 500
-                source["entities"] = [unit(seat, False, 32, name, x, 16650, 520)]
-                placement(source, seat, 1, 26000010, 1, [(col, 11), (8, 10)])
-                self.assertEqual(self.observe(seat, source), {
-                    "kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 11)],
-                })
-                for own in (False, True):
-                    guarded = copy.deepcopy(source)
-                    guarded["entities"].append(unit(seat, own, 35, "Wizard", x,
-                                                    13200 if own else 18000, 900))
-                    self.assertEqual(self.observe(seat, guarded), {"kind": "wait"})
-                placement(source, seat, 1, 26000010, 1, [(8, 10)])
-                self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            source = visible(seat, elixir=5.)
+            source.update(tick=155, phase="normal", events=[])
+            source["entities"] = [unit(seat, False, 32, "Knight", 3500, 11200, 800)]
+            placement(source, seat, 1, 26000011, 4, [(3, 9)])
+            self.assertEqual(self.observe(seat, source)["kind"], "play_card")
+            source["entities"].append(unit(seat, True, 41, "Knight", 3500, 9400, 1900))
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            ghost = copy.deepcopy(source)
+            ghost["entities"][0]["name"] = "Ghost"
+            self.assertEqual(self.observe(seat, ghost)["kind"], "play_card")
+            source["phase"] = "overtime"
+            self.assertEqual(self.observe(seat, source)["kind"], "play_card")
 
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
