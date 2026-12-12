@@ -248,73 +248,11 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
     return choice;
 }
 
-// Price an opposite-lane commitment against a defender we can actually
-// field. Count regeneration only until that defender has to be ordered.
-bool leaves_answer(const cr::Observation& obs, const cr::Play& play) {
-    using namespace cr::cards;
-    const auto& p = *obs.placements[play.slot];
-    const auto* attack = find(p.effective_card_id.value_or(p.visible_card_id.value_or(0)));
-    if (!attack || attack->kind == Kind::spell || obs.own_row(play.cell[1]) < 12)
-        return true;
-    const double spent = p.effective_cost.value_or(attack->base_cost);
-    const double bank = obs.effective_elixir.value_or(0.);
-    if (spent < 3. || bank - spent >= 4. || bank >= 9.8)
-        return true;
-    const bool side = play.cell[0] < 9;  // The exposed lane.
-    const auto tower = std::ranges::find_if(obs.towers, [&](const auto& t) {
-        return t.owner == obs.owner && t.active.value_or(false) && t.position &&
-               t.tower_kind != "king" && ((*t.position)[0] >= 9000) == side;
-    });
-    if (tower == obs.towers.end())
-        return true;
-    const cr::Entity* lead = nullptr;
-    double deadline = 5.;
-    for (const auto& e : obs.entities) {
-        if (!e.position)
-            continue;
-        const double y = obs.own_y((*e.position)[1]) / 1000.;
-        if (e.entity_kind == "building" && e.owner == obs.owner && y >= 7. && y <= 14.)
-            return true;
-        if (e.entity_kind != "character" || ((*e.position)[0] >= 9000) != side || y > 20.)
-            continue;
-        if (e.owner == obs.owner) {
-            if (y < 16. && e.hitpoints.value_or(0) >= 450)
-                return true;
-            continue;
-        }
-        const auto* s = combat::profile(e.name).stats;
-        if (!s || e.hitpoints.value_or(0) < 1100)
-            continue;
-        const double travel = (y - 8. - s->range.value_or(1000) / 1000.) * 50. /
-                              std::max(1, s->move_speed.value_or(60));
-        if (travel < deadline) {
-            lead = &e;
-            deadline = travel;
-        }
-    }
-    if (!lead || deadline <= 2.)
-        return true;
-    double answer = 10.;
-    for (int slot = 0; slot < cr::hand_size; ++slot) {
-        const auto& q = obs.placements[slot];
-        if (!q || !obs.hand_slots[slot] || slot == play.slot)
-            continue;
-        const auto* card = find(q->effective_card_id.value_or(q->visible_card_id.value_or(0)));
-        if (!card || card->kind == Kind::spell || card->id == Miner.id || card->id == GoblinDrill.id)
-            continue;
-        const auto& s = card->stats;
-        if (s.buildings_only.value_or(false) || !s.ranked_damage ||
-            (airborne(lead->name) && !s.targets_air.value_or(false)))
-            continue;
-        const double cost = q->effective_cost.value_or(card->base_cost);
-        if (cost >= 2. && cost <= 4. && cost < answer && !obs.legal_cells(slot).empty())
-            answer = cost;
-    }
-    const double regen = (deadline - 2.) * obs.elixir_multiplier.value_or(1.) / 2.8;
-    return answer > bank || bank - spent + regen >= answer;
-}
+} // namespace
 
-cr::Action propose(const cr::Observation &obs) {
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; }
+
+cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
     memory.update(obs);
     wave.update(obs);
@@ -591,18 +529,4 @@ cr::Action propose(const cr::Observation &obs) {
         }
     }
     return best < 90 && ability ? *ability : action;
-}
-} // namespace
-
-void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; }
-
-cr::Action decide(const cr::Observation& obs) {
-    const auto committed = wave.committed;
-    auto action = propose(obs);
-    if (const auto* play = std::get_if<cr::Play>(&action); play && !leaves_answer(obs, *play)) {
-        plan = {};
-        wave.committed = committed;
-        return cr::wait();
-    }
-    return action;
 }

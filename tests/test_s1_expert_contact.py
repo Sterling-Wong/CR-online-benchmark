@@ -120,24 +120,20 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
-    def test_opposite_attack_banks_for_a_real_defender(self):
+    def test_earthquake_prices_a_building_separately_from_troops(self):
         for seat in (0, 1):
-            source = visible(seat, elixir=7.)
-            source.update(tick=245, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
-            x, col = (3500, 16) if seat else (14500, 1)
-            source["entities"] = [unit(seat, False, 43, "HogRider", x, 16900, 2700)]
-            source["players"][seat]["deck"] = [26000021, 26000014, 26000010, 26000030, 28000000, 27000000, 26000038, 28000011]
-            placement(source, seat, 0, 26000021, 4, [(col, 14)])
-            placement(source, seat, 1, 26000014, 4, [(x // 1000, 7)])
-            for mode in ("exposed", "covered", "affordable"):
-                frame = copy.deepcopy(source)
-                if mode == "covered":
-                    frame["entities"].append(unit(seat, True, 46, "Knight", x, 9200, 1500))
-                if mode == "affordable":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 8.
-                action = self.observe(seat, frame)
-                self.assertEqual(action["kind"], "wait" if mode == "exposed" else "play_card", mode)
+            obs = visible(seat, elixir=4.)
+            obs.update(tick=240, phase="normal", events=[])
+            obs["time"].update(elixir_multiplier=1, remaining_ms=168000, elapsed_ms=12000)
+            placement(obs, seat, 0, 28000014, 3, [(5, 23), (7, 21)])
+            target = unit(seat, False, 52, "Cannon", 8500, 22500, 1290)
+            target["entity_kind"] = "building"
+            obs["entities"] = [target]
+            self.assertEqual(self.observe(seat, obs), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [5, grid_y(seat, 23)],
+            })
+            obs["entities"] = [unit(seat, False, 52, "Knight", 8500, 22500, 1290)]
+            self.assertEqual(self.observe(seat, obs), {"kind": "wait"})
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
