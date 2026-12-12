@@ -4,7 +4,6 @@
 #include "forecast.hpp"
 #include "spells.hpp"
 #include "assault.hpp"
-#include "pull.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -81,6 +80,7 @@ struct Strategy {
 } memory;
 
 assault::Plan plan;
+expert::Motion motion;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -132,7 +132,7 @@ std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::T
             std::ranges::find(obs.ability_sources, a.source_entity) == obs.ability_sources.end())
             continue;
         for (const auto &u : obs.entities)
-            if (u.entity_id == a.source_entity && u.position) {
+            if (u.owner == obs.owner && u.entity_id == a.source_entity && u.position) {
                 const bool close = std::hypot((*target->position)[0] - (*u.position)[0],
                                               (*target->position)[1] - (*u.position)[1]) < 5500;
                 int count = 0;
@@ -250,11 +250,12 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; motion = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
     memory.update(obs);
+    motion.update(obs);
     if (auto next = plan.follow(obs))
         return *next;
     if (!obs.pending_actions.empty())
@@ -313,10 +314,6 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    if (!finish && !ability) {
-        if (auto defense = expert::stop_rush(obs))
-            return *defense;
-    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
@@ -364,7 +361,7 @@ cr::Action decide(const cr::Observation &obs) {
                                 stats.ranked_hitpoints.value_or(0) < 1000;
         if (card->kind == cr::cards::Kind::spell && id != cr::cards::GoblinBarrel.id &&
                    id != cr::cards::Graveyard.id) {
-            if (const auto spell = expert::spell_cast(obs, slot, *card, stats, cost)) {
+            if (const auto spell = expert::spell_cast(obs, slot, *card, stats, cost, motion)) {
                 const double gain = spell->value >= 90. ? spell->value : 7. + 4. * spell->value;
                 if (gain > best) {
                     best = gain;

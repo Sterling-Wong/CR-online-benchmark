@@ -68,20 +68,6 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
-    def test_pull_a_visible_runner_before_starting_a_counterattack(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=8.)
-            source.update(tick=155, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=172250, elapsed_ms=7750)
-            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                                27000000, 28000000, 28000011, 26000038]
-            source["entities"] = [unit(seat, False, 31, "HogRider", 14500, 17500, 2711)]
-            placement(source, seat, 0, 26000021, 4, [(1, 14), (16, 14)])
-            placement(source, seat, 1, 27000000, 3, [(8, 9), (9, 9)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 1, "target_grid": [9, grid_y(seat, 9)],
-            })
-
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
@@ -138,6 +124,23 @@ class ExpertContactTests(unittest.TestCase):
                 self.assertEqual(self.observe(seat, source), {
                     "kind": "play_card", "hand_slot": 0, "target_grid": [4, grid_y(seat, 2)],
                 })
+
+    def test_fireball_leads_a_moving_unit_using_only_previous_positions(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            first = visible(seat, elixir=8.)
+            first["tick"] = 4915
+            first["entities"] = [unit(seat, False, 70, "Wizard", 3500, 19600, 500)]
+            second = copy.deepcopy(first)
+            second["tick"] += 5
+            second["entities"] = [unit(seat, False, 70, "Wizard", 3500, 19000, 500)]
+            placement(second, seat, 0, 28000000, 4, [(3, 19), (3, 15)])
+            actions = S1CppAnchorTests.observe(self, "expert", seat, first, second)
+            self.assertEqual(actions[-1], {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 15)],
+            })
+            self.assertEqual(self.observe(seat, second)["target_grid"], [3, grid_y(seat, 19)])
 
     def test_fireball_prefers_damage_to_both_support_and_tower(self):
         for seat in (0, 1):
