@@ -133,17 +133,57 @@ struct Wave {
     }
 };
 
+// A large commitment in one lane can leave the other bridge open long
+// enough to threaten a tower. Check both fronts again before following.
+inline bool race(const cr::Observation& obs, bool right, double opponent) {
+    if (obs.phase == "overtime" || obs.remaining_ms.value_or(180000) < 15000 || opponent > 4.5)
+        return false;
+    int guards = 0, attackers = 0;
+    for (const auto& e : obs.entities) {
+        if (!e.position || (e.entity_kind != "character" && e.entity_kind != "building"))
+            continue;
+        const bool here = ((*e.position)[0] >= 9000) == right;
+        const auto y = obs.own_y((*e.position)[1]);
+        const auto hp = e.hitpoints.value_or(e.max_hitpoints.value_or(0));
+        if (e.owner == obs.owner) {
+            if (!here && y < 16000)
+                guards += hp;
+        } else if (here && y < 24000) {
+            return false;
+        } else if (!here && e.entity_kind == "character") {
+            if (y < 12000)
+                return false;
+            if (y < 19100)
+                attackers += hp;
+        }
+    }
+    if (attackers < 1450)
+        return false;
+    const auto target = std::ranges::find_if(obs.towers, [&](const cr::Tower& t) {
+        return t.owner != obs.owner && t.tower_kind != "king" && t.active.value_or(false) &&
+               t.position && ((*t.position)[0] > 9000) == right;
+    });
+    if (target == obs.towers.end())
+        return false;
+    for (const auto& t : obs.towers)
+        if (t.owner == obs.owner && t.tower_kind != "king" && t.active.value_or(false) && t.position &&
+            ((*t.position)[0] > 9000) != right)
+            return t.hitpoints.value_or(0) + std::min(guards, 1300) >= target->hitpoints.value_or(4858);
+    return false;
+}
+
 struct Plan {
     int tick = -1, gap = 0, lead_slot = -1, support_slot = -1;
     cr::Id support_id = 0;
     cr::Cell cell{};
+    bool racing = false;
 
     // The second card can use a different, still playable slot while the
     // first is queued. Discard the plan on any change in legality or risk.
-    std::optional<cr::Action> follow(const cr::Observation& obs) {
+    std::optional<cr::Action> follow(const cr::Observation& obs, double enemy) {
         if (tick < 0)
             return std::nullopt;
-        if (!safe(obs, cell[0] >= 9)) {
+        if (!safe(obs, cell[0] >= 9) && !(racing && race(obs, cell[0] >= 9, enemy))) {
             tick = -1;
             return std::nullopt;
         }
@@ -168,7 +208,8 @@ struct Plan {
 
     std::optional<cr::Action> start(const cr::Observation& obs, bool right, double enemy) {
         const double elixir = obs.effective_elixir.value_or(0.);
-        if (elixir < (enemy < 4. ? 6. : 7.5) || !safe(obs, right))
+        const bool contest = !safe(obs, right);
+        if (elixir < (enemy < 4. ? 6. : 7.5) || (contest && !race(obs, right, enemy)))
             return std::nullopt;
         const auto col = [&](int x) { return right ? 17 - x : x; };
         std::optional<cr::Action> selected;
@@ -192,6 +233,8 @@ struct Plan {
                 const auto second = b->card->id;
                 const bool remote = second == Graveyard.id || second == GoblinBarrel.id;
                 const bool rush = b->stats->buildings_only.value_or(false);
+                if (contest && !remote && !rush)
+                    continue;
                 const bool swarm = b->stats->count.value_or(1) >= 3;
                 if (!(remote || rush || swarm || second == Assassin.id || second == Ghost.id))
                     continue;
@@ -215,7 +258,7 @@ struct Plan {
                 if (grade <= best)
                     continue;
                 best = grade;
-                *this = {obs.tick, delay, i, j, second, {bx, by}};
+                *this = {obs.tick, delay, i, j, second, {bx, by}, contest};
                 selected = cr::play(i, x, y);
             }
         }

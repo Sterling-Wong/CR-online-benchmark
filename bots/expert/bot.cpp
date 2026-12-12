@@ -256,7 +256,7 @@ cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
     memory.update(obs);
     wave.update(obs);
-    if (auto next = plan.follow(obs))
+    if (auto next = plan.follow(obs, memory.enemy_elixir))
         return *next;
     if (!obs.pending_actions.empty())
         return cr::wait();
@@ -314,9 +314,10 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
-        if (auto attack = wave.join(obs, memory.enemy_elixir))
-            return *attack;
+    if (!immediate && !finish && !ability && !active_siege && target->tower_kind != "king") {
+        if (!threat)
+            if (auto attack = wave.join(obs, memory.enemy_elixir))
+                return *attack;
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
     }

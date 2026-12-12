@@ -120,6 +120,35 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
+    def test_open_flank_race_needs_a_commitment_and_a_surviving_home_tower(self):
+        for seat in (0, 1):
+            src = visible(seat, elixir=8.)
+            x = 3500 if seat else 14500
+            outer, bridge = (16, 14) if seat else (1, 3)
+            src.update(tick=245, phase="normal", events=[{
+                "tick": 215, "owner": 1 - seat, "card_id": 26000009,
+                "position": [x, 14500 if seat else 17500], "event_type": "action_executed",
+                "data": {"native_event_id": "commitment", "kind": "play_card"}, "seq": 1,
+            }])
+            src["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            src["entities"] = [unit(seat, False, 65, "Golem", x, 15800, 8100)]
+            placement(src, seat, 0, 26000032, 3, [(outer, 26)])
+            placement(src, seat, 1, 26000058, 2, [(bridge, 14)])
+            for mode in ("open", "behind", "unknown", "overtime", "defended"):
+                frame = copy.deepcopy(src)
+                if mode == "behind":
+                    for tower in frame["towers"]:
+                        if tower["owner"] == seat:
+                            tower["hitpoints"] = 1800
+                if mode == "unknown":
+                    frame["events"] = []
+                if mode == "overtime":
+                    frame["phase"] = "overtime"
+                if mode == "defended":
+                    frame["entities"].append(unit(seat, False, 66, "Knight", 18000 - x, 20400, 2500))
+                action = self.observe(seat, frame)
+                self.assertEqual(action["kind"], "play_card" if mode == "open" else "wait", mode)
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
