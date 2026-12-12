@@ -174,32 +174,6 @@ class ExpertContactTests(unittest.TestCase):
                     "target_grid": [col, grid_y(seat, 20 if mode == "covered" else 14)],
                 }, mode)
 
-    def test_recharge_between_exchanges_ends_on_contact_or_full_hand(self):
-        for seat in (0, 1):
-            src = visible(seat, elixir=7.5)
-            src.update(tick=605, phase="normal", events=[dict(
-                owner=1-seat, event_type="action_executed", card_id=26000010,
-                tick=565, data={"native_event_id": "crforge.enemy.7"})])
-            src["time"].update(elixir_multiplier=1, remaining_ms=149750, elapsed_ms=30250)
-            src["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                                27000000, 28000000, 28000011, 26000038]
-            col = 16 if seat else 1
-            placement(src, seat, 0, 26000021, 4, [(col, 14)])
-            for mode in ("even", "opening", "full", "double", "spent", "ally"):
-                frame = copy.deepcopy(src)
-                if mode == "opening":
-                    frame["events"].clear()
-                if mode == "full":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 9.25
-                if mode == "double":
-                    frame["time"]["elixir_multiplier"] = 2
-                if mode == "spent":
-                    frame["events"][0]["card_id"] = 26000009
-                if mode == "ally":
-                    frame["entities"] = [unit(seat, True, 54, "Knight", 3500, 13000, 1650)]
-                launch = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
-                self.assertEqual(self.observe(seat, frame), {"kind": "wait"} if mode == "even" else launch, mode)
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

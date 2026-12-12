@@ -11,6 +11,7 @@ using cr::cards::Stats;
 struct Fighter {
     double x, y, health, max_health, damage_per_second, range, speed, min_range, value;
     bool friendly, flying, air, ground, only_buildings, splash, building, tower, king;
+    double crown_modifier = 1.;
 };
 using Field = std::vector<Fighter>;
 struct Profile {
@@ -45,6 +46,11 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
                                   ? 4.1 * s->base_damage_per_second.value()
                                   : 4.1 * s->base_damage.value_or(60) * 1000. /
                                         std::max(500, s->hit_speed_ms.value_or(1200));
+        // S1 Miner deals 62 per swing to towers and 310 to troops.
+        if (s->unit == cr::cards::Miner.stats.unit) {
+            u.damage_per_second = s->ranked_damage.value_or(310) / 1.3;
+            u.crown_modifier = .2;
+        }
         u.range = s->range.value_or(1250) / 1000.;
         u.min_range = s->minimum_range.value_or(0) / 1000.;
         u.speed = std::clamp(s->move_speed.value_or(60) / 60., .4, 2.3);
@@ -124,7 +130,7 @@ inline double value(Field field, int steps) {
                 continue;
             const auto &target = field[best];
             if (actual <= actor.range + (target.building ? 1.05 : .35) && actual >= actor.min_range) {
-                damage[best] += actor.damage_per_second * interval;
+                damage[best] += actor.damage_per_second * interval * (target.tower ? actor.crown_modifier : 1.);
                 if (actor.splash)
                     for (std::size_t candidate = 0; candidate < field.size(); ++candidate) {
                         const auto &e = field[candidate];
