@@ -28,8 +28,7 @@ struct Strategy {
         const auto it = last_seen.find(id);
         return it != last_seen.end() && enemy_plays - it->second < 4;
     }
-    bool update(const cr::Observation &observation) {
-        bool spent = false;
+    void update(const cr::Observation &observation) {
         int elapsed = observation.tick - tick;
         tick = observation.tick;
         enemy_elixir =
@@ -63,7 +62,6 @@ struct Strategy {
                 if (!visible.is_null())
                     cost = visible.number();
                 enemy_elixir = std::max(0., enemy_elixir - cost);
-                spent |= cost >= 3.;
             }
             if (e.position && (new_play || e.event_type == "action_position_revealed") &&
                 c->kind == cr::cards::Kind::troop && *e.card_id != cr::cards::Miner.id &&
@@ -78,9 +76,63 @@ struct Strategy {
                     ++rear_plays;
             }
         }
-        return spent;
     }
 } memory;
+
+// Assign a single affordable answer to a fast threat we have actually seen.
+// Opposing plays are alternatives, so reserve for the most expensive answer,
+// never the sum. An existing engagement immediately releases the whole hand.
+struct Cover {
+    int slot = -1;
+    double cost = 0.;
+};
+
+Cover coverage(const cr::Observation& obs) {
+    using namespace cr::cards;
+    Cover result;
+    if (obs.phase != "normal" || obs.remaining_ms.value_or(0) < 20000 ||
+        obs.effective_elixir.value_or(0.) >= 9.5)
+        return result;
+    for (const auto& u : obs.entities)
+        if (u.owner != obs.owner && u.position && u.entity_kind == "character" && obs.own_y((*u.position)[1]) < 17500)
+            return result;
+    for (const auto& [id, at] : memory.last_seen) {
+        const auto* core = find(id);
+        if (!core || memory.enemy_plays - at < 4 || memory.enemy_elixir + .5 < core->base_cost)
+            continue;
+        const bool barrel = id == GoblinBarrel.id;
+        const bool air = id == Balloon.id || id == SkeletonBalloon.id;
+        if (!barrel && !air && id != HogRider.id && id != RoyalHogs.id && id != BattleRam.id &&
+            id != RamRider.id && id != Wallbreakers.id)
+            continue;
+        Cover reply;
+        for (int i = 0; i < cr::hand_size; ++i) {
+            const auto& p = obs.placements[i];
+            if (!p || !obs.hand_slots[i])
+                continue;
+            const auto* c = find(p->effective_card_id.value_or(p->visible_card_id.value_or(0)));
+            if (!c)
+                continue;
+            const double cost = p->effective_cost.value_or(c->base_cost);
+            if (cost > 5. || (reply.slot >= 0 && cost >= reply.cost))
+                continue;
+            const bool pull = c->kind == Kind::building && c->id != GoblinDrill.id &&
+                              c->id != Mortar.id && c->id != Xbow.id && c->id != ElixirCollector.id;
+            const auto& s = c->stats;
+            const double rate = s.ranked_damage.value_or(0) * s.count.value_or(1) * 1000. /
+                                std::max(500, s.hit_speed_ms.value_or(1200));
+            const bool guard = c->kind == Kind::troop && !s.buildings_only.value_or(false) &&
+                               cost >= 2. && c->id != Miner.id && rate >= 270. &&
+                               (!air || s.targets_air.value_or(false));
+            if (barrel ? (c->id == Log.id || c->id == BarbLog.id || c->id == Arrows.id)
+                       : (pull || guard))
+                reply = {i, cost};
+        }
+        if (reply.cost > result.cost)
+            result = reply;
+    }
+    return result;
+}
 
 assault::Rotation rotation;
 assault::Plan plan;
@@ -197,7 +249,7 @@ std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
 // A cycle deck needs a way to convert a safe hand into tower pressure.
 // Keep this choice separate from the material score of surviving defenders.
 std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &target,
-                                   double elixir, bool supported) {
+                                   double elixir, bool supported, double cover) {
     using namespace cr::cards;
     const bool right = (*target.position)[0] > 9000;
     bool defended = false;
@@ -223,7 +275,7 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
         if (!card)
             continue;
         const double cost = p->effective_cost.value_or(card->base_cost);
-        if (elixir < cost + (opening ? .5 : reserve))
+        if (elixir < cost + std::max(cover, opening ? .5 : reserve))
             continue;
         auto play = [&](int order, int x, int row) {
             const int col = right ? 17 - x : x;
@@ -258,7 +310,7 @@ void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
-    const bool fresh_spend = memory.update(obs);
+    memory.update(obs);
     wave.update(obs);
     if (auto next = rotation.follow(obs))
         return *next;
@@ -323,28 +375,36 @@ cr::Action decide(const cr::Observation &obs) {
     if (!finish && !ability && !active_siege && has(IceGolemite.id))
         if (auto lure = assault::draw_across(obs))
             return *lure;
+    Cover cover;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
-        if (auto attack = wave.join(obs, memory.enemy_elixir))
-            return *attack;
-        if (auto attack = rotation.begin(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
-            return *attack;
-        if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
-            return *attack;
+        cover = coverage(obs);
+        std::optional<cr::Observation> attack;
+        if (cover.slot >= 0) {
+            // Filter new attacks only. Keep the original public budget for
+            // pacing and never spend elixir which has not yet regenerated.
+            cover.cost = std::max(0., cover.cost - .5 * obs.elixir_multiplier.value_or(1.));
+            attack.emplace(obs);
+            attack->hand_slots[cover.slot] = false;
+            attack->effective_elixir = std::max(0., elixir - cover.cost);
+        }
+        const auto& available = attack ? *attack : obs;
+        if (auto order = wave.join(available, memory.enemy_elixir))
+            return *order;
+        if (auto order = rotation.begin(available, (*target->position)[0] > 9000, memory.enemy_elixir))
+            return *order;
+        if (auto order = plan.start(available, (*target->position)[0] > 9000, memory.enemy_elixir))
+            return *order;
+        if (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id)) {
+            const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
+            if (auto play = pressure(available, *target, elixir, escort_ready, cover.cost))
+                return *play;
+        }
     }
-    if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
-        (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
-        const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
-        if (auto play = pressure(obs, *target, elixir, escort_ready))
-            return *play;
-    }
-    // The two quiet intervals can align only once every three seconds.
-    // Reconsider the same legal options when a new public payment lands.
-    if (!immediate && !finish && !ability && !fresh_spend) {
-        const int interval = pressured ? 10 : threat ? 15 :
-                             obs.elixir_multiplier.value_or(1) > 1 ? 30 : 60;
-        if (obs.tick % interval != 0)
-            return cr::wait();
-    }
+    if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
+        return cr::wait();
+    if (!immediate && !finish && !pressured && !threat && !ability &&
+        obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20) != 0)
+        return cr::wait();
     // Compare the proposed play with waiting for the same short horizon.
     // On crowded boards use the static rules to bound decision time.
     const auto field = combat::observe(obs);
@@ -363,7 +423,7 @@ cr::Action decide(const cr::Observation &obs) {
         if (!card)
             continue;
         const double cost = placement->effective_cost.value_or(card->base_cost);
-        if (cost > elixir)
+        if (slot == cover.slot || cost + cover.cost > elixir)
             continue;
         const auto *variant = find_stats(id, placement->form_code.value_or(0));
         const auto &stats = variant ? *variant : card->stats;
