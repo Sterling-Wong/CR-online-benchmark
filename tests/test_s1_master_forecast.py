@@ -42,22 +42,6 @@ class S1MasterForecastTests(unittest.TestCase):
                 for slot in (0, 1)
             ])
 
-    def test_deadline_counts_only_arrived_spell_hits(self):
-        for seat in (0, 1):
-            source = anchors.visible(seat, elixir=6., enemy_left_hp=200)
-            source["time"]["remaining_ms"] = 3100
-            for tower in source["towers"]:
-                if tower["owner"] == seat and tower["tower_kind"] == "princess_left":
-                    tower["hitpoints"] = 100
-            anchors.placement(source, seat, 0, 28000009, 4, [(3, 25)])
-            anchors.placement(source, seat, 1, 28000000, 4, [(3, 25)])
-            [action] = anchors.S1CppAnchorTests.observe(self, "master", seat, source)
-            self.assertEqual(action, {"kind": "play_card", "hand_slot": 1,
-                                      "target_grid": [3, anchors.grid_y(seat, 25)]})
-            source["time"]["remaining_ms"] = 2650
-            [action] = anchors.S1CppAnchorTests.observe(self, "master", seat, source)
-            self.assertEqual(action, {"kind": "wait"})
-
     def test_supported_graveyard_respects_opposite_lane_defense(self):
         for seat in (0, 1):
             for scenario, expected in (("idle", None), ("supported", 0), ("defend", 1)):

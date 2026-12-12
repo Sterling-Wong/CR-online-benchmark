@@ -95,8 +95,54 @@ struct Reply {
     Position point{};
 };
 
+// A defender can react to the revealed lane. Spending a card now removes
+// that option, but also draws the public preview. Never issue the forecast
+// action directly: the next real decision checks its new placement mask.
+inline std::optional<Continuation> response_to(const Board& board, const Candidate* first,
+                                                const Reply& rush) {
+    const auto& obs = board.obs;
+    const int spent = first ? std::get<cr::Play>(first->action).slot : -1;
+    const double bank = obs.effective_elixir.value_or(0.) - (first ? first->cost : 0.);
+    const bool flying = rush.card->stats.flying.value_or(false);
+    std::optional<Continuation> best;
+    const int side = lane(rush.point);
+    auto assess = [&](const Card& card, const Stats& stats, double cost) {
+        const bool building = card.kind == Kind::building;
+        if (card.kind == Kind::spell || remote(card.id) || card.id == ElixirCollector.id ||
+            (!building && (stats.buildings_only.value_or(false) ||
+             (flying && !stats.targets_air.value_or(false)))) ||
+            bank + regen(board) * 3. < cost + .15)
+            return;
+        const double dps = flying && !stats.targets_air.value_or(false) ? 0. :
+                           hit_rate(stats) * std::min(4, stats.count.value_or(1));
+        const double grade = (dps + (building ? 290. : 0.)) / (cost + .75);
+        if (best && best->priority >= grade)
+            return;
+        const bool ranged = stats.range.value_or(0) >= 3500;
+        const Position point = building ? Position{side ? 10.5 : 7.5, 10.5} :
+                               Position{lane_x(side) + (side ? -1. : 1.), ranged ? 8.5 : 11.5};
+        best = Continuation{&card, &stats, point, cost, grade};
+    };
+    for (int i = 0; i < cr::hand_size; ++i) {
+        const auto& p = obs.placements[i];
+        if (i == spent || !p || !obs.hand_slots[i])
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        const auto* card = find(id);
+        if (!card)
+            continue;
+        const auto* stats = find_stats(id, p->form_code.value_or(0));
+        assess(*card, stats ? *stats : card->stats, p->effective_cost.value_or(card->base_cost));
+    }
+    if (first)
+        if (const auto* next = find(obs.own_player().next_card.value_or(0)))
+            assess(*next, next->stats, next->base_cost);
+    return best;
+}
+
 inline std::optional<double> line(const Board& board, const forecast::Field& initial, const Candidate* first,
-                                  const Continuation* next, Reply response, forecast::Deadline deadline) {
+                                  const Continuation* next, Reply response, forecast::Deadline deadline,
+                                  double revealed = 0.) {
     constexpr int horizon_steps = 21;
     const double elixir = board.obs.effective_elixir.value_or(0.);
     const double spent = first ? first->cost : 0.;
@@ -108,7 +154,7 @@ inline std::optional<double> line(const Board& board, const forecast::Field& ini
     if (first && !forecast::apply(field, *first))
         return std::nullopt;
     if (next) {
-        const double delay = std::max(first ? 1.3 : .8, (spent + next->cost + .15 - elixir) / rate);
+        const double delay = std::max({first ? 1.3 : .8, revealed, (spent + next->cost + .15 - elixir) / rate});
         const double available = std::min(10., elixir - spent + delay * rate);
         if (delay > reserve_window || available < next->cost)
             return std::nullopt;
@@ -206,7 +252,18 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                     return std::nullopt;
                 // Compare every root against the same opposite-seat rushes.
                 // Subtracting a separate waiting line erases the damage cost of an uncovered lane.
-                guarded = std::min(guarded, *rebuttal);
+                double outcome = *rebuttal;
+                if (!next) {
+                    if (auto defense = response_to(board, candidate, replies[i])) {
+                        // Opponent commits at .65, then the normal command
+                        // delay and public reveal precede our reaction.
+                        const auto covered = line(board, initial, candidate, &*defense, replies[i], deadline, 2.);
+                        if (!covered)
+                            return std::nullopt;
+                        outcome = std::max(outcome, *covered);
+                    }
+                }
+                guarded = std::min(guarded, outcome);
             }
             return .50 * *free + .50 * guarded;
         };

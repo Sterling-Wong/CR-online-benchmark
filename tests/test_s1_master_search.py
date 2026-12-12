@@ -60,6 +60,16 @@ cr::Action decide(const cr::Observation& obs) {
     assert(after_draw.size() == 1 && after_draw.front().card->id == Valkyrie.id);
     const auto without_draw = beam::continuations(board, {same_slot}, nullptr);
     assert(without_draw.size() == 1 && without_draw.front().card->id == Knight.id);
+    const beam::Reply left{&HogRider, {3.5, 17.5}}, right{&HogRider, {14.5, 17.5}};
+    const auto keep = beam::response_to(board, nullptr, left);
+    assert(keep && keep->card->id == Knight.id && lane(keep->point) == 0);
+    const auto respond = beam::response_to(board, &first, right);
+    assert(respond && respond->card->id == Valkyrie.id && lane(respond->point) == 1);
+    const beam::Reply air{&Balloon, right.point};
+    assert(!beam::response_to(board, &first, air));
+    auto broke = first;
+    broke.cost = 8.;
+    assert(!beam::response_to(board, &broke, left));
     return cr::wait();
 }
 '''
