@@ -79,7 +79,8 @@ struct Strategy {
     }
 } memory;
 
-initiative::Offense offense;
+assault::Plan plan;
+assault::Wave wave;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -189,15 +190,76 @@ std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
     return {cluster, cluster_score};
 }
 
+// A cycle deck needs a way to convert a safe hand into tower pressure.
+// Keep this choice separate from the material score of surviving defenders.
+std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &target,
+                                   double elixir, bool supported) {
+    using namespace cr::cards;
+    const bool right = (*target.position)[0] > 9000;
+    bool defended = false;
+    for (const auto &unit : obs.entities) {
+        if (unit.owner == obs.owner || !unit.position)
+            continue;
+        const double y = depth(obs.owner, (*unit.position)[1]);
+        if (unit.entity_kind == "character" && y < 16.5)
+            return std::nullopt;
+        if (unit.entity_kind == "building" && y < 24.)
+            defended = true;
+    }
+    const double reserve = obs.elixir_multiplier.value_or(1.) > 1 ? 1.5 : 2.5;
+    const bool opening = supported || memory.enemy_elixir < 4.;
+    int priority = 0;
+    std::optional<cr::Action> choice;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto &p = obs.placements[slot];
+        if (!p || !obs.hand_slots[slot])
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        const auto *card = find(id);
+        if (!card)
+            continue;
+        const double cost = p->effective_cost.value_or(card->base_cost);
+        if (elixir < cost + (opening ? .5 : reserve))
+            continue;
+        auto play = [&](int order, int x, int row) {
+            const int col = right ? 17 - x : x;
+            if (order > priority && obs.is_legal_cell(slot, col, obs.own_row(row))) {
+                choice = cr::play(slot, col, obs.own_row(row));
+                priority = order;
+            }
+        };
+        if (id == GoblinBarrel.id)
+            play(memory.just_spent(Log.id) ? 9 : 5, 3, 25);
+        else if (id == GoblinDrill.id)
+            play(6, 3, 23);
+        else if (id == Miner.id)
+            play(5, 1, 27);
+        else if (!defended || opening || elixir >= 9.) {
+            if (id == HogRider.id || id == SkeletonBalloon.id)
+                play(7, 1, 14);
+            else if (id == RoyalHogs.id)
+                play(7, 2, 14);
+            else if (id == Wallbreakers.id)
+                play(4, 3, 14);
+            else if (id == Xbow.id || id == Mortar.id)
+                play(3, 2, 12);
+        }
+    }
+    return choice;
+}
+
 } // namespace
 
-void init(int /*seat*/) { memory = {}; offense = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
     memory.update(obs);
-    offense.update(obs);
-    const initiative::Intel intel{memory.enemy_elixir, memory.enemy_plays, memory.last_seen};
+    wave.update(obs);
+    if (auto next = plan.follow(obs))
+        return *next;
+    if (!obs.pending_actions.empty())
+        return cr::wait();
     const bool pressured = memory.pressured();
     const double elixir = obs.effective_elixir.value_or(0.);
     bool right = obs.owner == 1;
@@ -252,15 +314,17 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    if (finish || ability || threat || active_siege)
-        offense.next.reset();
-    else if (auto next = offense.follow(obs, intel))
-        return *next;
-    if (!obs.pending_actions.empty())
-        return cr::wait();
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
-        if (auto attack = offense.choose(obs, intel, right))
+        if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
+        if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
+            return *attack;
+    }
+    if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
+        (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
+        const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
+        if (auto play = pressure(obs, *target, elixir, escort_ready))
+            return *play;
     }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
@@ -291,11 +355,6 @@ cr::Action decide(const cr::Observation &obs) {
         const auto &stats = variant ? *variant : card->stats;
         const double tower_x = (*target->position)[0] / 1000.0;
         const double tower_y = depth(obs.owner, (*target->position)[1]);
-        // On a quiet board the initiative planner owns troop commitments.
-        if (!threat && !finish && !active_siege && target->tower_kind != "king" &&
-            (card->kind == Kind::troop || id == GoblinBarrel.id || id == Graveyard.id ||
-             id == GoblinDrill.id || id == Mortar.id || id == Xbow.id))
-            continue;
         double x = tower_x, y = 9;
         double value = elixir >= reserve ? 3.0 - slot * .3 - cost * 0.04 : -1.;
         bool answers_threat = false;

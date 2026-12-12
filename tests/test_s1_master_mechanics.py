@@ -115,6 +115,20 @@ cr::Action decide(const cr::Observation& obs) {
     apply_spell_damage(cast, field, damage, struck, 1.6);
     assert(damage[0] == cast.spell_damage && struck[0]);
 
+    Field crossing{piece(&Knight.stats, {5., 14.5}, 1000., 1000., 3., false, false, 0.)};
+    std::vector<double> hits(1);
+    std::vector<bool> touched(1);
+    apply_spell_damage(roll, crossing, hits, touched, 1.2);
+    assert(!touched[0]);
+    crossing[0].point.y = 12.;
+    apply_spell_damage(roll, crossing, hits, touched, 1.6);
+    assert(touched[0] && hits[0] == roll.spell_damage);
+    apply_spell_damage(roll, crossing, hits, touched, 1.6);
+    assert(hits[0] == roll.spell_damage);
+    touched[0] = false;
+    apply_spell_damage(roll, crossing, hits, touched, 2.);
+    assert(!touched[0]);
+
     field[0].point = {3.5, 12.5};
     field.push_back(piece(&Knight.stats, {4., 12.5}, 1000., 1000., 3., false, false, 0.));
     auto defender = piece(&Knight.stats, {3.5, 11.5}, 1000., 1000., 3., true, false, 0.);

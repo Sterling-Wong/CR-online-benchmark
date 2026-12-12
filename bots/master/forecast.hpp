@@ -149,24 +149,33 @@ inline void apply_spell_damage(const Candidate& cast, const Field& field, std::v
                                std::vector<bool>& struck, double time) {
     const auto& card = *cast.card;
     const auto& stats = *cast.stats;
+    const bool rolling = card.id == Log.id || card.id == BarbLog.id;
     const double radius = stats.spell_radius.value_or(2000) / 1000.;
     for (std::size_t i = 0; i < field.size(); ++i) {
         const auto& target = field[i];
         if (target.own || target.health <= 0. || target.arrival > time || struck[i] ||
             (target.flying && !stats.targets_air.value_or(false)) ||
-            !spell_hits(card, cast.point, target.point, radius, target.tower ? .55 : 0.))
+            !spell_hits(card, cast.point, target.point,
+                        radius + (rolling && !target.tower ? .3 : 0.), target.tower ? .55 : 0.))
             continue;
         double starts = spell_delay(card);
-        if (card.id == Log.id || card.id == BarbLog.id) {
-            const double edge = target.tower ? 1.5 : .35;
-            starts += std::max(0., target.point.y - cast.point.y - .6 - edge) / 4.;
+        double ends = starts;
+        if (rolling) {
+            // Sweep the full contact interval. As a defender moves towards
+            // the roller its front edge can pass between two projections.
+            const double half = .6 + (target.tower ? 1.5 : .35);
+            const double dy = target.point.y - cast.point.y;
+            const double length = card.id == Log.id ? 10.1 : 4.5;
+            constexpr double launch = queue_seconds + .2;
+            starts = launch + std::max(0., dy - half) / 4.;
+            ends = launch + std::min(length, dy + half) / 4.;
         }
         const double dealt = target.tower ? card.ranked_crown_damage : cast.spell_damage;
         if (card.id == Poison.id) {
             const double before = std::clamp(time - starts, 0., 8.);
             const double after = std::clamp(time + simulation_step - starts, 0., 8.);
             damage[i] += dealt * ((after - before) / 8.);
-        } else if (time <= starts && time + simulation_step >= starts) {
+        } else if (time <= ends && time + simulation_step >= starts) {
             damage[i] += dealt;
             struck[i] = true;
         }

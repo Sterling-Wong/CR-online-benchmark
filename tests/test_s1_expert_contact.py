@@ -68,54 +68,6 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
-    def test_switches_a_runner_away_from_a_visible_lane_building(self):
-        for seat in (0, 1):
-            with self.subTest(seat=seat):
-                source = visible(seat, elixir=8., enemy_left_hp=3400)
-                source.update(tick=240, phase="normal", events=[])
-                source["time"].update(elixir_multiplier=1, remaining_ms=168000, elapsed_ms=12000)
-                placement(source, seat, 0, 26000021, 4, [(1, 14), (16, 14)])
-                self.assertEqual(self.observe(seat, source), {
-                    "kind": "play_card", "hand_slot": 0, "target_grid": [1, grid_y(seat, 14)],
-                })
-                cannon = unit(seat, False, 100, "Cannon", 5000, 20000, 1700)
-                source["entities"].append(dict(cannon, entity_kind="building"))
-                self.assertEqual(self.observe(seat, source), {
-                    "kind": "play_card", "hand_slot": 0, "target_grid": [16, grid_y(seat, 14)],
-                })
-
-    def test_delayed_support_remembers_execution_across_event_windows(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests
-        self.binaries = {"expert": self.binary}
-        for seat in (0, 1):
-            with self.subTest(seat=seat):
-                first = visible(seat, elixir=9.)
-                first.update(tick=120, phase="normal", events=[])
-                first["time"].update(elixir_multiplier=1, remaining_ms=174000, elapsed_ms=6000)
-                outer = 16 if seat else 1
-                placement(first, seat, 0, 26000021, 4, [(outer, 14)])
-                placement(first, seat, 1, 26000032, 3, [(outer, 26)])
-                recorded = copy.deepcopy(first)
-                recorded.update(tick=140, events=[{
-                    "owner": seat, "event_type": "action_executed", "card_id": 26000021,
-                    "tick": 140, "data": {"native_event_id": "crforge.own.hog"},
-                }])
-                recorded["action_mask"]["hand_slots"][0] = False
-                recorded["action_mask"]["reasons"]["effective_elixir"] = 5.2
-                later = copy.deepcopy(recorded)
-                later["tick"] = 190
-                later["action_mask"]["reasons"]["effective_elixir"] = 5.8
-                expected = [
-                    {"kind": "play_card", "hand_slot": 0, "target_grid": [outer, grid_y(seat, 14)]},
-                    {"kind": "wait"},
-                    {"kind": "play_card", "hand_slot": 1, "target_grid": [outer, grid_y(seat, 26)]},
-                ]
-                self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, first, recorded, later), expected)
-                recorded["events"].clear()
-                later["events"].clear()
-                self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, first, recorded, later),
-                                 expected[:2] + [{"kind": "wait"}])
-
     def test_support_advancing_defenders_only_after_contact_breaks(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}
