@@ -26,9 +26,7 @@ struct Order {
 // A response is a hypothesis, never added to the observed card history.
 // Prefer a known affordable pull against building seekers. Otherwise use
 // the best available attacker or a generic guard while cards remain unseen.
-template <class Memory> const Card* reply(const Memory& m, const Order& move) {
-    const bool air = move.stats->flying.value_or(false);
-    const bool rush = move.stats->buildings_only.value_or(false);
+template <class Memory> const Card* response_to(const Memory& m, bool air, bool rush) {
     const Card* best = nullptr;
     double score = 0.;
     for (auto [id, last] : m.last_seen) {
@@ -51,6 +49,46 @@ template <class Memory> const Card* reply(const Memory& m, const Order& move) {
     if (!best && m.last_seen.size() < 8 && m.enemy_elixir >= 3.)
         return air ? &Minions : &Knight;
     return best;
+}
+
+template <class Memory> const Card* reply(const Memory& m, const Order& move) {
+    return response_to(m, move.stats->flying.value_or(false), move.stats->buildings_only.value_or(false));
+}
+
+// Read the lane of the current push before considering another card. The
+// defender reacts to the wave itself, even when we decide to hold the spell.
+struct Push {
+    const Piece* lead = nullptr;
+    double mass = 0., merit = 0.;
+    void consider(const Piece& a) {
+        if (!a.own || a.tower || a.building || a.p.y < 12. || a.hp < 130.)
+            return;
+        mass += a.hp;
+        double v =
+            std::min(2600., a.hp) + std::clamp(a.p.y - 13., 0., 10.) * 85. + (a.structures ? 700. : 0.);
+        if (v > merit) {
+            merit = v;
+            lead = &a;
+        }
+    }
+};
+
+inline Point intercept(const Piece& guard, const Field& f, double time) {
+    // Continue observed motion only until a plausible contact, then
+    // interpolate with slower travel to account for uncertain target locks.
+    double stop = time;
+    for (auto& a : f) {
+        if (!guard.accepts(a, 0.))
+            continue;
+        const double r = guard.reach(a);
+        for (double t = 0.; t < stop; t += .25) {
+            if (guard.after(t).gap2(a.after(t)) <= r * r) {
+                stop = t;
+                break;
+            }
+        }
+    }
+    return guard.after(.25 * time + .5 * stop);
 }
 
 inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool counter = false) {
@@ -105,9 +143,18 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
                     for (const auto& b : f)
                         if (!b.own && !b.tower && a.p.gap2(b.p) < 49.) {
                             offer(b.p);
+                            double delay = 1.25;
+                            if (id == Fireball.id || id == Rocket.id || id == Snowball.id || id == Arrows.id)
+                                delay = 1. + std::sqrt(b.p.gap2({9., 3.})) / (id == Fireball.id ? 12.
+                                                                              : id == Rocket.id ? 7.
+                                                                                                : 16.);
+                            auto q = intercept(b, f, delay);
+                            offer(q);
                             for (const auto& t : f)
-                                if (t.tower && !t.own && b.p.gap2(t.p) < 25.)
+                                if (t.tower && !t.own && q.gap2(t.p) < 36.) {
                                     offer({(b.p.x + t.p.x) * .5, (b.p.y + t.p.y) * .5});
+                                    offer({(q.x + t.p.x) * .5, (q.y + t.p.y) * .5});
+                                }
                         }
                 } else if (c->kind == Kind::troop) {
                     if (o.own_player().crowns > 0 && a.p.y >= 18.) {
@@ -175,12 +222,11 @@ inline double utility(const Result& r, double enemy_budget) {
            60. * (r.pressure[1] - r.pressure[0]);
 }
 
-// A surviving wave may already be forcing a response. Price the marginal
-// value of reinforcement against the same opposing deployments as waiting.
-// Recompute on each public frame. A predicted reply never queues a card.
+// Score the same visible attack with no extra defender and with one
+// affordable intervention. Both playing and waiting face both branches.
 template <class Memory>
 std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, const Memory& m,
-                                      std::chrono::steady_clock::time_point deadline) {
+                                      const Push& wave, std::chrono::steady_clock::time_point deadline) {
     constexpr int horizon = 44;
     const double elixir = o.effective_elixir.value_or(0.);
     if (elixir < 1. || f.size() > 24)
@@ -191,14 +237,31 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
     auto choices = orders(o, f, true);
     if (choices.empty())
         return std::nullopt;
+    const auto& lead = *wave.lead;
+    const auto* guard = response_to(m, lead.air, lead.structures);
     const double refill = o.elixir_multiplier.value_or(1.) / 2.8;
     const double reserve = std::min(3.5, m.enemy_elixir) - 1.5 * refill;
-    double best = 0.;
-    std::optional<cr::Action> chosen;
     const auto value = [&](const Result& r) {
-        // A terminal prediction many seconds away can still be interrupted.
         return r.won ? r.won * (16000. - 700. * r.end) : utility(r, m.enemy_elixir);
     };
+    Field contested = f;
+    auto defended = idle;
+    if (guard) {
+        const bool pull = guard->kind == Kind::building;
+        const double x = lead.p.x < 9 ? 3.5 : 14.5;
+        Point q{pull ? (x < 9 ? 7.5 : 10.5) : x, pull ? 21.5 : std::clamp(lead.p.y + 1.5, 20.5, 24.)};
+        deploy(contested, *guard, guard->stats, q, guard->base_cost, false, .5);
+        defended = project(contested, o, horizon);
+    }
+    const auto joint = [&](const Result& free, const Result& blocked) {
+        const double open = value(free);
+        if (!guard)
+            return open;
+        return open + .75 * std::min(0., value(blocked) + 190. * guard->base_cost - open);
+    };
+    const double pass = joint(idle, defended);
+    double best = 0.;
+    std::optional<cr::Action> chosen;
     std::stable_sort(choices.begin(), choices.end(), [](const Order& a, const Order& b) {
         return a.spell() != b.spell() ? a.spell() : a.cost < b.cost;
     });
@@ -209,25 +272,23 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
         move.add(line);
         Cast cast = move.spell() ? Cast{move.card, move.p} : Cast{};
         const auto played = project(line, o, horizon, cast);
-        double gain = value(played) - value(idle);
-        if (gain <= 0. && !played.won && !idle.won)
-            continue;
-        if (const auto* guard = reply(m, move)) {
-            bool pull = guard->kind == Kind::building;
-            const double x = move.p.x < 9 ? 3.5 : 14.5;
-            Point q{pull ? (x < 9 ? 7.5 : 10.5) : x, pull ? 21.5 : 20.5};
-            // Place a blocker ahead of the visible wave near the crown.
-            if (!pull)
-                for (const auto& a : f)
-                    if (!a.tower && a.own && std::abs(a.p.x - x) < 4.)
-                        q.y = std::max(q.y, std::min(24., a.p.y + 1.5));
-            auto passive = f;
-            deploy(passive, *guard, guard->stats, q, guard->base_cost, false, .5);
-            deploy(line, *guard, guard->stats, q, guard->base_cost, false, .5);
-            const double response = guard->base_cost * 190.;
-            double pass = std::min(value(idle), value(project(passive, o, horizon)) + response);
-            double force = std::min(value(played), value(project(line, o, horizon, cast)) + response);
-            gain = .25 * gain + .75 * (force - pass);
+        auto stopped = played;
+        if (guard) {
+            auto covered = contested;
+            move.add(covered);
+            stopped = project(covered, o, horizon, cast);
+        }
+        double gain = joint(played, stopped) - pass;
+        // A second lane can draw its own pull instead of reinforcing the
+        // occupied one. Do not credit the whole undefended flank.
+        if (move.forward() && (move.p.x < 9) != (lead.p.x < 9) && gain > 0.) {
+            if (const auto* alt = reply(m, move)) {
+                bool pull = alt->kind == Kind::building;
+                Point q{move.p.x < 9 ? (pull ? 7.5 : 3.5) : (pull ? 10.5 : 14.5), pull ? 21.5 : 20.5};
+                deploy(line, *alt, alt->stats, q, alt->base_cost, false, .75);
+                double defended_gain = value(project(line, o, horizon)) + 190. * alt->base_cost - pass;
+                gain += .65 * std::min(0., defended_gain - gain);
+            }
         }
         gain -= 235. * move.cost + 165. * std::max(0., reserve - elixir + move.cost);
         if (gain > best) {
@@ -235,6 +296,11 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
             chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
         }
     }
+    // Retain funds while a visible attacker is about to draw a response.
+    // There is little reason to wait if elixir is about to overflow.
+    if (!chosen && elixir + 1.75 * refill < 10. && lead.p.y >= 15. &&
+        (idle.loss[0] >= 500. || lead.structures) && lead.hp >= 450.)
+        return cr::wait();
     return chosen;
 }
 
@@ -278,11 +344,13 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
     const auto f = observe(o, history);
     if (f.size() > 32)
         return std::nullopt;
+    Push wave;
     bool contact = false, support = false, incoming = false;
     for (auto& b : f) {
         if (b.tower)
             continue;
         if (b.own) {
+            wave.consider(b);
             support |= b.p.y >= 15. && b.hp > 450;
             continue;
         }
@@ -296,8 +364,8 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                 contact = true;
     }
     if (!contact && !incoming) {
-        if (support && o.tick % 10 == 0)
-            return counterpush(o, f, m, deadline);
+        if (wave.lead && (support || wave.mass >= 1000. || wave.lead->structures) && o.tick % 10 == 0)
+            return counterpush(o, f, m, wave, deadline);
         return std::nullopt;
     }
     // A rolling spell against a fresh swarm has value beyond the visible

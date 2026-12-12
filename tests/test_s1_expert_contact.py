@@ -38,6 +38,29 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_price_the_defender_before_our_runner_reaches_the_river(self):
+        # The same attack can use a cheap escort, ranged support, or a
+        # spell that reaches a defender and the tower together.
+        cells = [(x, y) for x in (1, 2, 3, 4, 5, 6, 8, 10, 14, 16) for y in (6, 10, 12, 14)]
+        spell = [(x, y) for x in (1, 2, 3, 4, 5, 6, 8, 10, 14, 16) for y in range(16, 28)]
+        for seat in (0, 1):
+            for defender, cash, expected in [("Knight", 5., 0), ("Knight", 7., 2), ("Musketeer", 7., 3)]:
+                with self.subTest(seat=seat, defender=defender, cash=cash):
+                    view = visible(seat, elixir=cash)
+                    view.update(tick=850, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=137500, elapsed_ms=42500)
+                    view["entities"] = [
+                        unit(seat, True, 30, "HogRider", 3500, 13000, 1600),
+                        unit(seat, False, 31, defender, 4300, 22800, 700),
+                    ]
+                    placement(view, seat, 0, 26000010, 1, cells)
+                    placement(view, seat, 1, 26000021, 4, cells)
+                    placement(view, seat, 2, 26000014, 4, cells)
+                    placement(view, seat, 3, 28000000, 4, spell)
+                    play = self.observe(seat, view)
+                    self.assertEqual(play["hand_slot"], expected)
+                    self.assertEqual(play["target_grid"], [3, grid_y(seat, 22 if expected == 3 else 14)])
+
     def test_pull_depends_on_an_available_follow_up(self):
         # Against a supported tank, a central pull can buy the time needed
         # for a cheap distraction. Remove that slot and reprice the opener.

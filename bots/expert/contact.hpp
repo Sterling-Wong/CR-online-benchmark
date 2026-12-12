@@ -67,6 +67,8 @@ struct Piece {
     Spawn spawn = Spawn::none;
     int target = -1, strikes = 0, beam = 0;
     bool in_range = false;
+    Point velocity{};
+    Point after(double t) const { return {p.x + velocity.x * t, p.y + velocity.y * t}; }
     double reach(const Piece& b) const { return range + (b.tower ? 1.5 : b.building ? .85 : .4); }
     bool accepts(const Piece& b, double now) const {
         return own != b.own && b.hp > 0 && now >= b.arrival && (!structures || b.building) &&
@@ -364,6 +366,12 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
+        if (prev.tick + 5 == o.tick && prev.tick >= 0)
+            for (const auto& t : prev.tracks)
+                if (e.owner == t.owner && e.entity_id == t.id && p.gap2(t.p) < 1.) {
+                    a.velocity = {(p.x - t.p.x) * 4., (p.y - t.p.y) * 4.};
+                    break;
+                }
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
         secondary(a, e.name);
