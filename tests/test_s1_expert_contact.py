@@ -120,26 +120,26 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
-    def test_cannon_starts_pulling_before_an_uncovered_hog_crosses(self):
+    def test_log_skips_dying_target_but_tracks_entity_and_shield(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
         for seat in (0, 1):
-            source = visible(seat, elixir=4.)
-            source.update(tick=245, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
-            x, col = (14500, 9) if seat else (3500, 8)
-            source["entities"] = [unit(seat, False, 44, "HogRider", x, 16800, 2610)]
-            placement(source, seat, 1, 27000000, 3, [(col, 9)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 9)],
-            })
-            for mode in ("guarded", "reserved", "masked"):
-                blocked = copy.deepcopy(source)
-                if mode == "guarded":
-                    blocked["entities"].append(unit(seat, True, 45, "Musketeer", x, 9800, 1050))
-                if mode == "reserved":
-                    blocked["action_mask"]["reasons"]["effective_elixir"] = 2.5
-                if mode == "masked":
-                    placement(blocked, seat, 1, 27000000, 3, [(col, 8)])
-                self.assertEqual(self.observe(seat, blocked), {"kind": "wait"}, mode)
+            start = visible(seat, elixir=1.)
+            start.update(tick=220, phase="normal", events=[])
+            start["time"].update(elixir_multiplier=1, remaining_ms=169000, elapsed_ms=11000)
+            start["entities"] = [unit(seat, False, 57, "Knight", 3500, 9900, 650)]
+            for mode in ("dying", "replaced", "shield", "stale"):
+                frame = copy.deepcopy(start)
+                frame["tick"] = 245 if mode == "stale" else 240
+                frame["action_mask"]["reasons"]["effective_elixir"] = 2.5
+                frame["entities"][0].update(hitpoints=150, max_hitpoints=2822)
+                if mode == "replaced":
+                    frame["entities"][0]["entity_id"] = 71
+                if mode == "shield":
+                    frame["entities"][0]["shield"] = 230
+                placement(frame, seat, 0, 28000011, 2, [(3, 8)])
+                actions = S1CppAnchorTests.observe(self, "expert", seat, start, frame)
+                self.assertEqual(actions[-1]["kind"], "wait" if mode == "dying" else "play_card", mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):

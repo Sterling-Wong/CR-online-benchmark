@@ -6,6 +6,36 @@
 namespace expert {
 using namespace cr::cards;
 
+// Compare only observations one second apart. The order will spend about
+// another second in the queue before a spell can even start travelling.
+struct Attrition {
+    struct Sample {
+        int tick = -1;
+        std::map<cr::Id, int> health;
+    };
+    std::array<Sample, 5> history{};
+
+    void update(const cr::Observation& obs) {
+        auto& frame = history[(obs.tick / 5) % history.size()];
+        frame.tick = obs.tick;
+        frame.health.clear();
+        for (const auto& u : obs.entities)
+            if (u.owner != obs.owner && u.entity_kind == "character" && u.hitpoints)
+                frame.health[u.entity_id] = *u.hitpoints + u.shield.value_or(0);
+    }
+
+    bool fading(const cr::Entity& u, int tick) const {
+        if (tick < 20 || !u.hitpoints || !u.max_hitpoints || u.entity_kind != "character")
+            return false;
+        const int hp = *u.hitpoints + u.shield.value_or(0);
+        if (hp * 5 > *u.max_hitpoints * 2)
+            return false;
+        const auto& frame = history[((tick - 20) / 5) % history.size()];
+        auto it = frame.health.find(u.entity_id);
+        return frame.tick == tick - 20 && it != frame.health.end() && it->second >= 2 * hp;
+    }
+};
+
 struct SpellCast {
     cr::Cell cell;
     double value;
@@ -40,7 +70,8 @@ inline bool contact(cr::Id id, double x, double y, const SpellTarget& target, do
     return side * side + forward * forward <= reach * reach;
 }
 
-inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot, const Card& card,
+inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, const Attrition& attrition,
+                                          int slot, const Card& card,
                                           const Stats& stats, double cost) {
     if (card.kind != Kind::spell || damage(card.id, stats) <= 0.)
         return std::nullopt;
@@ -71,6 +102,8 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
         const double health = *enemy.hitpoints + enemy.shield.value_or(0);
         const bool rushing = profile && profile->buildings_only.value_or(false) &&
                              profile->move_speed.value_or(0) >= 90 && enemy.entity_kind == "character";
+        if (!rushing && y < 15. && attrition.fading(enemy, obs.tick))
+            value *= .2;
         const double lead = card.id == BarbLog.id && rushing && y > 8.
             ? std::min(1.05, profile->move_speed.value_or(0) * .008) : 0.;
         units.push_back({x, y - lead, health, value, rushing && y - lead < 13.5, enemy.entity_kind == "building",
