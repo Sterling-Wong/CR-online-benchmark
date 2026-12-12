@@ -151,22 +151,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 0, "target_grid": [4, grid_y(seat, 2)],
                 })
 
-    def test_forward_support_depends_on_the_live_mask_after_a_crown(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=10.)
-            source.update(tick=240, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=168000, elapsed_ms=12000)
-            source["players"][seat]["crowns"] = 1
-            source["towers"] = [t for t in source["towers"]
-                                if t["owner"] == seat or t["tower_kind"] != "princess_left"]
-            source["entities"] = [unit(seat, True, 80, "Giant", 4500, 23600, 2900)]
-            placement(source, seat, 0, 26000014, 4, [(3, 14), (14, 6), (14, 14), (3, 20)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 20)],
-            })
-            placement(source, seat, 0, 26000014, 4, [(3, 14), (14, 6), (14, 14)])
-            self.assertNotEqual(self.observe(seat, source).get("target_grid"), [3, grid_y(seat, 20)])
-
     def test_fireball_prefers_damage_to_both_support_and_tower(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

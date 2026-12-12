@@ -238,4 +238,81 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
         return baseline;
     return selected ? selected->action : cr::wait();
 }
+
+// Revisit a defensive order just before execution. The published balance
+// already reserves its cost. Compare a cheap second hand slot with letting
+// the queued defender handle the wave alone.
+inline cr::Action reinforce(const Board& board, forecast::Deadline deadline) {
+    const auto& obs = board.obs;
+    if (obs.pending_actions.size() != 1 || board.units.size() > 22)
+        return cr::wait();
+    const auto& first = obs.pending_actions.front();
+    const auto* lead = find(first.card_id.value_or(0));
+    if (!lead || lead->base_cost < 3 || first.owner != obs.owner || first.status != "queued" || first.kind != "play_card" ||
+        !first.hand_slot || !first.target_grid || first.expected_execution_tick <= obs.tick ||
+        obs.tick - first.requested_tick < 15 || lead->kind == Kind::spell || remote(lead->id) ||
+        lead->stats.buildings_only.value_or(false))
+        return cr::wait();
+    const auto point = cell_position(obs, *first.target_grid);
+    if (point.y > 14.5)
+        return cr::wait();
+    const auto under_attack = std::ranges::any_of(board.lanes, [](const Lane& side) {
+        return side.threat && side.threat->point.y < 16. && side.danger >= 1.5;
+    });
+    if (!under_attack)
+        return cr::wait();
+
+    auto field = forecast::observe(board);
+    const double wait = (first.expected_execution_tick - obs.tick) / 20.;
+    forecast::deploy(field, lead->stats, lead->id, point, lead->base_cost, true,
+                     lead->kind == Kind::building, wait + forecast::deployment_time(lead->id) -
+                     forecast::queue_seconds, wait);
+    constexpr int window = 15;
+    const auto idle = forecast::value(field, board, deadline, window);
+    if (!idle || *idle == forecast::finish_value)
+        return cr::wait();
+
+    cr::Action selected = cr::wait();
+    double best = 1.5;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto& p = obs.placements[slot];
+        if (slot == first.hand_slot || !obs.hand_slots[slot] || !p)
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        const auto* card = find(id);
+        if (!card || card->kind != Kind::troop || remote(id))
+            continue;
+        const double cost = p->effective_cost.value_or(card->base_cost);
+        if (cost > 2. || cost > obs.effective_elixir.value_or(0.))
+            continue;
+        const auto* stats = find_stats(id, p->form_code.value_or(0));
+        if (!stats)
+            stats = &card->stats;
+        const auto cells = obs.legal_cells(slot);
+        for (const auto& side : board.lanes) {
+            if (!side.threat || side.threat->point.y >= 16. ||
+                (side.threat->flying && !stats->targets_air.value_or(false)))
+                continue;
+            const auto enemy = side.threat->point;
+            const double y = std::clamp(enemy.y - 2.5, 4.5, 13.5);
+            for (Position spot : {Position{enemy.x, y}, Position{(enemy.x + 9.) * .5, y}, point}) {
+                const auto cell = nearest(obs, cells, spot, 1.5);
+                if (!cell)
+                    continue;
+                auto together = field;
+                forecast::deploy(together, *stats, id, cell_position(obs, *cell), cost, true, false,
+                                 forecast::deployment_time(id), forecast::queue_seconds);
+                const auto after = forecast::value(std::move(together), board, deadline, window);
+                if (!after)
+                    return selected;
+                const double gain = *after - *idle - cost;
+                if (gain > best) {
+                    best = gain;
+                    selected = cr::play(slot, (*cell)[0], (*cell)[1]);
+                }
+            }
+        }
+    }
+    return selected;
+}
 }  // namespace s1::beam
