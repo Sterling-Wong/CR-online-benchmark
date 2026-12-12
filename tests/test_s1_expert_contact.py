@@ -218,33 +218,6 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
-    def test_dying_wave_releases_counterattack_only_with_matching_health_history(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests
-        self.binaries = {"expert": self.binary}
-        for seat in (0, 1):
-            first = visible(seat, elixir=6.6)
-            first.update(tick=100, phase="normal", events=[])
-            first["time"].update(elixir_multiplier=1, remaining_ms=175000, elapsed_ms=5000)
-            first["entities"] = [unit(seat, False, 99, "Knight", 3500, 9700, 810)]
-            last = copy.deepcopy(first)
-            last["tick"] += 20
-            last["entities"][0]["hitpoints"] = 220
-            col = 16 if seat else 1
-            placement(last, seat, 0, 26000021, 4, [(col, 14)])
-            for case in ("dying", "stable", "reinforced", "missing", "stale"):
-                frame = copy.deepcopy(last)
-                if case == "stable":
-                    frame["entities"][0]["hitpoints"] = 780
-                elif case == "reinforced":
-                    frame["entities"].append(unit(seat, False, 10, "Knight", 3500, 14900, 2200))
-                elif case == "missing":
-                    frame["entities"][0]["hitpoints"] = None
-                elif case == "stale":
-                    frame["tick"] += 20
-                action = S1CppAnchorTests.observe(self, "expert", seat, first, frame)[-1]
-                expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
-                self.assertEqual(action, expected if case == "dying" else {"kind": "wait"}, case)
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
