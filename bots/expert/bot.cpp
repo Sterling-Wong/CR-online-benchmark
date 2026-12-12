@@ -317,6 +317,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish)
+        if (auto play = assault::chase(obs))
+            return *play;
     if (!finish && !ability && !active_siege && has(IceGolemite.id))
         if (auto lure = assault::draw_across(obs))
             return *lure;

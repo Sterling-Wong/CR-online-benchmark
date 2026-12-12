@@ -218,6 +218,24 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
+    def test_chase_only_when_behind_and_strike_before_the_bell(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=5., enemy_left_hp=850)
+            source.update(tick=3540, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=2, remaining_ms=3000, elapsed_ms=177000)
+            placement(source, seat, 0, 26000021, 4, [(3, 14)])
+            placement(source, seat, 1, 28000000, 4, [(3, 25)])
+            source["players"][1-seat]["crowns"] = 1
+            source["entities"] = [unit(seat, False, 24, "Pekka", 14500, 10000, 3600)]
+            fireball = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 25)]}
+            self.assertEqual(self.observe(seat, source), fireball)
+            source["time"].update(remaining_ms=13000, elapsed_ms=167000)
+            source["tick"] = 3340
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 14)]})
+            source["players"][1-seat]["crowns"] = 0
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

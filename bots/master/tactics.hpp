@@ -560,10 +560,8 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
             }
             const double rear = stats.range.value_or(0) > 3500 ? 10.5 : 12.5;
             const bool wide = id == RoyalHogs.id || id == RoyalRecruits.id;
-            // Enter on the outside of the bridge to stay farther from central pulls.
-            const double bridge = id == HogRider.id ? (side ? 16.5 : 1.5) : x;
             const std::array spots = {
-                Position{wide ? 9. : bridge, 14.5}, Position{x, rear}, Position{x, 5.5},
+                Position{wide ? 9. : x, 14.5}, Position{x, rear}, Position{x, 5.5},
             };
             for (auto spot : spots) {
                 if (const auto cell = nearest(obs, cells, spot, 2.8)) {
