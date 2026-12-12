@@ -177,6 +177,23 @@ class S1CppAnchorTests(unittest.TestCase):
                     {"kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 3)]},
                 ])
 
+    def test_expert_cycle_pressure_relinquishes_control_at_contact(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=7.)
+            source.update(tick=245, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011, 26000038]
+            col = 16 if seat else 1
+            placement(source, seat, 0, 26000021, 4, [(col, 14)])
+            contact = copy.deepcopy(source)
+            contact["tick"] += 5
+            contact["entities"] = [unit(seat, False, 11, "HogRider", 3500, 14000, 2350)]
+            self.assertEqual(self.observe("expert", seat, source, contact), [
+                {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]},
+                {"kind": "wait"},
+            ])
+
     def test_skill_needs_available_mask_and_cost(self):
         for bot in self.binaries:
             with self.subTest(bot=bot):
