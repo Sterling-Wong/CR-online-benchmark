@@ -174,6 +174,32 @@ class ExpertContactTests(unittest.TestCase):
                     "target_grid": [col, grid_y(seat, 20 if mode == "covered" else 14)],
                 }, mode)
 
+    def test_earthquake_overlaps_tower_corner_and_bridge_defense(self):
+        for seat in (0, 1):
+            col = 12 if seat else 5
+            src = visible(seat, elixir=3.)
+            src.update(tick=245, phase="normal", events=[])
+            src["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            runner = unit(seat, True, 41, "HogRider", 14500 if seat else 3500, 16400, 2010)
+            cannon = unit(seat, False, 79, "Cannon", 9500 if seat else 8500, 22500, 1245)
+            cannon["entity_kind"] = "building"
+            src["entities"] = [runner, cannon]
+            placement(src, seat, 0, 28000014, 3, [(col, 21), (col, 20)])
+            for mode in ("covered", "too_far", "masked", "spent", "no_push", "low"):
+                frame = copy.deepcopy(src)
+                if mode == "too_far":
+                    frame["entities"][1]["position"][0] = 7500 if seat else 10500
+                if mode == "masked":
+                    placement(frame, seat, 0, 28000014, 3, [(col, 20)])
+                if mode == "spent":
+                    frame["action_mask"]["reasons"]["effective_elixir"] = 2.95
+                if mode == "no_push":
+                    frame["entities"].pop(0)
+                if mode == "low":
+                    frame["entities"][0]["hitpoints"] = 500
+                expect = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 21)]}
+                self.assertEqual(self.observe(seat, frame), expect if mode == "covered" else {"kind": "wait"}, mode)
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

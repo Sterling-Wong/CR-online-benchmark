@@ -318,6 +318,8 @@ cr::Action decide(const cr::Observation &obs) {
         });
     });
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
+        if (auto play = expert::break_pull(obs))
+            return *play;
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = rotation.begin(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
