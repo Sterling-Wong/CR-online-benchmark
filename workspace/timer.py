@@ -392,7 +392,7 @@ def _render_conditions_draft(state, timing, pkg_info):
     lines = [
         "# 横评条件记录草稿（自动生成）",
         "",
-        "可直接补全后合并到 `docs/guide/CONDITIONS.md` 记录表中。",
+        "可直接补全后合并到 `docs/participant/CONDITIONS.md` 记录表中。",
         "",
         "| 条目 | 记录 |",
         "| --- | --- |",

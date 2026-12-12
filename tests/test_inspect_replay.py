@@ -67,3 +67,47 @@ class ReplayInspectionTests(unittest.TestCase):
         self.assertIn("A 判负，timeout_limit，tick 95", text)
         self.assertIn("无配套回放", text)
         self.assertNotIn("private-deck", text)
+
+    def test_tick_and_window_render_board_frames_and_entities(self):
+        rich = {
+            **self.doc,
+            "flying_names": ["Balloon"],
+            "frames": [
+                dict(tick=0, elapsed_ms=0, phase="normal", elixir_multiplier=1.0, crowns=[0, 0],
+                     towers=[dict(owner=0, entity_id=1, tower_kind="princess_left", hitpoints=4858, max_hitpoints=4858),
+                             dict(owner=1, entity_id=8, tower_kind="princess_left", hitpoints=500, max_hitpoints=4858)],
+                     entities=[]),
+                dict(tick=20, elapsed_ms=1000, phase="normal", elixir_multiplier=1.0, crowns=[0, 0],
+                     towers=[dict(owner=0, entity_id=1, tower_kind="princess_left", hitpoints=4858, max_hitpoints=4858),
+                             dict(owner=1, entity_id=8, tower_kind="princess_left", hitpoints=200, max_hitpoints=4858)],
+                     entities=[dict(owner=0, entity_id=10, name="Balloon", position=[3500, 20000],
+                                    hitpoints=2000, max_hitpoints=2678, entity_kind="character", shield=300),
+                               dict(owner=1, entity_id=11, name="Cannon", position=[9000, 21000],
+                                    hitpoints=800, max_hitpoints=1200, entity_kind="building")]),
+                dict(tick=40, elapsed_ms=2000, phase="normal", elixir_multiplier=1.0, crowns=[1, 0],
+                     towers=[dict(owner=0, entity_id=1, tower_kind="princess_left", hitpoints=4858, max_hitpoints=4858),
+                             dict(owner=1, entity_id=8, tower_kind="princess_left", hitpoints=0, max_hitpoints=4858)],
+                     entities=[]),
+            ],
+        }
+        path = self.root / "rich.json.gz"
+        path.write_bytes(gzip.compress(json.dumps(rich).encode()))
+        doc, receipt = _load(path)
+        at_25 = "\n".join(summary(doc, receipt, tick=25))
+        self.assertIn("帧 tick 20（1.0s, normal, 1x）", at_25)
+        self.assertIn("Balloon#10[空] @(3500,20000) 2000/2678+S300", at_25)
+        self.assertIn("Cannon#11[建筑] @(9000,21000) 800/1200", at_25)
+        self.assertIn("B 塔：L 200/4858", at_25)
+        self.assertIn("附近事件（tick 0–45", at_25)
+
+        win = "\n".join(summary(doc, receipt, window="10:40", step=20))
+        self.assertIn("时间窗事件（tick 10–40", win)
+        self.assertIn("40  B 失塔 princess_left", win)
+        self.assertIn("帧 tick 20", win)
+        self.assertIn("帧 tick 40", win)
+        self.assertNotIn("帧 tick 0", win)
+
+        with self.assertRaises(ValueError):
+            list(summary(doc, receipt, window="50:10"))
+        with self.assertRaises(ValueError):
+            list(summary(doc, receipt, window="0:40", step=0))

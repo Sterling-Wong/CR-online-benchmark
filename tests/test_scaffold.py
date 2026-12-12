@@ -29,11 +29,24 @@ class ScaffoldTests(unittest.TestCase):
                     files, profile = check.submission_files(bot, "Alice")
                     self.assertEqual(profile["track"], track)
                     self.assertEqual(profile["name"], "first-" + track)
+                    self.assertEqual(profile["written_by"], "human")
+                    self.assertIsNone(profile["model"])
+                    self.assertIsNone(profile["tool"])
+                    self.assertNotIn("Codex", files["meta.json"].decode())
                     self.assertEqual("deck.json" in files, season == "s2")
                     if track == "code":
                         self.assertEqual(files["bot.cpp"], (self.root / "workspace/cpp/template.cpp").read_bytes())
                     else:
                         self.assertEqual(files["policy.onnx"], (self.root / "workspace/templates/onnx/policy.onnx").read_bytes())
+
+    def test_authorship_options_populate_meta_and_validate_model(self):
+        bot = scaffold.scaffold("s1", "code", "Alice__ai-bot", model="DemoModel (high)", tool="DemoCLI")
+        _, profile = check.submission_files(bot, "Alice")
+        self.assertEqual(profile["written_by"], "ai")
+        self.assertEqual(profile["model"], "DemoModel (high)")
+        self.assertEqual(profile["tool"], "DemoCLI")
+        with self.assertRaisesRegex(ValueError, "model"):
+            scaffold.scaffold("s1", "code", "Alice__missing-model", written_by="ai")
 
     def test_invalid_package_and_existing_directories(self):
         parent = self.root / "submissions/s2"

@@ -152,6 +152,58 @@ def practice_summary(receipts, runtime):
     return "\n".join(lines) + "\n"
 
 
+def _fast_sample(rows, target_games):
+    """Select target_games as symmetric pairs spread across opponents, categories and challenger decks."""
+    if len(rows) <= target_games:
+        return list(rows)
+    pair_count = target_games // 2
+    by_opponent = defaultdict(list)
+    for i in range(0, len(rows) - 1, 2):
+        pair = (rows[i], rows[i + 1])
+        by_opponent[pair[0]["opponent"]].append(pair)
+    # Interleave opponent buckets by their primary category (e.g. S2 gauntlet vs duel).
+    groups = defaultdict(list)
+    for opp, bucket in by_opponent.items():
+        groups[bucket[0][0]["category"]].append(opp)
+    opponents = []
+    buckets = list(groups.values())
+    while any(buckets):
+        for group in buckets:
+            if group:
+                opponents.append(group.pop(0))
+
+    used_own = Counter()
+    used_other = Counter()
+    used_cat = defaultdict(Counter)
+    selected = []
+    for turn in range(pair_count):
+        opp = opponents[turn % len(opponents)]
+        bucket = by_opponent[opp]
+        if not bucket:
+            opp = next(o for o in opponents if by_opponent[o])
+            bucket = by_opponent[opp]
+
+        def score(idx):
+            pair = bucket[idx]
+            own_decks = {row["deck_ids"][row["challenger_seat"]] for row in pair}
+            other_decks = {row["deck_ids"][1 - row["challenger_seat"]] for row in pair}
+            return (
+                used_cat[opp][pair[0]["category"]],
+                sum(used_own[d] for d in own_decks) / len(own_decks),
+                sum(used_other[d] for d in other_decks) / len(other_decks),
+                idx,
+            )
+
+        pair = bucket.pop(min(range(len(bucket)), key=score))
+        selected.extend(pair)
+        used_cat[opp][pair[0]["category"]] += 1
+        for d in {row["deck_ids"][row["challenger_seat"]] for row in pair}:
+            used_own[d] += 1
+        for d in {row["deck_ids"][1 - row["challenger_seat"]] for row in pair}:
+            used_other[d] += 1
+    return selected
+
+
 def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
     season = metadata["season"]
     s1 = load_anchors(S1)
@@ -165,7 +217,7 @@ def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
             rows += s1_schedule(list(load_decks()), gates, metadata["sha256"], salt=config["salt"],
                                 local=True, stage="full")
         if mode == "fast":
-            rows = rows[:24]
+            rows = _fast_sample(rows, 24)
     else:
         # Only calibrated S2 participants act as gatekeepers. The initial S2
         # references supply full-stage duel lineups while the ladder builds up.
@@ -177,7 +229,7 @@ def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
             rows += s2_schedule(list(load_decks()), gates, metadata["sha256"], salt=config["salt"],
                                 local=True, duel_gates=duel_gates or list(duel_entries), stage="full")
         if mode == "fast":
-            rows = rows[:20]
+            rows = _fast_sample(rows, 20)
     entries = {**gate_entries, **duel_entries}
     opponents = {key: anchor_opponent(entries[key]) for key in sorted({row["opponent"] for row in rows})}
     ratings = {key: entry["rating"] for key, entry in entries.items()}
@@ -200,7 +252,8 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--local", action="store_true", help="run trusted code using the host toolchain")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--fast", action="store_true", help="run 24 S1 or 20 S2 practice games")
+    group.add_argument("--fast", action="store_true",
+                       help="run stratified 24 S1 or 20 S2 practice games across all anchors")
     group.add_argument("--full", action="store_true", help=f"run 600 S1 or 300 S2 games, recording one replay every {FULL_REPLAY_INTERVAL} games")
     args = parser.parse_args(argv)
     mode = "fast" if args.fast else "full" if args.full else "pr"

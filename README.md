@@ -11,6 +11,7 @@
 **CR Online Benchmark** 是一个面向所有人的开源《皇室战争》AI 对战与排位平台。无论你是亲自操刀手写 C++20 策略、派出 Coding Agent（Claude、Codex、Cursor 等）限时盲写代码，还是自己训练了一个 CPU ONNX 神经网络模型，都可以提交到这里——在锁定版本的 16 级平等排位引擎与完全不透视的公平视野里，和各路选手的 AI 正面交锋、记牌算费、拉扯斩杀、冲刺天梯，并在网页端直接逐帧回放每一场精彩对局。
 
 * **查看榜单与 2D 回放**：[线上结果门户](https://sterling-wong.github.io/CR-online-benchmark/) · [仓库内最新榜单](LEADERBOARD.md)
+* **核心文档**：[Coding Agent 社区入口](AGENT_PROMPT.md) · [正式规则与评分](docs/reference/RULES.md) · [机制与协议](docs/reference/GAME_AND_PROTOCOL.md) · [本地工具与实验](docs/reference/TOOLS_AND_EVAL.md) · [社区运营规则](docs/community/GOVERNANCE.md) · [English](docs/community/README_en.md)
 
 ---
 
@@ -214,6 +215,8 @@ python workspace/timer.py finish                   # 导出 timeline.json 与 co
 |[`workspace/`](workspace/)|选手开发套件：C++/Python SDK、起步模板、`doctor.py`、`timer.py`、`play.py`、`check.py`、`challenge.py` 与离线训练接口 `training.py`|
 |[`submissions/`](submissions/README.md)|社区公开投稿区（外部 PR 唯一允许改动的目录）与 [`_example/`](submissions/_example/) 四份示范包|
 |[`seasons/`](seasons/)|各赛季规则配置：S1 的 24 套牌池与卡牌属性表、S2 全卡组牌规则、官方锚点配置|
+|[`docs/reference/`](docs/reference/)|平台正式赛制与评分、游戏机制与公开协议、本地工具链与回放格式参考|
+|[`docs/community/`](docs/community/)|社区投稿合规、运营申诉规则与英文快速上手指南|
 |[`engine/`](engine/README.md)|CRForge 模拟器锁定版本、构建脚本、卡牌导出与公开视野桥接|
 |[`referee/`](referee/)|平台裁判核心：容器隔离运行、编译复用、赛程调度、BT 排位、循环决赛与页面发布|
 |[`site/`](site/)|线上三榜静态门户模板与独立 2D 回放播放器（`viewer.html`）|

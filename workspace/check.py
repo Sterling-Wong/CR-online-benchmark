@@ -1,5 +1,6 @@
 """Validate a submission package and optionally play four symmetric test games."""
 import argparse
+from collections import Counter
 import json
 import sys
 from pathlib import Path
@@ -11,7 +12,9 @@ from referee.anchors import anchor_opponent, load_anchors
 from referee.deckbuild import S1
 from referee.evaluate import evaluate_many
 from referee.packages import check_submission_path, directory, inspect
+from referee.rating import seat_score
 from referee.records import RUNTIME
+from referee.replay import FILE as REPLAY_FILE
 from referee.schedule import smoke_schedule
 from workspace.challenge import fault_diagnostics, match_jobs
 from workspace.timer import record_hook, warn_if_participant_paused
@@ -26,6 +29,37 @@ def submission_files(path, author=None):
     season, _ = check_submission_path(relative, author)
     files = directory(path)
     return files, {**inspect(files, require_profile=True, season=season), "season": season}
+
+
+def _smoke_line(receipt):
+    base = f"{receipt['match_id']} {receipt['status']}"
+    spec = receipt.get("spec")
+    result = receipt.get("result")
+    if receipt["status"] != "completed" or not isinstance(spec, dict) or not isinstance(result, dict):
+        return base, None
+    comp = spec.get("competition") or {}
+    seat = comp.get("challenger_seat")
+    if seat not in (0, 1):
+        return base, None
+    score = seat_score(receipt, seat)
+    label = {1.0: "胜", 0.5: "平", 0.0: "负"}[score]
+    crowns = result.get("crowns", [0, 0])
+    parts = [base, f"{label}（席 {seat}，皇冠 {crowns[seat]}–{crowns[1 - seat]}，tick {result.get('tick', '?')}）"]
+    metrics = (receipt.get("metrics") or [])
+    if len(metrics) == 2:
+        own = metrics[seat]
+        p95 = (own.get("decision_percentiles_ns") or {}).get("p95")
+        if p95 is not None:
+            parts.append(f"P95 {p95 / 1e6:.2f}ms")
+        parts.append(f"超时 {own.get('timeouts', 0)}")
+    if receipt.get("replay"):
+        replay_path = RUNTIME / "matches" / receipt["match_id"] / REPLAY_FILE
+        try:
+            display = replay_path.relative_to(ROOT).as_posix()
+        except ValueError:
+            display = str(replay_path)
+        parts.append(f"回放 {display}")
+    return " | ".join(parts), score
 
 
 def main(argv=None):
@@ -57,12 +91,18 @@ def main(argv=None):
     except (ValueError, OSError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
     failed = False
+    tallies = Counter()
     for receipt in receipts:
-        print(receipt["match_id"], receipt["status"])
+        line, score = _smoke_line(receipt)
+        print(line)
+        if score is not None:
+            tallies[score] += 1
         if receipt["status"] == "bot_fault":
             failed = True
             for line in fault_diagnostics(receipt, RUNTIME):
                 print(line, file=sys.stderr)
+    if tallies:
+        print(f"四局体检汇总：胜 {tallies[1.0]} / 平 {tallies[0.5]} / 负 {tallies[0.0]}（对 mid）")
     notice = record_hook(
         args.package,
         "smoke",

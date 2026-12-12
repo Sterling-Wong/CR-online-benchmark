@@ -2,7 +2,10 @@
 .venv/
 __pycache__/
 *.py[cod]
-/docs/
+/docs/plan.md
+/docs/design/
+/docs/develop/
+/docs/participant/LOCAL_PROMPTS.md
 /results/s0-preview/
 /results/s1-preview/
 /site/dist/

@@ -107,6 +107,32 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
         self.assertEqual({row["opponent"]: ratings[row["opponent"]] for row in games},
                          {"weak": 0, "mid": 178.1, "fixture-duel": 236.5})
 
+    def test_fast_mode_stratifies_across_all_real_anchors_and_slots(self):
+        with (patch.object(challenge, "anchor_opponent", return_value=({}, {})),
+              patch.object(challenge, "evaluate_many", side_effect=lambda jobs, **kw: [j[3]["competition"] for j in jobs]),
+              patch.object(challenge, "report", return_value="")):
+            s1_fast, _ = challenge.challenge(self.files, {**VERSION, "season": S1}, runtime=Path(), mode="fast")
+            s1_pr, _ = challenge.challenge(self.files, {**VERSION, "season": S1}, runtime=Path(), mode="pr")
+            s2_fast, _ = challenge.challenge(self.files, {**VERSION, "season": S2}, runtime=Path(), mode="fast")
+            s2_pr, _ = challenge.challenge(self.files, {**VERSION, "season": S2}, runtime=Path(), mode="pr")
+
+        # S1 fast: 24 games = exact 6 games per anchor, covering mirror & cross and >= 18 distinct decks.
+        self.assertEqual(len(s1_fast), 24)
+        self.assertEqual(Counter(r["opponent"] for r in s1_fast),
+                         {"weak": 6, "mid": 6, "strong": 6, "moonlight_ppo_basic_128": 6})
+        self.assertEqual({r["category"] for r in s1_fast}, {"mirror", "cross"})
+        s1_decks = {r["deck_ids"][r["challenger_seat"]] for r in s1_fast}
+        self.assertGreaterEqual(len(s1_decks), 18)
+        self.assertTrue({r["schedule_id"] for r in s1_fast}.issubset({r["schedule_id"] for r in s1_pr}))
+
+        # S2 fast: 20 games = 10 gauntlet + 10 duel, covering all 8 anchors and all 5 challenger lineup slots equally.
+        self.assertEqual(len(s2_fast), 20)
+        self.assertEqual(Counter(r["category"] for r in s2_fast), {"gauntlet": 10, "duel": 10})
+        self.assertEqual(len({r["opponent"] for r in s2_fast}), 8)
+        self.assertEqual(Counter(r["deck_ids"][r["challenger_seat"]] for r in s2_fast),
+                         {slot: 4 for slot in range(5)})
+        self.assertTrue({r["schedule_id"] for r in s2_fast}.issubset({r["schedule_id"] for r in s2_pr}))
+
 
 if __name__ == "__main__":
     unittest.main()

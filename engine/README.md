@@ -20,7 +20,7 @@ python -m unittest discover -s tests -p test_engine_crforge.py -v
 
 ## S1 试跑参数
 
-`seasons/s1-preview/decks.json` 写入固定 Top 20、种子和本阶段对局参数。预览采用排位时间线，卡等上限和国王等级为 16，两席都用塔公主。每 5 tick 决策一次，起步固定上限为 12000 tick，引擎报告自然终局。每个牌组的 `sp` 是八张牌的原生卡牌 ID、相对等级、可选形态，`sc` 是塔兵选择。牌组顺序由配置固定。试跑参数由赛季配置提供，裁判只加载配置中的排位模式。
+`seasons/s1-preview/decks.json` 写入固定 24 套主流牌池、种子和本阶段对局参数。预览采用排位时间线，卡等上限和国王等级为 16，两席都用塔公主。每 5 tick 决策一次，起步固定上限为 12000 tick，引擎报告自然终局。每个牌组的 `sp` 是八张牌的原生卡牌 ID、相对等级、可选形态，`sc` 是塔兵选择。牌组顺序由配置固定。试跑参数由赛季配置提供，裁判只加载配置中的排位模式。
 
 裁判以 CRForge 席位缓冲区构造 MoonlightCR 的 `PublicSeatView`，用同一个 `observation.v1` 为两席投影公开协议。每步先检查两席提交是否合法，再共同推进游戏。入队与实际执行分别记录在回执里。由于引擎存在出牌延时，某次 `step()` 返回的 `queued` 动作可能在后续 tick 落地，终局 `command_attempts` 保留动作的最终状态。
 

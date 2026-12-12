@@ -96,6 +96,25 @@ class ContestantCheckTests(unittest.TestCase):
             self.assertEqual(check.main([str(self.package), "--smoke"]), 1)
         self.assertIn("seat 0: illegal_action", self.stderr.getvalue())
 
+    def test_smoke_prints_outcome_latency_and_replay_path(self):
+        receipts = [
+            {
+                "match_id": f"m{i}",
+                "status": "completed",
+                "spec": {"competition": {"challenger_seat": i % 2}},
+                "result": {"winner": i % 2 if i < 3 else 1 - (i % 2), "crowns": [2, 1] if i % 2 == 0 else [1, 2], "tick": 1200},
+                "metrics": [{"decision_percentiles_ns": {"p95": 1_500_000}, "timeouts": 0}] * 2,
+                "replay": {"schema": "cr-benchmark.replay.v1", "sha256": "0" * 64},
+            }
+            for i in range(4)
+        ]
+        with patch.object(check, "evaluate_many", return_value=receipts):
+            self.assertEqual(check.main([str(self.package), "--smoke", "--local"]), 0)
+        out = self.stdout.getvalue()
+        self.assertIn("P95 1.50ms", out)
+        self.assertIn("matches/m0/replay.json.gz", out)
+        self.assertIn("四局体检汇总：胜 3 / 平 0 / 负 1（对 mid）", out)
+
 
 class ContestantDocumentationTests(unittest.TestCase):
     def test_example_is_complete_and_action_is_legal(self):
