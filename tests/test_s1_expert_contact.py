@@ -535,6 +535,55 @@ class ExpertContactTests(unittest.TestCase):
                     expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 13)]}
                     self.assertEqual(self.observe(seat, frame), expected if mode == "approach" else {"kind": "wait"}, mode)
 
+    def test_ability_competes_with_waiting_and_uses_the_current_mask(self):
+        for seat in (0, 1):
+            for hero, ability, hp, cost, enemy, enemy_hp, row in (
+                ("KnightHero", "Knight_hero_Ability", 2822, 2, "Pekka", 5400, 11000),
+                ("MusketeerHero", "Musketeer_hero_Ability", 1153, 3, "Giant", 6000, 13000),
+                ("DarkPrinceHero", "DarkPrinceHero_Ability", 1918, 3, "Pekka", 5400, 13000),
+            ):
+                with self.subTest(seat=seat, hero=hero):
+                    view = visible(seat, elixir=3.)
+                    view.update(phase="normal", tick=1825, events=[])
+                    view["time"].update(remaining_ms=88750, elapsed_ms=91250, elixir_multiplier=1)
+                    view["players"][seat]["ability_runtime_states"] = [{
+                        "source_entity": 19, "ability_id": ability, "available": True,
+                        "elixir_cost": cost, "charges": 1, "attributes": {},
+                    }]
+                    view["entities"] = [
+                        unit(seat, True, 19, hero, 3500, 8000, hp),
+                        unit(seat, False, 19, enemy, 3500, row, enemy_hp),
+                    ]
+                    self.assertEqual(self.observe(seat, view), {"kind": "wait"})
+                    view["action_mask"]["ability_sources"] = [19]
+                    self.assertEqual(self.observe(seat, view), {
+                        "kind": "activate_ability", "source_entity": 19, "ability_id": ability,
+                    })
+                    view["entities"] = [
+                        unit(seat, True, 19, hero, 3500, 10000, hp),
+                        unit(seat, False, 19, "Skeleton", 3500, 13000, 80),
+                        unit(seat, False, 20, "Skeleton", 3900, 13400, 80),
+                    ]
+                    self.assertEqual(self.observe(seat, view), {"kind": "wait"})
+
+    def test_knight_shield_cannot_be_relied_on_to_pull_a_runner(self):
+        for seat in (0, 1):
+            view = visible(seat, elixir=3.)
+            view.update(phase="normal", tick=1825, events=[])
+            view["time"].update(remaining_ms=88750, elapsed_ms=91250, elixir_multiplier=1)
+            view["players"][seat]["ability_runtime_states"] = [{
+                "source_entity": 19, "ability_id": "Knight_hero_Ability", "available": True,
+                "elixir_cost": 2, "charges": 1, "attributes": {},
+            }]
+            view["action_mask"]["ability_sources"] = [19]
+            view["entities"] = [
+                unit(seat, True, 19, "KnightHero", 6000, 10000, 2822),
+                unit(seat, False, 20, "HogRider", 3500, 13000, 2711),
+            ]
+            self.assertEqual(self.observe(seat, view), {"kind": "wait"})
+            placement(view, seat, 0, 27000000, 3, [(7, 10), (6, 10), (3, 10)])
+            self.assertEqual(self.observe(seat, view)["hand_slot"], 0)
+
     def test_ability_uses_only_our_source_with_shared_entity_ids(self):
         for seat in (0, 1):
             source = visible(seat, elixir=3.)

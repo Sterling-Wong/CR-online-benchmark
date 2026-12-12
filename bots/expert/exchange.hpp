@@ -469,8 +469,28 @@ bool bank_for_answer(const cr::Observation& o, const Field& f, const Result& idl
     return false;
 }
 
+inline bool available(const cr::Observation& o, const cr::Ability& a) {
+    return a.available.value_or(true) && a.remaining_cooldown_ms.value_or(0) <= 0 &&
+           a.charges.value_or(1) > 0 && a.elixir_cost.value_or(0.) <= o.effective_elixir.value_or(0.) &&
+           std::ranges::find(o.ability_sources, a.source_entity) != o.ability_sources.end();
+}
+
+inline Activation activation(const Field& f, const cr::Ability& a) {
+    auto kind = power(a.ability_id);
+    if (kind != Power::none)
+        for (int i = 0; i < int(f.size()); ++i)
+            if (f[i].own && !f[i].tower && f[i].entity == a.source_entity)
+                return {kind, i};
+    return {};
+}
+
 template <class Memory>
-std::optional<cr::Action> respond(const cr::Observation& o, const History& history, const Memory& m) {
+std::optional<cr::Action> respond(const cr::Observation& o, const History& history, const Memory& m,
+                                  const std::optional<cr::Action>& attack) {
+    // Retain the separate ability policy outside fights and for effects
+    // whose contribution the combat model cannot yet estimate.
+    if (attack && power(std::get<cr::ActivateAbility>(*attack).ability_id) == Power::none)
+        return std::nullopt;
     using Clock = std::chrono::steady_clock;
     const auto deadline = Clock::now() + std::chrono::milliseconds(6);
     const auto elixir = o.effective_elixir.value_or(0.);
@@ -501,7 +521,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                 contact = true;
     }
     if (!contact && !incoming) {
-        if (support && o.tick % 10 == 0)
+        if (!attack && support && o.tick % 10 == 0)
             return counterpush(o, f, m, deadline);
         return std::nullopt;
     }
@@ -517,7 +537,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
         if (c && (c->kind != Kind::spell || c->id == Tornado.id))
             alternatives = true;
     }
-    if (!alternatives)
+    if (!alternatives && o.ability_sources.empty())
         return std::nullopt;
     constexpr int horizon = 40;
     const auto idle = project(f, o, horizon);
@@ -532,6 +552,29 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                260. * std::min(cost, std::max(0., elixir + 1.5 * refill - 10.));
     };
     if (!contact && idle.loss[1] < 250. && !idle.won)
+        return std::nullopt;
+    // A skill and a deployment draw from the same bank. A single heavy
+    // intruder may justify either one. When neither improves the exchange
+    // we can keep the elixir and reconsider on the next public frame.
+    double residual = idle.loss[1];
+    for (const auto& a : o.own_player().abilities) {
+        if (!available(o, a))
+            continue;
+        const auto skill = activation(f, a);
+        if (skill.source < 0)
+            continue;
+        auto line = f;
+        line.activation = skill;
+        const auto active = project(line, o, horizon);
+        double cost = a.elixir_cost.value_or(0.);
+        double value = contest(o, m, line, horizon, {}, active) - budget(cost);
+        if (value > best) {
+            best = value;
+            residual = active.loss[1];
+            chosen = cr::activate_ability(a.source_entity, a.ability_id);
+        }
+    }
+    if (!alternatives && !attack && std::holds_alternative<cr::Wait>(chosen))
         return std::nullopt;
     auto choices = orders(o, f);
     // A late pull may fail even if the nominal simulation still turns
@@ -550,7 +593,6 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
     // decisions. Spend now if delaying costs a hit or a terminal outcome.
     double later = best;
     Continuations continuations;
-    double residual = idle.loss[1];
     // Evaluate low-cost answers first on crowded frames.
     std::stable_sort(choices.begin(), choices.end(),
                      [](const Order& a, const Order& b) { return a.cost < b.cost; });

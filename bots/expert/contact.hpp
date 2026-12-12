@@ -123,6 +123,8 @@ struct Piece {
     int chain = 0;
     int destination = -1;
     double flight = 0., tower_damage = 0., spell_damage = 0.;
+    cr::Id entity = -1;
+    bool taunted = false;
     int target = -1, strikes = 0, beam = 0;
     bool in_range = false;
     double reach(const Piece& b) const { return range + (b.tower ? 1.5 : b.building ? .85 : .4); }
@@ -131,8 +133,29 @@ struct Piece {
                (b.air ? vs_air : vs_ground);
     }
 };
+// Only a candidate generated from the current owner's public action mask
+// carries an activation. It is not part of subsequent observations.
+enum class Power { none, shield, turret, dismount, whirl };
+inline Power power(std::string_view id) {
+    if (id == "Knight_hero_Ability")
+        return Power::shield;
+    if (id == "Musketeer_hero_Ability")
+        return Power::turret;
+    if (id == "DarkPrinceHero_Ability")
+        return Power::dismount;
+    if (id == "ValkyrieHero_Ability")
+        return Power::whirl;
+    return Power::none;
+}
+struct Activation {
+    Power kind = Power::none;
+    int source = -1;
+    int child = -1;
+    int start = -1;
+};
 struct Field : std::vector<Piece> {
     std::vector<Cast> committed;
+    Activation activation;
 };
 
 inline Piece body(const Stats* s, Point p, double hp, double full, double worth, bool own, bool building,
@@ -296,6 +319,59 @@ inline void secondary(Piece& a, std::string_view name) {
         if (!blob)
             a.spawn = Spawn::blobs;
     }
+}
+
+// The command becomes visible about a second after selection. Use the
+// predicted position then, and cancel the effect if the source has died.
+inline void deliver(Field& f, int step) {
+    auto& event = f.activation;
+    if (step < 5 || event.source < 0 || event.start >= 0)
+        return;
+    auto& hero = f[event.source];
+    if (hero.hp <= 0.)
+        return;
+    if (event.kind == Power::whirl) {
+        if (!std::ranges::any_of(f, [&](const Piece& u) {
+                return !u.own && !u.building && !u.air && u.hp > 0. && u.arrival <= .2 * step &&
+                       u.p.gap2(hero.p) <= 30.25;
+            }))
+            return;
+    } else if (event.kind == Power::shield) {
+        const double added = std::max(0., 818. - hero.shield);
+        hero.shield += added;
+        hero.hp += added;
+        hero.full += added;
+        // Wall breakers have been observed continuing past the shield.
+        // Do not rely on a structure seeker switching to a troop.
+        for (auto& u : f) {
+            if (u.structures || u.own || u.hp <= 0. || u.arrival > .2 * step || u.p.gap2(hero.p) > 42.25)
+                continue;
+            if (u.building && (u.p.gap2(hero.p) > std::pow(u.reach(hero), 2) || u.damage == 0.))
+                continue;
+            u.taunted = true;
+        }
+    } else {
+        const bool turret = event.kind == Power::turret;
+        const double hp = turret ? 2454. : 2167.;
+        Piece child{hero.p, hp, hp, 1.5, true, turret};
+        if (turret) {
+            child.p.y = std::min(31.5, child.p.y + 2.5);
+            child.speed = 0.;
+            secondary(child, "MusketeerTurret");
+        } else {
+            secondary(child, "DarkPrinceHero_Mount");
+            hero.p.y = std::max(.5, hero.p.y - 2.);
+            hero.target = -1;
+            hero.charge = 0.;
+            hero.speed = 1.2;
+            hero.ready = std::max(hero.ready, .2 * step + .5);
+        }
+        child.arrival = .2 * step;
+        child.ready = child.arrival + 1.;
+        event.child = f.size();
+        f.push_back(child);
+    }
+    event.start = step;
 }
 
 inline void shield(Piece& a, double health) {
@@ -589,6 +665,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
+        a.entity = e.entity_id;
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
         secondary(a, e.name);
@@ -616,6 +693,11 @@ inline Field observe(const cr::Observation& o, const History& prev) {
 // Keep an acquired target through its attack. Walking units can still
 // be drawn to a closer defender or a newly arrived building.
 inline int choose(Piece& a, const Field& f, double now) {
+    if (a.taunted && now < 5.) {
+        const auto& hero = f[f.activation.source];
+        if (hero.hp > 0. && (!a.building || a.p.gap2(hero.p) <= std::pow(a.reach(hero), 2)))
+            return f.activation.source;
+    }
     if (a.target >= 0) {
         const auto& b = f[a.target];
         double d = a.p.gap2(b.p), r = a.reach(b) + (a.speed > 0 ? .65 : 0.);
@@ -729,12 +811,26 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         double flight = std::sqrt(tower.p.gap2(f[target].p)) / (tower.king ? 20. : 12.);
         tower.next = .5 * std::max(0., tower.period - flight);
     }
-    std::vector<double> damage(f.size());
-    std::vector<Point> pos(f.size());
-    std::vector<unsigned> connected(f.size());
-    std::vector<unsigned char> stun(f.size()), snare(f.size()), cold(f.size());
+    // A skill can add one body at delivery, before combat on that step.
+    const auto capacity = f.size() + (f.activation.source >= 0 ? 1 : 0);
+    std::vector<double> damage(capacity);
+    std::vector<Point> pos(capacity);
+    std::vector<unsigned> connected(capacity);
+    std::vector<unsigned char> stun(capacity), snare(capacity), cold(capacity);
     for (int step = 0; step < steps; ++step) {
         const double now = step * dt, until = now + dt;
+        if (f.activation.source >= 0)
+            deliver(f, step);
+        if (f.size() > damage.size()) {
+            damage.resize(f.size());
+            connected.resize(f.size());
+            stun.resize(f.size());
+            snare.resize(f.size());
+            cold.resize(f.size());
+            pos.resize(f.size());
+        }
+        const auto& skill = f.activation;
+        const int age = step - skill.start;
         std::fill(damage.begin(), damage.end(), 0.);
         std::fill(stun.begin(), stun.end(), 0);
         std::fill(cold.begin(), cold.end(), 0);
@@ -742,12 +838,21 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         // Only the shield-breaking hit loses its excess damage. Subsequent
         // strikes in this interval can still reach the body.
         auto strike = [&](int target, double amount) {
+            if (target == skill.source && skill.kind == Power::whirl && skill.start >= 0 && age < 18)
+                amount *= .85;
             double armor = f[target].shield - damage[target];
             damage[target] += armor > 0. ? std::min(armor, amount) : amount;
         };
         for (int i = 0; i < int(f.size()); ++i) {
             Piece& a = f[i];
             pos[i] = a.p;
+            if (i == skill.child && skill.kind == Power::dismount && age == 3 && a.hp > 0.) {
+                for (int k = 0; k < int(f.size()); ++k) {
+                    auto& b = f[k];
+                    if (!b.own && !b.air && !b.tower && b.hp > 0. && b.arrival <= now && a.p.gap2(b.p) <= 9.)
+                        strike(k, 491.);
+                }
+            }
             if (a.destination >= 0 && until >= a.flight) {
                 if (f[a.destination].hp > 0.)
                     strike(a.destination, 173.);
@@ -755,6 +860,30 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed))
                 continue;
+            if (i == skill.source && skill.kind == Power::whirl && skill.start >= 0 && age < 18) {
+                // Integrate 250 ms pulses on the forecast's 200 ms clock.
+                int pulses = std::min(14, (age + 1) * 4 / 5) - age * 4 / 5;
+                double nearest = 30.25;
+                int chase = -1;
+                for (int k = 0; k < int(f.size()); ++k) {
+                    const auto& b = f[k];
+                    if (b.own || b.air || b.hp <= 0. || b.arrival > now)
+                        continue;
+                    double d = a.p.gap2(b.p);
+                    if (!b.building && d < nearest) {
+                        nearest = d;
+                        chase = k;
+                    }
+                    if (pulses && d <= (b.tower ? 16. : 8.41))
+                        strike(k, b.tower ? 78. : 155.);
+                }
+                if (chase >= 0 && nearest > 1.) {
+                    double v = std::min(1., dt * 3. / std::sqrt(nearest));
+                    pos[i] = {a.p.x + v * (f[chase].p.x - a.p.x), a.p.y + v * (f[chase].p.y - a.p.y)};
+                }
+                a.next = until + .25;
+                continue;
+            }
             // Mounted attackers share position and health with the carrier.
             if ((a.rider || a.spawn == Spawn::spears) && now >= a.passenger_ready) {
                 int pick = -1;
@@ -1052,14 +1181,6 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
             if (a.hp <= 0. && a.spawn != Spawn::none)
                 release(f, a, until);
-        }
-        if (f.size() > damage.size()) {
-            damage.resize(f.size());
-            connected.resize(f.size());
-            stun.resize(f.size());
-            snare.resize(f.size());
-            cold.resize(f.size());
-            pos.resize(f.size());
         }
         out.end = until;
         lead += fell[0] - fell[1];

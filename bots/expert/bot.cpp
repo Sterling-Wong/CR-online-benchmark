@@ -187,9 +187,7 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
-        if (!a.available.value_or(true) || a.remaining_cooldown_ms.value_or(0) > 0 ||
-            a.charges.value_or(1) < 1 || a.elixir_cost.value_or(0.) > obs.effective_elixir.value_or(0.) ||
-            std::ranges::find(obs.ability_sources, a.source_entity) == obs.ability_sources.end())
+        if (!contact::available(obs, a))
             continue;
         for (const auto &u : obs.entities)
             if (u.owner == obs.owner && u.entity_id == a.source_entity && u.position) {
@@ -389,8 +387,8 @@ cr::Action decide(const cr::Observation &obs) {
     if (!finish && !ability && !active_siege && has(IceGolemite.id))
         if (auto lure = assault::draw_across(obs))
             return *lure;
-    if (!finish && !ability)
-        if (auto defense = contact::respond(obs, history, memory))
+    if (!finish)
+        if (auto defense = contact::respond(obs, history, memory, ability))
             return *defense;
     Cover cover;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
