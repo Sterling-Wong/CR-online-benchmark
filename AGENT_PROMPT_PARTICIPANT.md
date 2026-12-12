@@ -107,12 +107,12 @@ python workspace/timer.py start "$pkg" --participant --budget 180
 | **建包** | `python workspace/scaffold.py s1 code <昵称>__<模型标识>` |
 | **计时操作** | `python workspace/timer.py start "$pkg" --participant --budget 180` · `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
 | **编译 C++** | `python workspace/cpp/build.py "$pkg" --output /tmp/bot` |
-| **单局对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1` |
+| **单局对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1`（`--bot-b` 可切换 `bots/weak`、`bots/mid`、`bots/strong` 或 `bots/moonlight_ppo_basic_128`） |
 | **四局体检** | `python workspace/check.py "$pkg" --author <昵称> --smoke` |
 | **本地测强** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice`（S1 快速档仅用 `p01`–`p12` 与 `weak` 打 24 局镜像换边赛，标准档去掉 `--fast`） |
 | **终端复盘** | `python workspace/inspect_replay.py <replay.json.gz 路径>`（加 `--all-events` 展开完整时间线） |
 
-> 官方陪练：`bots/weak`（0 分基准）、`bots/mid`、`bots/strong`、`bots/moonlight_ppo_basic_128`（强化学习锚点，标准 `challenge.py` 会与之对局）。本机无 Docker 时可对自己的可信代码加 `--local`。
+> 官方陪练：`bots/weak`（0 分基准）、`bots/mid`、`bots/strong`、`bots/moonlight_ppo_basic_128`（强化学习锚点）。四位陪练均允许在开发中直接用 `play.py` 约战并复盘回放；标准档 `challenge.py`（去掉 `--fast`）也会依次与全部四位对局。本机无 Docker 时可对自己的可信代码加 `--local`。
 > 赛道预算与包体上限：C++（`code`）单席 `1 CPU / 192 MiB / 15 s 启动 / 200 ms 单步 / 40 s 整局`，包体 `≤ 32 文件 / 1 MiB`；ONNX（`model`）单席 `1 CPU / 768 MiB / 30 s 启动 / 2 s 单步 / 75 s 整局`，包体 `≤ 256 文件 / 100 MiB`（双赛道均享前 14 次单步超时降级 `wait()`、第 15 次判负）。
 
 ---

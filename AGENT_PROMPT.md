@@ -157,7 +157,7 @@
 |**7. 本地测强估分**|`python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice`|
 |**8. 终端复盘回放**|`python workspace/inspect_replay.py "$(find .runtime/practice/matches -maxdepth 2 -name replay.json.gz -print -quit)"`|
 
-* **官方陪练**：`bots/weak`（0 分基准）、`bots/mid`（中档默认陪练）、`bots/strong`（强档手写标杆）。
+* **官方陪练**：`bots/weak`（0 分基准）、`bots/mid`（中档默认陪练）、`bots/strong`（强档手写标杆）、`bots/moonlight_ppo_basic_128`（强化学习锚点）。四位均支持直接用 `play.py --bot-b <陪练目录>` 约战并复盘回放；标准档 `challenge.py`（去掉 `--fast`）也会依次与全部四位对局。
 * **S2 单局参数**：己方用第 1 套阵容打固定陪练时加 `--season s2 --deck-a 0 --deck-b p02`；双方都有阵容时各传 `0..4` 槽位。
 * **本机无 Docker**：调试**自己写的可信代码**时，编译、单局、体检和测强均可加 `--local`。
 * **标准限时计时**：启用 `timer.py start` 后，运行 `check.py --smoke` 或 `challenge.py` 会自动在 `.runtime/timer/` 下追加里程碑、本地估分与代码快照；`timer.py finish` 会导出 `timeline.json` 与 `conditions-draft.md` 供横评复盘，所有计时产物均留在 `.runtime/`，不会污染投稿包。
