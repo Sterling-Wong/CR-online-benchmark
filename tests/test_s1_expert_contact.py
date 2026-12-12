@@ -38,6 +38,30 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_distinguish_carriers_ranged_children_and_death_spawns(self):
+        for seat in (0, 1):
+            for name, hp, y, slot in [
+                ("DarkPrinceHero_Mount", 2167, 14100, 0),
+                ("RascalGirl", 417, 12750, None),
+                ("ElectroWizard", 1100, 12200, 1),
+                ("LavaHound", 1000, 9200, 2),
+                ("Golem", 400, 10700, 1),
+            ]:
+                with self.subTest(seat=seat, name=name):
+                    frame = visible(seat, elixir=6.)
+                    frame.update(tick=185, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=1, remaining_ms=170750, elapsed_ms=9250)
+                    frame["entities"] = [unit(seat, False, 33, name, 3500, y, hp)]
+                    placement(frame, seat, 0, 27000000, 3, [(7, 10), (8, 9), (5, 10)])
+                    placement(frame, seat, 1, 26000025, 3, [(4, 12), (3, 14), (14, 14), (8, 10)])
+                    placement(frame, seat, 2, 26000014, 4, [(5, 8), (3, 14), (14, 14)])
+                    action = self.observe(seat, frame)
+                    if slot is None:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], slot)
+                        self.assertLess(action["target_grid"][0], 9)
+
     def test_price_a_bridge_push_against_a_possible_returning_runner(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}

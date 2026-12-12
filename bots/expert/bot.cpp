@@ -4,7 +4,7 @@
 #include "forecast.hpp"
 #include "spells.hpp"
 #include "assault.hpp"
-#include "initiative.hpp"
+#include "exchange.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -405,9 +405,6 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto order = wave.join(available, memory.enemy_elixir))
             return *order;
         if (auto order = rotation.begin(available, (*target->position)[0] > 9000, memory.enemy_elixir))
-            return *order;
-        if (auto order = contact::initiative(obs, history, memory, plan,
-                                             (*target->position)[0] > 9000, cover.slot, cover.cost))
             return *order;
         if (auto order = plan.start(available, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *order;

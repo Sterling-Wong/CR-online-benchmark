@@ -299,6 +299,18 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
     if (!contact && idle.loss[1] < 250. && !idle.won)
         return std::nullopt;
     auto choices = orders(o, f);
+    // A late pull may fail even if the nominal simulation still turns
+    // the runner. Allow one more decision interval for target acquisition
+    // and for uncertainty in path length across the river.
+    double room = 1e3;
+    for (const auto& a : f) {
+        if (a.own || !a.approaching || !a.structures || a.speed <= 0.)
+            continue;
+        for (const auto& t : f)
+            if (t.tower && t.own)
+                room = std::min(room, (std::sqrt(a.p.gap2(t.p)) - a.reach(t)) /
+                                          (a.speed * (a.charge > 0. ? 2. : 1.)));
+    }
     // Before the river, also price delaying the best intervention by two
     // decisions. Spend now if delaying costs a hit or a terminal outcome.
     double later = best;
@@ -329,7 +341,8 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
         value -= budget(move.cost);
         if (far && idle.loss[1] > 0. && !played.won)
             value -= .45 * std::min(2000., idle.loss[1]);
-        if (!contact && value > best && !move.forward() && elixir + refill < 10.) {
+        if (!contact && value > best && !move.forward() && elixir + refill < 10. &&
+            (move.card->kind != Kind::building || room > 3.25)) {
             auto delayed = f;
             move.add(delayed, .5);
             cast.start = .5;

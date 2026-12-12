@@ -52,6 +52,7 @@ struct History {
     }
 };
 
+enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler };
 struct Piece {
     Point p;
     double hp, full, worth;
@@ -60,6 +61,10 @@ struct Piece {
     bool approaching = false, splash = false, burst = false, miner = false;
     double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
+    double shield = 0., decay = 0., passenger_ready = .6, slowed = 0.;
+    bool rider = false, split = false, zap = false;
+    double windup = -1.;
+    Spawn spawn = Spawn::none;
     int target = -1, strikes = 0, beam = 0;
     bool in_range = false;
     double reach(const Piece& b) const { return range + (b.tower ? 1.5 : b.building ? .85 : .4); }
@@ -86,6 +91,23 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.structures = s->buildings_only.value_or(false);
         a.splash = s->splash.value_or(false);
         a.miner = name == Miner.stats.unit;
+        a.rider = name == "Ram";
+        if (name.starts_with("HogRider") || name == "Ram")
+            a.windup = .6;
+        if (name == "Golem" || name == "LavaHound")
+            a.windup = 1.;
+        if (name == "Balloon" || name.starts_with("Balloon_"))
+            a.windup = .2;
+        if (name == "GoblinGiant" || name.starts_with("GoblinGiant_"))
+            a.windup = .8;
+        if (name == "Cannon" || name.starts_with("Cannon_"))
+            a.windup = .9;
+        if (name.starts_with("Musketeer"))
+            a.windup = .7;
+        if (name.starts_with("MiniZapMachine"))
+            a.windup = .8;
+        a.split = name.starts_with("ElectroWizard");
+        a.zap = a.split || name.starts_with("MiniZapMachine") || name.starts_with("ElectroDragon");
         a.burst = name.starts_with("Wallbreaker") || name.ends_with("Spirit") || name.ends_with("Spirits");
         if (name.starts_with("Prince") && !name.starts_with("Princess"))
             a.charge = 2.5;
@@ -107,12 +129,175 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.beam = 3;
         if (a.beam)
             a.period = .4;
-        if (name.starts_with("BattleRam"))
+        if (name.starts_with("BattleRam")) {
             a.burst = true;
+            a.spawn = Spawn::barbarians;
+        }
+        if (name.starts_with("SkeletonBalloon")) {
+            a.burst = true;
+            a.spawn = Spawn::skeletons;
+        }
+        if (name.starts_with("GoblinGiant"))
+            a.spawn = Spawn::spears;
+        if (name == "Golem" || name.starts_with("Golem_EV"))
+            a.spawn = Spawn::golemites;
+        if (name.starts_with("LavaHound"))
+            a.spawn = Spawn::pups;
+        if (name == "ElixirGolem1")
+            a.spawn = Spawn::halves;
+        if (name.starts_with("GoblinCage"))
+            a.spawn = Spawn::brawler;
     }
-    if (building)
+    if (building) {
         a.speed = 0.;
+        a.decay = full / 30.;
+        if (s && s->unit.starts_with("GoblinCage"))
+            a.decay = full / 20.;
+    }
     return a;
+}
+
+// Secondary bodies may not have an independent card. Keep them in the
+// same tile, second and level-16 damage units as the public card table.
+inline void secondary(Piece& a, std::string_view name) {
+    if (name.starts_with("Golemite")) {
+        a.structures = true;
+        a.windup = 1.;
+        a.range = .25;
+        a.period = 2.5;
+        a.damage = 134.;
+        a.speed = .9;
+        a.worth = 1.5;
+    } else if (name == "DarkPrinceHero_Mount") {
+        a.structures = true;
+        a.range = .8;
+        a.period = 1.6;
+        a.damage = 286.;
+        a.charge = .25;
+        a.worth = 1.5;
+    } else if (name == "GoblinBrawler" || name.ends_with("_GoblinBrawler")) {
+        a.range = .8;
+        a.period = 1.1;
+        a.damage = 539.;
+        a.speed = 1.8;
+        a.worth = 2.5;
+    } else if (name == "RascalGirl") {
+        a.vs_air = true;
+        a.range = 5.;
+        a.period = 1.;
+        a.damage = 200.;
+        a.worth = 1.;
+    } else if (name == "LavaPups") {
+        a.air = a.vs_air = true;
+        a.range = 1.6;
+        a.period = 1.7;
+        a.damage = 130.;
+        a.worth = .55;
+    } else if (name == "MusketeerTurret") {
+        a.vs_air = true;
+        a.range = 4.;
+        a.period = .5;
+        a.damage = 237.;
+        a.decay = a.full / 10.;
+        a.windup = .7;
+    } else if (name == "GoblinDummy") {
+        a.damage = 106.;
+        a.period = 1.1;
+        a.speed = 2.4;
+        a.range = .5;
+    } else if (name == "VoodooHog") {
+        a.damage = 85.;
+        a.period = 1.2;
+        a.range = .75;
+    } else if (name == "ElixirGolem2" || name == "ElixirGolem4") {
+        const bool blob = name == "ElixirGolem4";
+        a.structures = true;
+        a.range = .8;
+        a.period = 1.1;
+        a.damage = blob ? 102. : 204.;
+        a.speed = blob ? 1.8 : 1.2;
+        a.worth = blob ? .4 : .8;
+        if (!blob)
+            a.spawn = Spawn::blobs;
+    }
+}
+
+inline void shield(Piece& a, double health) {
+    a.shield = health;
+    a.hp += health;
+    a.full += health;
+}
+
+// Add descendants only after simultaneous hits have resolved. They may be
+// targeted on the next step and pay their own deployment delay.
+inline void release(Field& f, const Piece dead, double now) {
+    if (dead.spawn == Spawn::none || f.size() >= 54)
+        return;
+    const Stats* s = nullptr;
+    int count = 2;
+    double hp = 0., delay = .6, spread = .65, value = 0.;
+    std::string_view name;
+    switch (dead.spawn) {
+    case Spawn::barbarians:
+        s = &Barbarians.stats;
+        delay = 1.;
+        value = 1.;
+        break;
+    case Spawn::spears:
+        s = &SpearGoblins.stats;
+        delay = .7;
+        value = .6;
+        break;
+    case Spawn::skeletons:
+        s = &Skeletons.stats;
+        count = 7;
+        delay = .5;
+        spread = 1.1;
+        value = .2;
+        break;
+    case Spawn::golemites:
+        name = "Golemite";
+        hp = 1660.;
+        spread = 1.35;
+        break;
+    case Spawn::pups:
+        name = "LavaPups";
+        count = 6;
+        hp = 343.;
+        spread = 1.6;
+        break;
+    case Spawn::blobs:
+        name = "ElixirGolem4";
+        hp = 576.;
+        break;
+    case Spawn::halves:
+        name = "ElixirGolem2";
+        hp = 1218.;
+        break;
+    case Spawn::brawler:
+        name = "GoblinBrawler";
+        hp = 1791.;
+        count = 1;
+        delay = .5;
+        break;
+    default:
+        return;
+    }
+    if (s)
+        hp = s->ranked_hitpoints.value_or(0);
+    for (int i = 0; i < count; ++i) {
+        Point p = dead.p;
+        if (count > 1) {
+            double angle = 6.28318530718 * i / count;
+            p.x += spread * std::cos(angle);
+            p.y += spread * std::sin(angle);
+        }
+        auto child = body(s, p, hp, hp, value, dead.own, false);
+        secondary(child, name);
+        child.arrival = now;
+        child.ready = now + delay;
+        f.push_back(child);
+    }
 }
 
 inline Field observe(const cr::Observation& o, const History& prev) {
@@ -134,7 +319,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
             awake |= player.owner != t.owner && player.crowns > 0;
         for (const auto& side : o.towers)
             awake |= side.owner == t.owner && !side.active.value_or(true);
-        a.damage = awake ? (a.king ? 187. : 173.) : 0.;
+        a.damage = awake ? 173. : 0.;
         f.push_back(a);
     }
     for (const auto& e : o.entities) {
@@ -149,16 +334,29 @@ inline Field observe(const cr::Observation& o, const History& prev) {
             s = &Goblins.stats;
             cost = .6;
         }
-        if (e.name.starts_with("SpearGoblinGiant")) {
+        if (e.name == "DarkPrinceHero_Walking") {
+            s = &DarkPrince.stats;
+            cost = 2.;
+        }
+        if (e.name == "AngryBarbarian_EV1_2") {
+            s = &AngryBarbarians.stats;
+            cost = 3.;
+        }
+        if (e.name == "BarbLogBarbarianHero") {
+            s = &Barbarians.stats;
+            cost = 1.;
+        }
+        if (e.name == "SpearGoblin_Dummy") {
             s = &SpearGoblins.stats;
-            cost = .6;
+            cost = .5;
         }
         if (e.name == "VoodooHog") {
             s = &RoyalHogs.stats;
             cost = .7;
         }
         // Mounted rider is not another independently targetable melee body.
-        if (e.name == "RamRider")
+        if (e.name == "RamRider" || e.name.starts_with("SpearGoblinGiant") ||
+            e.name == "IceWizardHeroFloatingCube")
             continue;
         const double hp = e.hitpoints.value_or(e.max_hitpoints.value_or(0));
         if (hp <= 0.)
@@ -168,10 +366,16 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
-        a.hp += e.shield.value_or(0);
-        a.full += e.shield.value_or(0);
+        secondary(a, e.name);
+        if (e.name == "DarkPrinceHero_Walking")
+            a.charge = 0.;
+        shield(a, e.shield.value_or(0));
         if (e.deployment_runtime)
             a.ready = e.deployment_runtime->remaining_native_ms.value_or(0) * .001;
+        if (e.name == "DarkPrinceHero_Mount" && !e.hitpoints && prev.speed(e, p, o.tick) <= .01)
+            a.ready = std::max(a.ready, .85);
+        if (e.name == "MusketeerTurret" && a.hp == a.full)
+            a.ready = std::max(a.ready, .65);
         // Sparky charges while moving. Range is measured to the tower edge.
         if (e.name == "ZapMachine") {
             a.range = 5.5;
@@ -230,7 +434,11 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     const auto id = card.id;
     const bool remote = id == GoblinBarrel.id || id == GoblinDrill.id || id == Graveyard.id;
     const Stats& stats = remote ? (id == Graveyard.id ? Skeletons : Goblins).stats : s;
-    const int count = remote ? (id == Graveyard.id ? 9 : 3) : std::clamp(stats.count.value_or(1), 1, 10);
+    const bool gang = id == GoblinGang.id, rascals = id == Rascals.id;
+    const int count = remote    ? (id == Graveyard.id ? 9 : 3)
+                      : gang    ? 6
+                      : rascals ? 3
+                                : std::clamp(stats.count.value_or(1), 1, 15);
     const double hp = stats.ranked_hitpoints.value_or(400);
     for (int i = 0; i < count; ++i) {
         Point q = p;
@@ -239,6 +447,21 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             q.y += (i / 3) * .65 * (own ? -1 : 1);
         }
         auto a = body(&stats, q, hp, hp, cost / count, own, !remote && card.kind == Kind::building);
+        if (gang && i >= 3)
+            a = body(&SpearGoblins.stats, q, 212., 212., cost / count, own, false);
+        if (rascals && i > 0) {
+            q = {p.x + (i == 1 ? -.7 : .7), p.y + (own ? -1. : 1.)};
+            a = body(nullptr, q, 417., 417., 1., own, false);
+            secondary(a, "RascalGirl");
+        }
+        if (rascals && !i) {
+            a.p = p;
+            a.worth = 3.;
+        }
+        if (id == DarkPrince.id || id == RoyalRecruits.id)
+            shield(a, 384.);
+        if (id == SkeletonWarriors.id)
+            shield(a, 409.);
         a.arrival = start + 1.;
         a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id || id == Golem.id) ? 3. : 1.);
         if (remote)
@@ -267,14 +490,46 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     std::vector<double> damage(f.size());
     std::vector<Point> pos(f.size());
     std::vector<int> hits(f.size());
+    std::vector<unsigned char> stun(f.size()), snare(f.size());
     for (int step = 0; step < steps; ++step) {
         const double now = step * dt, until = now + dt;
         std::fill(damage.begin(), damage.end(), 0.);
+        std::fill(stun.begin(), stun.end(), 0);
+        std::fill(snare.begin(), snare.end(), 0);
+        // Only the shield-breaking hit loses its excess damage. Subsequent
+        // strikes in this interval can still reach the body.
+        auto strike = [&](int target, double amount) {
+            double armor = f[target].shield - damage[target];
+            damage[target] += armor > 0. ? std::min(armor, amount) : amount;
+        };
         for (int i = 0; i < int(f.size()); ++i) {
             Piece& a = f[i];
             pos[i] = a.p;
             if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed))
                 continue;
+            // Mounted attackers share position and health with the carrier.
+            if ((a.rider || a.spawn == Spawn::spears) && now >= a.passenger_ready) {
+                int pick = -1;
+                double nearest = a.rider ? 34.81 : 29.16;
+                for (int k = 0; k < int(f.size()); ++k) {
+                    const Piece& b = f[k];
+                    if (a.own == b.own || b.hp <= 0. || now < b.arrival || (a.rider && b.building))
+                        continue;
+                    double distance = a.p.gap2(b.p);
+                    if (b.tower)
+                        distance *= .68;
+                    if (distance < nearest) {
+                        nearest = distance;
+                        pick = k;
+                    }
+                }
+                if (pick >= 0) {
+                    strike(pick, a.rider ? 167. : 260.);
+                    a.passenger_ready = now + (a.rider ? 1.1 : 1.6);
+                    if (a.rider)
+                        snare[pick] = 1;
+                }
+            }
             const int j = choose(a, f, now);
             if (j != a.target) {
                 a.in_range = false;
@@ -306,7 +561,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         goal = {a.p.x < 9 ? 3.5 : 14.5, a.p.y < 16 ? 16.7 : 15.3};
                         d = std::sqrt(a.p.gap2(goal));
                     }
-                    double move = std::min(d, dt * a.speed * (charged ? 2. : 1.));
+                    double move =
+                        std::min(d, dt * a.speed * (charged ? 2. : 1.) * (a.slowed > now ? .4 : 1.));
                     double v = move / std::max(.01, d);
                     pos[i] = {a.p.x + (goal.x - a.p.x) * v, a.p.y + (goal.y - a.p.y) * v};
                     a.run += move;
@@ -314,7 +570,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
             if (!a.in_range && !jump && !charged)
-                a.next = std::max(a.next, now + std::min(.5, a.period * .4));
+                a.next = std::max(a.next, now + (a.windup >= 0. ? a.windup : std::min(.5, a.period * .4)));
             a.in_range = true;
             if (a.next > now + .1 + 1e-6 && !jump)
                 continue;
@@ -324,14 +580,32 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 constexpr double beam[][3] = {{}, {57, 192, 674}, {69, 253, 1353}, {69, 327, 654}};
                 hit = beam[a.beam][std::min(2, a.strikes++ / 5)];
             }
-            damage[j] += hit * (a.miner && b.tower ? .2 : 1.);
+            strike(j, hit * (a.miner && b.tower ? .2 : 1.));
+            if (a.zap) {
+                stun[j] = 1;
+                if (a.split) {
+                    int other = j;
+                    double nearest = 1e6;
+                    for (int k = 0; k < int(f.size()); ++k) {
+                        if (k == j || !a.accepts(f[k], now))
+                            continue;
+                        double distance = a.p.gap2(f[k].p);
+                        if (distance <= std::pow(a.reach(f[k]), 2) && distance < nearest) {
+                            nearest = distance;
+                            other = k;
+                        }
+                    }
+                    strike(other, hit);
+                    stun[other] = 1;
+                }
+            }
             a.run = 0.;
             if (a.burst)
                 damage[i] += a.hp;
             if (a.splash)
                 for (int k = 0; k < int(f.size()); ++k)
                     if (k != j && a.accepts(f[k], now) && b.p.gap2(f[k].p) < 2.25)
-                        damage[k] += .85 * hit;
+                        strike(k, .85 * hit);
         }
         if (cast.card) {
             const auto id = cast.card->id;
@@ -357,10 +631,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                                      {a.p.x, a.p.y, a.hp, 0, false, a.building, a.tower, true, a.king},
                                      radius))
                     continue;
-                damage[i] +=
-                    (a.tower ? cast.card->ranked_crown_damage
-                             : expert::damage(id, s) * (a.building && id == Earthquake.id ? 3.5 : 1.)) /
-                    waves;
+                strike(i, (a.tower ? cast.card->ranked_crown_damage
+                                   : expert::damage(id, s) * (a.building && id == Earthquake.id ? 3.5 : 1.)) /
+                              waves);
                 if (id == Freeze.id ||
                     (!a.tower && (id == Zap.id || id == Snowball.id || expert::rolling(id)))) {
                     if (!a.building && expert::rolling(id))
@@ -372,7 +645,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
         }
         int fell[2]{};
-        for (int i = 0; i < int(f.size()); ++i) {
+        const int present = int(f.size());
+        for (int i = 0; i < present; ++i) {
             auto& a = f[i];
             a.p = pos[i];
             if (a.hp <= 0)
@@ -385,15 +659,32 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     out.early[side] += lost;
                 out.first[side] = std::min(out.first[side], until);
                 if (a.king)
-                    a.damage = 187.;
+                    a.damage = 173.;
                 if (a.hp <= damage[i]) {
                     fell[side] += a.king ? 3 : 1;
                     for (auto& k : f)
                         if (k.king && k.own == a.own)
-                            k.damage = 187.;
+                            k.damage = 173.;
                 }
             }
-            a.hp -= damage[i];
+            if (stun[i] && !a.tower) {
+                a.ready = std::max(a.ready, until + .4);
+                a.strikes = 0;
+                a.run = 0.;
+            }
+            if (snare[i])
+                a.slowed = until + 2.;
+            a.shield = std::max(0., a.shield - damage[i]);
+            a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
+            if (a.hp <= 0. && a.spawn != Spawn::none)
+                release(f, a, until);
+        }
+        if (f.size() > damage.size()) {
+            damage.resize(f.size());
+            hits.resize(f.size());
+            stun.resize(f.size());
+            snare.resize(f.size());
+            pos.resize(f.size());
         }
         out.end = until;
         lead += fell[0] - fell[1];
