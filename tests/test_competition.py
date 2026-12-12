@@ -28,6 +28,9 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(len({game["schedule_id"] for game in pr + formal}), 600)
         self.assertEqual(Counter(game["opponent"] for game in pr), dict.fromkeys(GATES, 24))
         self.assertEqual(Counter(game["opponent"] for game in formal), dict.fromkeys(GATES, 76))
+        self.assertEqual(Counter((row["opponent"], row["category"]) for row in pr),
+                         {(gate, category): games for gate in GATES
+                          for category, games in (("mirror", 8), ("cross", 16))})
         pairs = Counter()
         for first, second in zip((pr + formal)[::2], (pr + formal)[1::2]):
             self.assertEqual(first["deck_ids"], second["deck_ids"])
@@ -40,6 +43,19 @@ class ScheduleTests(unittest.TestCase):
         practice = schedule.s1_schedule(DECKS, GATES, COMMIT, salt=SALT, local=True)
         self.assertTrue(all(10001 <= row["seed"] < 61001 for row in practice))
         self.assertTrue(all(row["seed"] >= 61001 for row in pr + formal))
+
+    def test_six_anchor_fast_sample_keeps_pairs_and_covers_eighteen_decks(self):
+        for index in range(32):
+            pr = schedule.s1_schedule(DECKS, GATES, f"{index:040x}", salt=SALT, local=True)
+            fast = schedule.s1_fast_sample(pr)
+            self.assertEqual(len(fast), 24)
+            self.assertEqual(fast, schedule.s1_fast_sample(pr))
+            self.assertEqual(Counter((row["opponent"], row["category"]) for row in fast),
+                             {(gate, category): 2 for gate in GATES for category in ("mirror", "cross")})
+            self.assertEqual(len({d for row in fast for d in row["deck_ids"]}), 18)
+            pairs = {row["schedule_id"]: (row, second) for row, second in zip(pr[::2], pr[1::2], strict=True)}
+            for first, second in zip(fast[::2], fast[1::2], strict=True):
+                self.assertEqual((first, second), pairs[first["schedule_id"]])
 
     def test_s2_preserves_challenger_slots_and_covers_s1_gauntlet(self):
         pr = schedule.s2_schedule(DECKS, GATES, COMMIT, salt=SALT, duel_gates=GATES)
@@ -103,8 +119,55 @@ class RatingTests(unittest.TestCase):
         self.assertLess(result["pro"]["rating"], result["pro"]["high"])
         self.assertNotIn("off-graph", result)
 
+    def test_historical_archive_reproduces_ratings_and_reanchored_intervals(self):
+        archive = anchors.s1_legacy_anchors()
+        official = anchors.load_anchors()
+        matchups = archive["calibration"]["matchups"]
+        games = [(*pair.split("/"), score) for pair, counts in matchups.items()
+                 for outcome, score in (("loss", 0), ("draw", .5), ("win", 1))
+                 for _ in range(counts.get(outcome, 0))]
+        self.assertEqual(len(games), 3600)
+        old = rating.fit_rating(games, reference="weak")
+        new = rating.fit_rating(games, reference="strong", keep_samples=True)
+        self.assertEqual((new["strong"]["rating"], new["strong"]["low"], new["strong"]["high"]), (0, 0, 0))
+        self.assertEqual(new["strong"]["samples"], [0] * 200)
+        self.assertEqual(sorted(old, key=lambda k: old[k]["rating"]), sorted(new, key=lambda k: new[k]["rating"]))
+        for entry, migrated in zip(archive["anchors"], official["anchors"], strict=True):
+            name = entry["id"]
+            self.assertEqual(entry["rating"], round(old[name]["rating"], 4))
+            self.assertEqual(migrated["rating"], round(old[name]["rating"] - old["strong"]["rating"], 4))
+            self.assertEqual(migrated["calibration_ci"], [round(new[name][side], 4) for side in ("low", "high")])
+        for pair in matchups:
+            a, b = pair.split("/")
+            old_difference = old[a]["rating"] - old[b]["rating"]
+            new_difference = new[a]["rating"] - new[b]["rating"]
+            self.assertAlmostEqual(old_difference, new_difference, places=3)
+            self.assertAlmostEqual(rating._probability(old_difference / rating.SCALE),
+                                   rating._probability(new_difference / rating.SCALE), places=6)
+        scores = [("strong", 0), ("mid", .5), ("weak", 1)]
+        legacy = rating.fixed_rating(scores, {name: row["rating"] for name, row in old.items()})
+        updated = rating.fixed_rating(scores, {**{row["id"]: row["rating"] for row in official["anchors"]},
+                                               "expert": None})
+        self.assertAlmostEqual(updated, legacy - old["strong"]["rating"], places=3)
+
 
 class AnchorTests(unittest.TestCase):
+    def test_candidate_adds_5400_games_without_changing_the_3600_original_assignments(self):
+        with patch.object(anchors, "anchor_opponent", side_effect=lambda entry, **_: (None, {"official": entry["id"]})):
+            old_config, _, original = anchors.calibration_schedule(schedule.S1)
+            new_config, _, candidate = anchors.calibration_schedule(schedule.S1, candidate=True)
+            _, _, pilot = anchors.calibration_schedule(schedule.S1, candidate=True, pilot=True)
+        names = {row["id"] for row in old_config["anchors"]}
+        pairs = [tuple(sorted(b[1]["official"] for b in job[0])) for job in candidate]
+        self.assertEqual(len(pairs), 9000)
+        self.assertEqual(len(set(pairs)), 15)
+        self.assertEqual(set(Counter(pairs).values()), {600})
+        self.assertEqual(original, [job for pair, job in zip(pairs, candidate, strict=True) if set(pair) <= names])
+        self.assertEqual(new_config["reference"], "strong")
+        self.assertEqual({row["id"] for row in new_config["anchors"] if row["rating"] is None}, {"expert", "master"})
+        self.assertEqual(len(pilot), len(candidate))
+        self.assertNotEqual([row[2] for row in pilot], [row[2] for row in candidate])
+
     def test_calibration_runs_full_round_robin_and_freezes_versions(self):
         config = {"schema": "cr.anchors.v1", "salt": "test", "reference": "weak",
                   "anchors": [{"id": tier, "package": f"bots/{tier}", "rating": None}

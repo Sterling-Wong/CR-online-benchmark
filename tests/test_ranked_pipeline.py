@@ -44,6 +44,7 @@ class RankedPipelineTests(unittest.TestCase):
         self.enterContext(patch("engine.runtime.runtime_identity", return_value={"fixture": True}))
         self.enterContext(patch("referee.evaluate.run_worker", side_effect=self.fake_worker))
         self.enterContext(patch("referee.competition.load_anchors", side_effect=self.anchor_config_fixture))
+        self.enterContext(patch("referee.competition.cross_season_anchors", side_effect=self.cross_season_fixture))
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], stderr=subprocess.STDOUT).decode().strip()
@@ -95,6 +96,11 @@ class RankedPipelineTests(unittest.TestCase):
                 files, _ = anchor_opponent(entry)
                 entry["sha256"] = packages.inspect(files)["sha256"]
         return config
+
+    def cross_season_fixture(self, config):
+        scores = config["cross_season_ratings"]
+        return {entry["id"]: {**entry, "rating": scores[entry["id"]]}
+                for entry in self.anchor_config_fixture(S1)["anchors"]}
 
     def fake_worker(self, attempt):
         spec = json.loads((attempt / "job.json").read_bytes())["spec"]
@@ -234,7 +240,7 @@ class RankedPipelineTests(unittest.TestCase):
         self.assertEqual(first["rank"], 1)
         self.assertEqual(second["rank"], 1)
         self.assertEqual(overall["rank"], 1)
-        self.assertEqual(overall["rating"], (first["rating"] + second["rating"]) / 2)
+        self.assertEqual(overall["rating"], (first["overall_rating"] + second["rating"]) / 2)
         for board, games in ((first, 600), (second, 300), (overall, 900)):
             self.assertEqual(board["wins"] + board["losses"] + board["draws"], games)
         self.assertEqual(len(second["lineup"]), 5)

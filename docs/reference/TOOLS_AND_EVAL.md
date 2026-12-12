@@ -30,14 +30,16 @@
 
 ## 二、官方陪练基线（测试、诊断与定标）
 
-仓库内置 4 位与参赛者走同一公开协议的官方陪练，均可直接作为 `play.py --bot-b <目录>` 的对手：
+以下官方 BOT 均可作为 `play.py --bot-b <目录>` 的对手。S1 以原版 Strong 为零点，S2 表内分数沿用历史口径。
 
 | 陪练 | 目录 | S1 锚点 BT 分 | S2 决斗锚点 BT 分 | 定位 |
 | --- | --- | ---: | ---: | --- |
-| `weak` | `bots/weak` | `0.0`（零点） | `-93.2`（`weak-duel`） | 入门手写 C++，全平台固定零点 |
-| `mid` | `bots/mid` | `+206.9` | `+212.9`（`mid-duel`） | 中档手写 C++；`check.py --smoke` 默认对手 |
-| `strong` | `bots/strong` | `+444.1` | `+490.9`（`strong-duel`） | 强档手写 C++ 参照 |
-| `PPO_BASIC_128` | `bots/moonlight_ppo_basic_128` | `+607.8` | `+497.7`（`ppo-duel`） | 强化学习 ONNX 参照模型 |
+| `weak` | `bots/weak` | `−444.1` | `-93.2`（`weak-duel`） | 入门手写 C++ |
+| `mid` | `bots/mid` | `−237.2` | `+212.9`（`mid-duel`） | 中档手写 C++；`check.py --smoke` 默认对手 |
+| `strong` | `bots/strong` | `0.0`（零点） | `+490.9`（`strong-duel`） | 强档手写 C++ 参照 |
+| `expert`（候选） | `bots/expert` | 待定标 | — | 公开事件记牌估费与战术选点 |
+| `master`（候选） | `bots/master` | 待定标 | — | 短期推演落点与对手应对 |
+| `PPO_BASIC_128` | `bots/moonlight_ppo_basic_128` | `+163.8` | `+497.7`（`ppo-duel`） | 强化学习 ONNX 参照模型 |
 
 > 官方陪练仅用于**开发测试、策略诊断与实力定标**，不代表正式赛程与赛季决赛中的未知对手分布。优化时请面向目标赛季全卡组、双席位与通用对抗能力，避免针对固定陪练行为过拟合。
 
@@ -55,6 +57,18 @@
 
 默认输出目录为 `.runtime/challenge/<season>/<包名>/<包sha256>/`，生成 `summary.md`、`match-ids.json` 与 `matches/<match_id>/{receipt.json, replay.json.gz}`。**对比不同迭代时建议显式指定 `--output .runtime/exp/<版本名>`**，保留各版结果便于横向复盘。
 
+S1 表中的默认对手是四位已定标陪练。使用 `--candidate` 可切换到六锚点赛程，保持总局数不变。
+
+```bash
+python workspace/challenge.py "$pkg" --candidate --fast --workers 2
+```
+
+- 快速档 24 局，从标准档成对抽样。每锚点各 4 局（1 对镜像和 1 对跨卡组）。
+- 标准档 144 局，每锚点各 24 局（8 镜像和 16 跨卡组），合计覆盖 24 套牌。
+- 全量档 600 局，每锚点各 100 局，保留标准档并补齐 24 组镜像及 276 组无序跨卡组组合，每组打两席。
+
+候选锚点会出现在分对手战绩中，估分只使用已定标对手。快速档每个对手只有 4 局，牌组覆盖按所有对手合计。横评最终验收至少做一次有效快速档，推荐标准档。
+
 本地测强绑定作品包摘要和练习种子。线上 PR 资格赛绑定提交 commit 和线上种子，S2 还可从在榜作品中选守门员。合并后复用资格赛回执并补赛，按全图联合拟合更新正式榜。赛程见 [S2 赛季说明](../../seasons/s2-deckbuild/README.md#二赛程与对手构成)。
 
 ### 2. 版本 A/B 对照与防误判要点
@@ -63,12 +77,12 @@
     ```bash
     python workspace/arena.py "$pkg" --opponent .runtime/scratch/v_prev --pairs 6 --mirror --workers 2
     ```
-  - 也可一次指定多位官方陪练别名（`weak`、`mid`、`strong`、`ppo`，默认 `mid strong ppo` 每位 `4` 组共 `24` 局对称赛；S2 自动加载对应官方 5 套决斗阵容），快速填补 `--fast` 与 144 局标准档之间的评测空档：
+  - 也可一次指定多位官方陪练别名（`weak`、`mid`、`strong`、`ppo`，S1 候选另可选 `expert`、`master`，默认 `mid strong ppo` 每位 `4` 组共 `24` 局对称赛；S2 自动加载对应官方 5 套决斗阵容），快速填补 `--fast` 与 144 局标准档之间的评测空档：
     ```bash
     python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2
     ```
 - **正确解读 `summary.md`**：
-  - **警惕小样本与正则化偏差**：`challenge.py` 用 `fixed_rating` 估算 BT 分并对每个对手加 1 局虚拟和局（`+0.5/1`）；`--fast` 虽已分层覆盖全部官方锚点，但单对手仅 2–6 局，单次波动仍较大，重大架构定版与最终验收仍应以标准档（144 / 120 局）为准。
+  - **警惕小样本与正则化偏差**：`challenge.py` 用 `fixed_rating` 估算 BT 分并对每个对手加 1 局虚拟和局（`+0.5/1`）；`--fast` 虽已分层覆盖全部官方锚点，但单对手仅 2–6 局，单次波动仍较大，重大架构定版和最终验收推荐使用标准档（144 / 120 局）。
   - **综合看 5 类诊断指标**：分对手胜平负、最弱 3 套卡组（或 S2 阵容槽位）胜率、圣水溢出占比（满 10 费决策步占比）、技能可用未释放步数、以及延迟分布（`P50 / P95 / Max ms` 与 `timeouts`）。建议把实测延迟留足云端余量（C++ P95 控制在 `15 ms` 内，ONNX 中位 `< 50 ms`）。
   - **结合负局回放定位根因**：直接把 `summary.md` 中列出的最弱卡组负局 `.json.gz` 传给 `inspect_replay.py`，检查破塔前后的出牌、技能与残血信息。
 

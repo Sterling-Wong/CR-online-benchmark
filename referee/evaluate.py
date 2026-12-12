@@ -241,7 +241,7 @@ def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RU
 
 
 
-def evaluate_many(jobs, *, workers=2, container_compiler=False, **kwargs):
+def evaluate_many(jobs, *, workers=2, container_compiler=False, stable_compiler=False, **kwargs):
     """Evaluate jobs in parallel with one C++ compilation per package per round.
 
     Jobs are (inputs, deck_ids, seed) or add a fourth dict with per-match
@@ -263,9 +263,12 @@ def evaluate_many(jobs, *, workers=2, container_compiler=False, **kwargs):
         if any(v.get("track") == "code" for v in prepared.versions.values()):
             prepared.compiler = compiler_identity(local=prepared.local_compiler, image=kwargs.get("compiler_image", COMPILER_TAG))
 
+        if stable_compiler and prepared.local_compiler:
+            raise ValueError("stable compiler identity requires an isolated compiler")
+        if (stable_compiler or bundle) and prepared.compiler:
+            prepared.compiler_fingerprint = prebuild.compiler_fingerprint(prepared.compiler)
+
         if bundle:
-            if prepared.compiler:
-                prepared.compiler_fingerprint = prebuild.compiler_fingerprint(prepared.compiler)
             restored = prebuild.restore(Path(bundle), prepared.versions.values(),
                                         prepared.compiler_fingerprint, prepared.folder)
             if restored is not None:

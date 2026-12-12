@@ -1,0 +1,165 @@
+"""Exercise both S1 candidate anchors with synthetic public wire observations."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from referee.protocol import PROTOCOL, SeatProtocol, validate_action
+from tests.test_protocol import public_view
+from workspace.sdk.cr_benchmark import COLS, ROWS, encode_message
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCKER = os.environ.get("CR_TEST_DOCKER") == "1"
+
+
+def grid_y(seat, row):
+    return row if seat == 0 else ROWS - 1 - row
+
+
+def point(seat, x, y):
+    return [x, y if seat == 0 else ROWS * 1000 - y]
+
+
+def visible(seat, *, elixir=8.0, enemy_left_hp=4858):
+    source = public_view(seat)
+    source["tick"] = 4900
+    source["phase"] = "overtime"
+    source["time"] = {"remaining_ms": 55000, "elapsed_ms": 245000, "elixir_multiplier": 3}
+    source["entities"] = []
+    source["players"][seat]["ability_runtime_states"] = []
+    source["action_mask"] = dict(
+        hand_slots=[False] * 4, ability_sources=[], placement_masks={},
+        reasons={"effective_elixir": elixir, "reserved_elixir": 0.0},
+    )
+    for owner in (0, 1):
+        own = owner == seat
+        for index, (name, x) in enumerate((("king", 9000), ("princess_left", 3500),
+                                           ("princess_right", 14500))):
+            base = 7728 if index == 0 else 4858
+            y = 3000 if index == 0 else 6500
+            source["towers"].append(dict(
+                entity_id=3 * owner + index, owner=owner, active=True, tower_kind=name,
+                position=point(seat, x, y if own else 32000 - y),
+                hitpoints=enemy_left_hp if not own and index == 1 else base, max_hitpoints=base,
+            ))
+    return source
+
+
+def placement(source, seat, slot, card, cost, cells, *, visible_card=None):
+    allowed = {(col, grid_y(seat, row)) for col, row in cells}
+    source["action_mask"]["hand_slots"][slot] = True
+    source["action_mask"]["placement_masks"][str(slot)] = {
+        "row_major": [[(col, row) in allowed for col in range(COLS)] for row in range(ROWS)],
+        "visible_card_id": visible_card or card, "effective_card_id": card,
+        "effective_cost": cost, "form_code": 0,
+    }
+
+
+def unit(seat, own, entity_id, name, x, y, hp):
+    return dict(entity_id=entity_id, owner=seat if own else 1 - seat, name=name,
+                position=point(seat, x, y), hitpoints=hp, max_hitpoints=hp,
+                entity_kind="character")
+
+
+@unittest.skipUnless(DOCKER or shutil.which("g++"), "requires g++ or CR_TEST_DOCKER=1")
+class S1CppAnchorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        cls.binaries = {}
+        for name in ("expert", "master"):
+            binary = Path(directory.name) / name
+            command = [sys.executable, "workspace/cpp/build.py", f"bots/{name}", "--output", str(binary)]
+            if not DOCKER:
+                command.append("--local")
+            subprocess.run(command, cwd=ROOT, check=True, timeout=60, capture_output=True)
+            cls.binaries[name] = binary
+
+    def observe(self, bot, seat, *sources):
+        protocol = SeatProtocol(seat)
+        observations = [protocol.observation(source) for source in sources]
+        messages = [
+            {"protocol": PROTOCOL, "type": "start", "seat": seat},
+            *({"protocol": PROTOCOL, "type": "observe", "observation": obs} for obs in observations),
+            {"protocol": PROTOCOL, "type": "end"},
+        ]
+        execution = subprocess.run(
+            [self.binaries[bot]], input=b"".join(map(encode_message, messages)),
+            capture_output=True, check=True, timeout=6,
+        )
+        ready, *result = [json.loads(line) for line in execution.stdout.splitlines()]
+        self.assertEqual(ready, {"protocol": PROTOCOL, "type": "ready"})
+        self.assertEqual(len(result), len(observations))
+        return [validate_action(message["action"], obs) for message, obs in zip(result, observations)]
+
+    def test_lethal_spell_through_mirror_slot_respects_mask_and_reserved_elixir(self):
+        for bot in self.binaries:
+            for seat in (0, 1):
+                with self.subTest(bot=bot, seat=seat):
+                    lethal = visible(seat, enemy_left_hp=80)
+                    placement(lethal, seat, 2, 28000000, 5, [(3, 25), (3, 15)], visible_card=28000006)
+                    pending = copy.deepcopy(lethal)
+                    pending["pending_actions"].append({
+                        "requested_tick": 4895, "expected_execution_tick": 4902, "status": "queued",
+                        "action": {"owner": seat, "kind": "play_card", "hand_slot": 2,
+                                   "target_grid": [3, grid_y(seat, 25)], "card_id": 28000006},
+                    })
+                    reserved = copy.deepcopy(lethal)
+                    reserved["action_mask"]["reasons"] = {"effective_elixir": 4., "reserved_elixir": 4.}
+                    actions = self.observe(bot, seat, reserved, pending, lethal)
+                    self.assertEqual(actions, [
+                        {"kind": "wait"}, {"kind": "wait"},
+                        {"kind": "play_card", "hand_slot": 2, "target_grid": [3, grid_y(seat, 25)]},
+                    ])
+
+    def test_air_defense_and_repeated_public_events(self):
+        for bot in self.binaries:
+            for seat in (0, 1):
+                with self.subTest(bot=bot, seat=seat):
+                    first = visible(seat, elixir=4.25)
+                    first["entities"] = [unit(seat, False, 36, "Balloon", 3600, 10500, 2650)]
+                    placement(first, seat, 1, 26000011, 4, [(3, 8)])
+                    placement(first, seat, 3, 26000014, 4, [(3, 8)])
+                    event = dict(owner=1 - seat, event_type="action_executed", card_id=26000006,
+                                 tick=first["tick"], data={"native_event_id": "crforge.enemy.1"})
+                    first["events"].append(event)
+                    second = copy.deepcopy(first)
+                    second["tick"] += 5
+                    second["events"] += [dict(event), dict(
+                        event, event_type="action_position_revealed", position=point(seat, 3500, 14000))]
+                    result = self.observe(bot, seat, first, second)
+                    self.assertEqual(result, [
+                        {"kind": "play_card", "hand_slot": 3, "target_grid": [3, grid_y(seat, 8)]},
+                    ] * 2)
+
+    def test_skill_needs_available_mask_and_cost(self):
+        for bot in self.binaries:
+            with self.subTest(bot=bot):
+                source = visible(0)
+                source["entities"] = [
+                    unit(0, True, 19, "KnightHero", 3500, 21900, 2400),
+                    unit(0, False, 20, "Knight", 3500, 22300, 2400),
+                    unit(0, False, 21, "Knight", 4500, 22900, 2500),
+                ]
+                ability = {"source_entity": 19, "ability_id": "Knight_hero_Ability",
+                           "available": True, "elixir_cost": 2.0, "charges": 1, "attributes": {}}
+                source["players"][0]["ability_runtime_states"] = [ability]
+                unmasked = copy.deepcopy(source)
+                source["action_mask"]["ability_sources"] = [19]
+                costly = copy.deepcopy(source)
+                costly["action_mask"]["reasons"]["effective_elixir"] = 1.75
+                self.assertEqual(self.observe(bot, 0, unmasked, costly, source), [
+                    {"kind": "wait"}, {"kind": "wait"},
+                    {"kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability"},
+                ])
+
+
+if __name__ == "__main__":
+    unittest.main()

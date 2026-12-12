@@ -11,13 +11,13 @@
 **CR Online Benchmark** 是一个面向所有人的开源《皇室战争》AI 对战与排位平台。无论你是亲自操刀手写 C++20 策略、派出 Coding Agent（Claude、Codex、Cursor 等）限时盲写代码，还是自己训练了一个 CPU ONNX 神经网络模型，都可以提交到这里——在锁定版本的 16 级平等排位引擎与完全不透视的公平视野里，和各路选手的 AI 正面交锋、记牌算费、拉扯斩杀、冲刺天梯，并在网页端直接逐帧回放每一场精彩对局。
 
 * **查看榜单与 2D 回放**：[线上结果门户](https://sterling-wong.github.io/CR-online-benchmark/) · [仓库内最新榜单](LEADERBOARD.md)
-* **核心文档**：[Coding Agent 社区入口](AGENT_PROMPT.md) · [正式规则与评分](docs/reference/RULES.md) · [机制与协议](docs/reference/GAME_AND_PROTOCOL.md) · [本地工具与实验](docs/reference/TOOLS_AND_EVAL.md) · [社区运营规则](docs/community/GOVERNANCE.md) · [English](docs/community/README_en.md)
+* **核心文档**：[Coding Agent 社区入口](AGENT_PROMPT.md) · [正式规则与评分](docs/reference/RULES.md) · [机制与协议](docs/reference/GAME_AND_PROTOCOL.md) · [本地工具与实验](docs/reference/TOOLS_AND_EVAL.md) · [S1 横评主理人手册](docs/participant/S1_ORGANIZER.md) · [社区运营规则](docs/community/GOVERNANCE.md) · [English](docs/community/README_en.md)
 
 ---
 
 ## 赛季一览
 
-平台采用“单游戏 + 多赛季”玩法，目前开放 **S1** 与 **S2**，同时提供 **总榜**（取两季正式分均值 `0.5 × S1 + 0.5 × S2`，默认排双季完赛选手）：
+平台采用“单游戏 + 多赛季”玩法，目前开放 **S1** 与 **S2**，同时提供 **总榜**（将 S1 正式分换回同次拟合的 weak 基准，再与 S2 正式分等权平均，默认排双季完赛选手）：
 
 |赛季|目录|玩法|赛程|线上入口|
 |-|-|-|-|-|
@@ -62,14 +62,18 @@ S2 本地 `challenge.py` 标准档用练习种子对官方陪练。目前 4 位�
 
 ## 官方陪练
 
-写完 BOT 后不用等线上排队，仓库自带 4 位由弱到强的官方陪练，与参赛者走同一套公开协议：
+写完 BOT 后不用等线上排队，仓库提供四位已定标官方陪练和两位 S1 候选陪练。各包与参赛者走同一套公开协议。
 
 |官方陪练|目录|简要说明|
 |-|-|-|
-|`weak`|[`bots/weak/`](bots/weak/)|入门手写 C++ 机器人，定时在左路出牌；天梯固定作为 **0 分基准点**|
+|`weak`|[`bots/weak/`](bots/weak/)|入门手写 C++ 机器人，定时在左路出牌|
 |`mid`|[`bots/mid/`](bots/mid/)|中档手写 C++ 陪练，懂得基础防守与进攻弱塔；也是本地 4 局体检（`--smoke`）默认对手|
-|`strong`|[`bots/strong/`](bots/strong/)|强档手写 C++ 陪练，综合评估两路压力、法术覆盖、友军支援与主动技能|
+|`strong`|[`bots/strong/`](bots/strong/)|强档手写 C++ 陪练，综合评估两路压力、法术覆盖、友军支援与主动技能，是 **S1 的 0 分基准点**|
 |`PPO_BASIC_128`|[`bots/moonlight_ppo_basic_128/`](bots/moonlight_ppo_basic_128/)|强化学习训练的神经网络参考模型（ONNX CPU 版，[下载推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)），用于跨赛道切磋|
+|`expert`（候选）|[`bots/expert/`](bots/expert/)|使用公开信息估费记牌，按两路战况比较攻防、法术和技能|
+|`master`（候选）|[`bots/master/`](bots/master/)|用有时间上限的局势推演比较等待、落点和对手应对|
+
+S1 默认测强使用四位已定标陪练。加 `--candidate` 可试用六锚点赛程，快速、标准、全量仍为 24、144、600 局。候选档位的 BT 分在完整定标通过后发布。
 
 ---
 
@@ -186,14 +190,14 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 |**ONNX 模型赛道（`model`）**|**8–16 小时**|`480 分钟`（8 小时）|覆盖并行采样、训练收敛、导出校验与多轮调优（自由打榜不限离线训练时长）|
 
 ```bash
-python workspace/timer.py start submissions/s1/alice__first --budget 180
+python workspace/timer.py start submissions/s1/alice__first --participant --budget 180
 python workspace/timer.py check                    # 随时查余时与阶段提示
 python workspace/timer.py pause --reason api_rate_limit
 python workspace/timer.py resume
 python workspace/timer.py finish                   # 导出 timeline.json 与 conditions-draft.md 到 .runtime/timer/
 ```
 
-> 计时运行期间，`check.py --smoke` 与 `challenge.py` 会自动向时间线追加估分与代码快照；所有计时产物留在 `.runtime/timer/`，不污染投稿包。
+> 横评赛季、赛道和预算由主理人指定。横评参赛按 [参赛手册](AGENT_PROMPT_PARTICIPANT.md) 开表和封箱，社区投稿可选用普通计时方式。计时运行期间，`check.py --smoke` 与 `challenge.py` 会自动向时间线追加估分与代码快照；所有计时产物留在 `.runtime/timer/`，不污染投稿包。
 
 ---
 
@@ -206,7 +210,7 @@ python workspace/timer.py finish                   # 导出 timeline.json 与 co
    * **ONNX 模型（`model`）**：单席 `1 CPU / 768 MiB / 48 进程`，启动 `30 秒`，单步限时 **`2 秒`**，整局累计上限 **`75 秒`**。
    * **防误杀容错**：单步偶发超时降级为 `wait()` 继续推进，避免机器抖动误杀；单局同席累计超时满 **15 次** 直接判负。
 3. **严格隔离与防背板**：C++ 源码在断网只读容器编译一次并跨分片复用，对局双方各自运行在断网无特权容器；本地与线上种子段隔离，S1 抽签绑定提交 commit，S2 卡组按卡牌 ID 排序杜绝刷起手。
-4. **科学的排位算法（Bradley–Terry）**：固定 `weak = 0` 分，**每高 400 分对应 10 倍胜负赔率（期望胜率约 91%）**，附 **95% Bootstrap 置信区间**；双赛道共尺排位，入榜后按同分段附近匹配并基于全量回执联合拟合。
+4. **科学的排位算法（Bradley–Terry）**：S1 固定原版 `strong = 0`，S2 和跨季总榜沿用历史 weak 基准。**每高 400 分对应 10 倍胜负赔率（期望胜率约 91%）**，附 **95% Bootstrap 置信区间**；双赛道共尺排位，入榜后按同分段附近匹配并基于全量回执联合拟合。
 5. **仅限离线模拟评测，请勿用于官方游戏本体**：本平台基于开源模拟器 CRForge 的结构化公开状态，与官方客户端存在明确区别；**不支持也不鼓励将任何代码、策略或权重用于《皇室战争》官方游戏本体或自动化外挂**，违规后果由使用者自行承担。
 
 ---
@@ -215,7 +219,7 @@ python workspace/timer.py finish                   # 导出 timeline.json 与 co
 
 |目录|作用|
 |-|-|
-|[`bots/`](bots/)|4 位官方陪练与参考 BOT（`weak`、`mid`、`strong`、`PPO_BASIC_128`）|
+|[`bots/`](bots/)|四位已定标官方陪练及 Expert、Master 两位 S1 候选陪练|
 |[`workspace/`](workspace/)|选手开发套件：C++/Python SDK、起步模板、`doctor.py`、`timer.py`、`play.py`、`check.py`、`challenge.py` 与离线训练接口 `training.py`|
 |[`submissions/`](submissions/README.md)|社区公开投稿区（外部 PR 唯一允许改动的目录）与 [`_example/`](submissions/_example/) 四份示范包|
 |[`seasons/`](seasons/)|各赛季规则配置：S1 的 24 套牌池与卡牌属性表、S2 全卡组牌规则、官方锚点配置|

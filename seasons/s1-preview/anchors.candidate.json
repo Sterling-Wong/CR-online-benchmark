@@ -1,0 +1,59 @@
+{
+  "schema": "cr.anchors.v1",
+  "salt": "cr-benchmark-16.635.8-s1.v1",
+  "reference": "strong",
+  "rating_basis": "s1-strong-v2",
+  "anchors": [
+    {
+      "calibration_ci": [
+        -481.7381,
+        -412.3262
+      ],
+      "id": "weak",
+      "package": "bots/weak",
+      "rating": -444.0733,
+      "sha256": "8cef8459fdbd6978be9c9a29c25e57375dfd9e010fadf20fe665d1b1c0b6da8e"
+    },
+    {
+      "calibration_ci": [
+        -265.3841,
+        -211.6005
+      ],
+      "id": "mid",
+      "package": "bots/mid",
+      "rating": -237.1903,
+      "sha256": "ef3f90eb9c22e5556297957bab063f8ae5b5fb1ebbe3131c90cfd113792f715c"
+    },
+    {
+      "calibration_ci": [
+        0.0,
+        0.0
+      ],
+      "id": "strong",
+      "package": "bots/strong",
+      "rating": 0.0,
+      "sha256": "8fb1f4fe5f393827f00960e0a5352f1df3780f712acfcaf9f63bcb1b60213754"
+    },
+    {
+      "calibration_ci": [
+        139.3523,
+        194.8208
+      ],
+      "id": "moonlight_ppo_basic_128",
+      "package": "bots/moonlight_ppo_basic_128",
+      "rating": 163.7555,
+      "sha256": "02c1cad5b63f802f00910b76cf2ecd636b2ebef95714e5bbda5486f2569ed221"
+    },
+    {
+      "id": "expert",
+      "package": "bots/expert",
+      "rating": null
+    },
+    {
+      "id": "master",
+      "package": "bots/master",
+      "rating": null
+    }
+  ],
+  "legacy_s1_offset": 444.07330442322854
+}

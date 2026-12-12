@@ -95,6 +95,9 @@ class StagePublicationTests(unittest.TestCase):
         boards = portal.leaderboard(self.published)
         entry, = boards["s1"]
         self.assertEqual((entry["wins"], entry["losses"], entry["draws"]), (450, 150, 0))
+        self.assertIsNone(entry["rating"])
+        self.assertIsNone(entry["rank"])
+        self.assertIn("strong", entry["calibration_reason"])
         self.assertIsNone(boards["overall"][0]["rank"])
 
         for pr, slug in [(2, "alice__superseded"), (3, "alice__demo")]:
@@ -114,7 +117,8 @@ class StagePublicationTests(unittest.TestCase):
         boards = json.loads((out / "leaderboard.json").read_bytes())
         final, = boards["overall"]
         self.assertEqual(final["rank"], 1)
-        self.assertEqual(final["rating"], (final["s1"]["rating"] + final["s2"]["rating"]) / 2)
+        self.assertEqual(final["rating"], (final["s1"]["overall_rating"] + final["s2"]["rating"]) / 2)
+        self.assertIn("weak", final["calibration_reason"])
         self.assertLess(final["low"], final["rating"])
         self.assertGreater(final["high"], final["rating"])
         lineup = final["s2"]["lineup"]

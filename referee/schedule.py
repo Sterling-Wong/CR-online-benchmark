@@ -1,6 +1,8 @@
 """Deterministic practice, qualification and full-season match schedules."""
 import hashlib
 import random
+from collections import defaultdict
+from functools import lru_cache
 
 from .deckbuild import S1, S2
 
@@ -19,10 +21,11 @@ def _series(opponent, pairs, rand, *, season, phase, category, index, local):
     series = f"{season}-{phase}-{category}-{index:02}"
     for pair, (a, b) in enumerate(pairs):
         seed = _seed(rand, local)
+        target = _at(opponent, pair) if isinstance(opponent, tuple) else opponent
         # S1 exchanges the decks held by the two bots while balancing the
         # physical seats. S2 keeps each bot's own deck and only switches seats.
         for seat, seats in enumerate(([a, b], [a, b] if season == S1 else [b, a])):
-            yield {"opponent": opponent, "deck_ids": seats, "challenger_seat": seat,
+            yield {"opponent": target, "deck_ids": seats, "challenger_seat": seat,
                    "seed": seed, "series": series, "phase": phase, "category": category,
                    "schedule_id": f"{series}-{pair:02}-{seat}"}
 
@@ -57,12 +60,17 @@ def s1_schedule(deck_ids, gates, commit_sha, *, salt, local=False, neighbors=(),
     rounds = list(_rounds(deck_ids))
     games = []
     if stage == "pr":
+        def targets(slot):
+            if len(gates) == 6:
+                return tuple(gates[slot:]) + tuple(gates[:slot])
+            return _at(gates, slot)
+
         for slot in range(2):
             pairs = [(d, d) for d in deck_ids[12 * slot:12 * (slot + 1)]]
-            games.extend(_series(_at(gates, slot), pairs, rand, season=S1,
+            games.extend(_series(targets(slot), pairs, rand, season=S1,
                                  phase=stage, category="mirror", index=slot, local=local))
         for slot, index in enumerate(sorted(anchor_rounds), start=2):
-            games.extend(_series(_at(gates, slot), rounds[index], rand, season=S1,
+            games.extend(_series(targets(slot), rounds[index], rand, season=S1,
                                  phase=stage, category="cross", index=index, local=local))
     else:
         pairs = [pair for index, block in enumerate(rounds) if index not in anchor_rounds
@@ -73,6 +81,41 @@ def s1_schedule(deck_ids, gates, commit_sha, *, salt, local=False, neighbors=(),
                                  rand, season=S1, phase=stage, category="cross",
                                  index=index, local=local))
     return games
+
+
+def s1_fast_sample(rows):
+    """Select one mirror and one cross pair per anchor with maximal deck coverage."""
+    deck_bits = {deck: 1 << i for i, deck in enumerate(sorted({d for r in rows for d in r["deck_ids"]}))}
+    groups = defaultdict(list)
+    for first, second in zip(rows[::2], rows[1::2], strict=True):
+        a, b = first["deck_ids"]
+        groups[first["category"], first["opponent"]].append((deck_bits[a] | deck_bits[b], (first, second)))
+    # Cross pairs consume two cards each. Choose the more constrained mirrors
+    # after cross pairs so each independent set of mirror candidates can avoid
+    # the occupied cards. Keep only a deck-set key in the search cache.
+    buckets = [groups[key] for key in sorted(groups)]
+    upper = [0] * (len(buckets) + 1)
+    for index in range(len(buckets) - 1, -1, -1):
+        upper[index] = upper[index + 1] + buckets[index][0][0].bit_count()
+
+    @lru_cache(maxsize=None)
+    def choose(index, used, target):
+        if index == len(buckets):
+            return () if used.bit_count() >= target else None
+        bucket = buckets[index]
+        for choice, (mask, _) in enumerate(bucket):
+            new_used = used | mask
+            if new_used.bit_count() + upper[index + 1] >= target:
+                suffix = choose(index + 1, new_used, target)
+                if suffix is not None:
+                    return (choice, *suffix)
+        return None
+
+    for target in range(upper[0], -1, -1):
+        choices = choose(0, 0, target)
+        if choices is not None:
+            return [row for bucket, choice in zip(buckets, choices, strict=True) for row in bucket[choice][1]]
+    raise ValueError("no fast sample from the supplied S1 schedule")
 
 
 def s1_neighbors(standings, estimate, *, exclude=()):

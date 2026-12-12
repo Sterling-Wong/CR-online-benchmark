@@ -125,6 +125,8 @@ def fit_rating(games, *, reference="weak", bootstrap=200, keep_samples=False, se
         result[name] = {"rating": rating,
                         "low": values[int((bootstrap - 1) * 0.025)] if values else None,
                         "high": values[math.ceil((bootstrap - 1) * 0.975)] if values else None}
+        if name == reference:
+            result[name].update(low=0.0, high=0.0)
         if keep_samples:
             result[name]["samples"] = intervals[name]
     return result

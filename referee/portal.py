@@ -123,7 +123,7 @@ def resolve_official_history(matches, official_versions):
     return [{**match, "bots": [resolve(bot) for bot in match["bots"]]} for match in matches]
 
 
-def official_benchmarks():
+def official_benchmarks(*, candidate=False):
     """Frozen calibration rows are visual references and never occupy participant ranks."""
     from .anchors import load_anchors
     from .records import ROOT
@@ -131,12 +131,24 @@ def official_benchmarks():
     seasons = {}
     for key, season in (("s1", PREVIEW_SEASON), ("s2", "s2-deckbuild")):
         rows = []
-        for anchor in load_anchors(season)["anchors"]:
+        config = load_anchors(season)
+        anchors = config["anchors"]
+        if candidate and key == "s1":
+            covered = {row["id"] for row in anchors}
+            anchors += [row for row in load_anchors(season, candidate=True)["anchors"] if row["id"] not in covered]
+        weak = next((row["rating"] for row in anchors if row["id"] == "weak"), None)
+        for anchor in anchors:
             package = anchor["package"]
-            meta = json.loads((ROOT / package / "meta.json").read_bytes())
+            path = ROOT / package / "meta.json"
+            if anchor["rating"] is None and not path.is_file():
+                continue
+            meta = json.loads(path.read_bytes())
             low, high = anchor.get("calibration_ci", [None, None])
+            value = anchor["rating"]
             rows.append({"id": package.split("/")[-1], "name": meta["name"], "track": meta["track"],
-                         "rating": anchor["rating"], "low": low, "high": high})
+                         "rating": value, "low": low, "high": high,
+                         "rating_basis": config["rating_basis"], "candidate": value is None,
+                         "overall_rating": value - weak if key == "s1" and None not in (value, weak) else value})
         seasons[key] = rows
     return seasons
 
@@ -144,7 +156,7 @@ def official_benchmarks():
 def html_data(season, matches, jobs, entries, boards=None):
     data = {
         "season": season, "title": SEASONS[season], "matches": matches, "operations": entries,
-        "leaderboard": boards or {}, "benchmarks": official_benchmarks(),
+        "leaderboard": boards or {}, "benchmarks": official_benchmarks(candidate=True),
         "versions": [
             {**job, "id": bot_id(job) if job.get("slug") else None} for job in jobs
         ],
@@ -153,11 +165,14 @@ def html_data(season, matches, jobs, entries, boards=None):
     return json.dumps(data, ensure_ascii=False, allow_nan=False).replace("<", r"\u003c")
 
 
-def _fit_id(bot):
+def _fit_id(bot, s1_strong_sha=None):
     # Distinct submissions and immutable versions stay distinct in the rating graph.
     identity = bot_id(bot)
     if identity == "official:weak":
         return identity
+    if (s1_strong_sha is not None and identity in ("official:strong", "digest:" + s1_strong_sha)
+            and bot["sha256"] == s1_strong_sha):
+        return "official:strong"
     return f"{identity}@{bot['sha256']}"
 
 
@@ -222,6 +237,11 @@ def _lineup_profile(version, own_matches):
 
 def _season_board(runtime, season, series, bootstrap):
     from . import rating, records
+    from .anchors import S1_BASIS, S2_BASIS, s1_legacy_anchors
+
+    s1 = season == PREVIEW_SEASON
+    strong_sha = (next(row["sha256"] for row in s1_legacy_anchors()["anchors"] if row["id"] == "strong")
+                  if s1 else None)
 
     active = {}
     graph = []
@@ -251,31 +271,57 @@ def _season_board(runtime, season, series, bootstrap):
             seat = row["challenger_seat"]
             score = rating.seat_score(receipt, seat)
             profiles[version_key].append((row, receipt, score))
-            a, b = map(_fit_id, receipt["spec"]["bots"])
+            a, b = (_fit_id(bot, strong_sha) for bot in receipt["spec"]["bots"])
             graph.append((a, b, score if seat == 0 else 1 - score))
 
-    estimates = rating.fit_rating(graph, reference="official:weak", bootstrap=bootstrap,
-                                  keep_samples=True, seed=int(season != PREVIEW_SEASON))
+    weak_id = "official:weak"
+    weak_ratings = {}
+    if s1:
+        estimates = rating.fit_rating(graph, reference="official:strong", bootstrap=bootstrap, keep_samples=True)
+        if weak_id not in estimates:
+            # A disconnected legacy component still supports its original weak-based total.
+            weak_ratings = rating.fit_rating(graph, reference=weak_id, bootstrap=bootstrap, keep_samples=True)
+    else:
+        estimates = rating.fit_rating(graph, reference=weak_id, bootstrap=bootstrap, keep_samples=True, seed=1)
     rows = []
     for version in active.values():
         identifier = bot_id(version)
-        estimate = estimates.get(_fit_id(version))
+        fit_id = _fit_id(version, strong_sha)
+        estimate = estimates.get(fit_id)
         scored = profiles[version["pr"], version["commit"]]
-        if estimate is None or not scored:
+        if not scored or (not s1 and estimate is None):
             continue
         count = _score_line()
         for _, _, score in scored:
             _score(count, score)
-        rows.append({"id": identifier, "version": version, **estimate, "updated_at": version["updated_at"],
-                     "wins": count[0], "losses": count[1], "draws": count[2], "win_rate": _win_rate(count),
-                     **_lineup_profile(version, scored)})
+        row = {"id": identifier, "version": version, "updated_at": version["updated_at"],
+               "wins": count[0], "losses": count[1], "draws": count[2], "win_rate": _win_rate(count),
+               "rating_basis": S1_BASIS if s1 else S2_BASIS,
+               **_lineup_profile(version, scored)}
+        if estimate is None:
+            row.update(rating=None, low=None, high=None, calibration_reason="没有连通原版 strong 的有效对局")
+        else:
+            row.update(estimate)
+        if s1:
+            if estimate is not None and (weak := estimates.get(weak_id)) is not None:
+                row.update(overall_rating=estimate["rating"] - weak["rating"],
+                           overall_samples=[point - origin for point, origin in
+                                            zip(estimate["samples"], weak["samples"], strict=True)])
+            elif (old := weak_ratings.get(fit_id)) is not None:
+                row.update(overall_rating=old["rating"], overall_samples=old["samples"],
+                           overall_reason="沿用有 weak 连通证据的历史标尺")
+            else:
+                row["overall_rating"] = None
+        rows.append(row)
     return _rank(rows)
 
 
 def _rank(rows):
-    return [dict(row, rank=index) for index, row in enumerate(
-        sorted(rows, key=lambda row: (-row["rating"], row["id"])), start=1
-    )]
+    ready = sorted((row for row in rows if row["rating"] is not None),
+                   key=lambda row: (-row["rating"], row["id"]))
+    pending = sorted((row for row in rows if row["rating"] is None), key=lambda row: row["id"])
+    return ([dict(row, rank=index) for index, row in enumerate(ready, start=1)]
+            + [dict(row, rank=None) for row in pending])
 
 
 def _overall(s1, s2):
@@ -290,16 +336,24 @@ def _overall(s1, s2):
         first, second = scores.get("s1"), scores.get("s2")
         row = {**best, "s1": first, "s2": second, "rank": None,
                "lineup_label": second["lineup_label"] if second else ""}
-        if first and second:
-            row["rating"] = (first["rating"] + second["rating"]) / 2
-            samples = sorted((a + b) / 2 for a, b in zip(first.get("samples", []), second.get("samples", [])))
+        if first and second and first["overall_rating"] is not None and second["rating"] is not None:
+            row["rating"] = (first["overall_rating"] + second["rating"]) / 2
+            row["rating_basis"] = "overall-weak-v1"
+            samples = sorted((a + b) / 2 for a, b in
+                             zip(first["overall_samples"], second["samples"], strict=True))
             row["low"] = samples[int((len(samples) - 1) * 0.025)] if samples else None
             row["high"] = samples[math.ceil((len(samples) - 1) * 0.975)] if samples else None
+            if reason := first.get("overall_reason"):
+                row["calibration_reason"] = reason
+            else:
+                row.pop("calibration_reason", None)
             count = [first[key] + second[key] for key in ("wins", "losses", "draws")]
             row.update(wins=count[0], losses=count[1], draws=count[2], win_rate=_win_rate(count))
             dual.append(row)
         else:
-            row["rating"] = None
+            row.update(rating=None, low=None, high=None)
+            if first and second:
+                row["calibration_reason"] = "S1 对局缺少可核验的 weak 基准"
             single.append(row)
     return _rank(dual) + sorted(single, key=lambda row: row["id"])
 
@@ -314,6 +368,7 @@ def leaderboard(runtime, *, bootstrap=200):
     overall = _overall(s1, s2)
     for row in (*s1, *s2, *overall):
         row.pop("samples", None)
+        row.pop("overall_samples", None)
     return {"s1": s1, "s2": s2, "overall": overall}
 
 
@@ -323,13 +378,13 @@ def _md(value):
 
 
 def markdown(boards):
-    lines = ["# CR Benchmark 排行榜", "", "总榜按 S1 与 S2 各占 50% 计算。两季同以 weak = 0 为基准，"
-             "高 400 分对应 10 倍胜负赔率。", "",
+    lines = ["# CR Benchmark 排行榜", "", "S1 以 strong = 0 为基准。S2 与总榜保留 weak = 0。"
+             "总榜先将 S1 换算为 weak 基准，再与 S2 各占 50%。高 400 分对应 10 倍胜负赔率。", "",
              "逐局回执、单科参照与公开回放见 [结果门户]"
              "(https://sterling-wong.github.io/CR-online-benchmark/)。"]
     for key, title in (("overall", "总榜"), ("s1", "S1 固定卡组榜"), ("s2", "S2 决斗榜")):
         lines.extend(("", f"## {title}", ""))
-        rows = [row for row in boards[key] if row["rank"] is not None]
+        rows = [row for row in boards[key] if row["rank"] is not None or row.get("calibration_reason")]
         if not rows:
             lines.append("暂无正式成绩。")
             continue
@@ -339,11 +394,14 @@ def markdown(boards):
         ))
         for row in rows:
             version = row["version"]
-            strength = f"{row['rating']:+.0f}"
+            strength = (f"{row['rating']:+.0f}" if row["rating"] is not None
+                        else "未定标 · " + row["calibration_reason"])
             if row["low"] is not None and row["high"] is not None:
                 strength += f" ({row['low']:+.0f}, {row['high']:+.0f})"
+            if row["rating"] is not None and row.get("calibration_reason"):
+                strength += " · " + row["calibration_reason"]
             updated_at = datetime.fromtimestamp(row["updated_at"], timezone.utc).date().isoformat()
-            cells = (row["rank"], version["name"], version["author"], version["track"],
+            cells = (row["rank"] if row["rank"] is not None else "—", version["name"], version["author"], version["track"],
                      " · ".join(filter(None, (version.get("model"), version.get("tool")))) or "—",
                      row.get("lineup_label") or "—", strength, f"{row['win_rate']:.1%}", updated_at)
             lines.append("| " + " | ".join(map(_md, cells)) + " |")

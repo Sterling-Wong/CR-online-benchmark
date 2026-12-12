@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+py="${CR_BENCH_PYTHON:-python3.12}"
+stage="$RUNNER_TEMP/s1"
+ledger="$stage/ledger"
+out="$stage/export"
+plan="$out/plan.json"
+mkdir -p "$out" "$ledger"
+shard="$INDEX/$COUNT"
+name="s1-$EVENT-$LABEL-$INDEX-of-$COUNT"
+case "$1" in
+  restore)
+    for run in $RESUME; do
+      test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$GITHUB_SHA"
+      # Partial runs list only their chosen matrix rows. Absence from that
+      # list is different from an expected job returning damaged evidence.
+      jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[].name')
+      job="$LABEL · $shard"
+      if ! grep -Fxq "$job" <<<"$jobs" && ! grep -Fxq "$job" < <(sed 's@^.* / @@' <<<"$jobs"); then
+        echo "No $job job in run $run"
+        continue
+      fi
+      prior="$stage/restore-$run"
+      mkdir -p "$prior"
+      if ! gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "$prior"; then
+        gh run view "$run" -R "$GITHUB_REPOSITORY" --log | python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz"
+      fi
+      python3.12 -c 'import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")' "$prior/evidence.tar.gz" "$prior"
+      if [[ -e "$prior/plan.json" ]]; then
+        if [[ -e "$plan" ]]; then cmp "$plan" "$prior/plan.json"; else cp "$prior/plan.json" "$plan"; fi
+        "$py" -m referee.s1_event import --plan "$plan" --source "$prior" --runtime "$ledger"
+      else
+        "$py" -m referee.s1_cloud copy --runtime "$prior" --output "$ledger"
+      fi
+    done
+    ;;
+  play)
+    cores=$(nproc)
+    ram_workers=$(awk '/^MemAvailable:/ { print int($2 / 2097152) }' /proc/meminfo)
+    (( WORKERS > cores )) && WORKERS=$cores
+    (( WORKERS > ram_workers )) && WORKERS=$ram_workers
+    (( WORKERS < 1 )) && WORKERS=1
+    echo "Using $WORKERS workers on $cores CPUs"
+    free -m
+    case "$LEG" in
+      pair|calibration)
+        opts=()
+        if [[ "$LEG" == pair ]]; then opts+=(--pair "$PAIR"); fi
+        /usr/bin/time -v "$py" -u -m referee.s1_cloud play --event "$EVENT" "${opts[@]}" --shard "$shard" --workers "$WORKERS" --runtime "$ledger" --output "$out/summary.json"
+        ;;
+      *)
+        entrants=()
+        if [[ "$LEG" == official ]]; then
+          frozen="events/$EVENT"
+          if [[ -f "$plan" ]]; then cmp "$plan" "$frozen/plan.json"; fi
+          cp "$frozen/plan.json" "$plan"
+          jq -e --arg event "$EVENT" '.event == $event and .mode == "official"' "$plan" >/dev/null
+          entrants+=(--entrants "$frozen/entrants")
+        else
+          mode="$LEG"
+          bind=(--bind-environment)
+          if [[ "$mode" == plan ]]; then mode=rehearsal; bind=(); fi
+          "$py" -m referee.s1_event plan --mode "$mode" --event "$EVENT" "${bind[@]}" --output "$stage/plan.next.json"
+          if [[ -f "$plan" ]]; then cmp "$plan" "$stage/plan.next.json"; fi
+          cp "$stage/plan.next.json" "$plan"
+        fi
+        if [[ "$LEG" == plan ]]; then exit 0; fi
+        evaluate=("$py" -u -m referee.s1_event evaluate --plan "$plan" --runtime "$ledger" --shard "$shard" --workers "$WORKERS" "${entrants[@]}")
+        if [[ "$LEG" == smoke ]]; then
+          "${evaluate[@]}" --limit 2
+          # Start a fresh evaluator and require it to preserve the first sealed results.
+          find "$ledger/matches" -name receipt.json -exec sha256sum {} + > "$stage/first.sha256"
+          test -s "$stage/first.sha256"
+        fi
+        /usr/bin/time -v "${evaluate[@]}"
+        if [[ -f "$stage/first.sha256" ]]; then sha256sum -c "$stage/first.sha256"; fi
+        if [[ "$COUNT" == 1 && "$LEG" != official ]]; then
+          "$py" -m referee.s1_event validate --plan "$plan" --runtime "$ledger"
+          "$py" -m referee.s1_event publish --plan "$plan" --runtime "$ledger" --output "$out/site"
+        fi
+        ;;
+    esac
+    ;;
+  export)
+    if [[ -f "$plan" && "$LEG" != plan ]]; then
+      "$py" -m referee.s1_event export --plan "$plan" --runtime "$ledger" --output "$out"
+    else
+      "$py" -m referee.s1_cloud copy --runtime "$ledger" --output "$out"
+    fi
+    tar -czf "$stage/evidence.tar.gz" -C "$out" .
+    bytes=$(stat -c %s "$stage/evidence.tar.gz")
+    games=$(find "$out" -name receipt.json | wc -l)
+    echo "$name: $games verified receipts, $bytes compressed bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+    if [[ "$STORAGE" == log ]]; then
+      echo "::group::Compressed pilot evidence $name"
+      python3 - "$name" "$stage/evidence.tar.gz" <<'PYTHON'
+import base64, hashlib, sys
+from pathlib import Path
+data = Path(sys.argv[2]).read_bytes()
+if len(data) > 8 * 1024**2:
+    raise SystemExit("pilot receipt bundle exceeds 8 MiB, select smaller shards")
+chunks = [data[i:i+3072] for i in range(0, len(data), 3072)]
+for i, chunk in enumerate(chunks):
+    print("S1EVIDENCE", sys.argv[1], i, base64.b64encode(chunk).decode())
+print("S1EVIDENCE", sys.argv[1], len(chunks), "sha256=" + hashlib.sha256(data).hexdigest())
+PYTHON
+      echo "::endgroup::"
+    fi
+    ;;
+  *) exit 2 ;;
+esac

@@ -1,0 +1,108 @@
+# S1 C++ 独立横评操作手册
+
+在仓库根目录使用 Python 3.12。六锚点横评以原版 strong 为零点。Expert 和 Master 在 9,000 局云端定标通过前使用候选身份，正式估分继续读取已验收的四个包。社区天梯、赛季前八决赛各有自己的入口。
+
+## 首批试战和进度
+
+开发分支可以从默认分支已登记的手动工作流进入独立横评。独立工作流登记后也可直接触发。以下 Bash 命令只用仓库自有测试包。
+
+```bash
+repo=Sterling-Wong/CR-online-benchmark
+ref=codex/s1-cpp-benchmark
+dispatch() { gh workflow run preview.yml -R "$repo" --ref "$ref" -f s1_settings="$1"; }
+dispatch '{"mode":"pilot","event":"s1-cpp-pilot-v1","workers":2}'
+gh run list -R "$repo" --workflow preview.yml --branch "$ref" --limit 3
+# 将 RUN_ID 填为上一步返回的运行号
+gh run watch "$RUN_ID" -R "$repo" --interval 15
+```
+
+首批有四组新陪练试战，每组各取一对镜像和一对跨卡组，共 16 局。另有独立的 14 局冒烟，先跑两局，再重启裁判、复用已封存回执，最后核验战绩和回放。运行页显示正在执行的配对。任务日志给出开局编号、用时、进程峰值 RSS 和压缩回执字节数。选取分片大小时按最慢对阵实测速率预留环境准备与上传时间，每片上限 345 分钟，最多 4 个 worker。大批次之前先用少量分片复测速率。
+
+```bash
+dispatch '{"mode":"pair","event":"tune-v2","pair":"strong/expert","workers":2}'
+# 登记独立工作流之后的等价入口
+gh workflow run s1-benchmark.yml -R "$repo" --ref "$ref" \
+  -f settings='{"mode":"pair","event":"tune-v2","pair":"expert/master"}'
+```
+
+使用公开仓库的标准 GitHub-hosted `ubuntu-24.04` x64。首批试战的压缩证据保存在作业日志中，每片最多 8 MiB，不占用 artifact 配额。其余模式可指定 `"storage":"log"`。使用 `"storage":"artifact"` 前，核实账户共享免费余量，并用试战包大小估算这一轮占用。artifact 保留两天，请及时下载归档。[GitHub Actions 计费说明](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+```bash
+event=s1-cpp-pilot-v1
+label=expert-master
+name=s1-$event-$label-0-of-1
+out=.runtime/s1-evidence/$RUN_ID/$name
+mkdir -p "$out"
+gh run view "$RUN_ID" -R "$repo" --log |
+  python workspace/s1_evidence.py "$name" "$out/evidence.tar.gz"
+tar -xzf "$out/evidence.tar.gz" -C "$out"
+```
+
+冒烟证据的 label 为 `smoke`。若使用 artifact，改为 `gh run download "$RUN_ID" -R "$repo" -n "$name" -D "$out"`，再解压。每片仅包含已校验回执、指定回放和相应报告或计划。
+
+## 六锚点定标
+
+旧 3,600 局在本地运行，环境和裁判摘要与新版云端评测不同。本轮重跑 15 对 × 600 局。调优种子为 1–10000，最终定标沿用独立练习种子，正式横评在收卷后使用线上种子。以下分片数仅为命令示例，须按首批实测速率和压缩体积调整。
+
+```bash
+dispatch '{"mode":"calibration","event":"cal-v1","shards":120,"only":[0],"storage":"log"}'
+# 测速后按相同分片总数调度其余编号。only 可以含多个互异编号。
+dispatch '{"mode":"calibration","event":"cal-v1","shards":120,"only":[1,2,3],"storage":"log"}'
+```
+
+把各分片的 `evidence.tar.gz` 分别下载、解压到独立目录。按相同源码版本执行下列合并和复核。合并遇到同局冲突即停止，审计核对 9,000 局的输入、对手、种子、包和环境，重新拟合 200 次 Bootstrap。故障、超时、延迟、分差、相邻档胜率或跨卡组覆盖未通过时，保留候选配置及报告，调整策略后重测。
+
+```bash
+cal=.runtime/s1-calibration
+for shard_dir in "$cal"/incoming/*; do
+  python -m referee.s1_cloud copy --runtime "$shard_dir" --output "$cal/ledger"
+done
+python -m referee.s1_cloud audit --runtime "$cal/ledger" --output "$cal/audit"
+```
+
+只有通过全部门槛，`audit/anchors.json` 才能作为 `seasons/s1-preview/anchors.json` 的下一版正式配置。保留 `report.json`、`manifest.json` 和 ledger，供正式横评冻结及赛后复核。历史 weak 零点配置存放在 [anchors.v1-weak.json](../../seasons/s1-preview/anchors.v1-weak.json)。
+
+## 三人彩排与正式收卷
+
+先预览三份自有测试包的赛程。三人含 432 局对锚点和 432 局互打，共 864 局。12 人和 16 人分别为 11,232 和 19,584 局。每对选手互打 144 局，对锚点则每人总共 144 局。所有双局固定物理席位的卡组和种子，交换选手。
+
+```bash
+python -m referee.s1_event plan --event rehearsal-v1 --mode rehearsal --shards 8 \
+  --output .runtime/s1-rehearsal/preview.json
+dispatch '{"mode":"rehearsal","event":"rehearsal-v1","shards":8,"storage":"log"}'
+```
+
+正式收卷时，参赛者按当期规定开表并使用 `timer.py start --participant`。主理人在私有收卷目录逐项填写[名单示例](../../seasons/s1-preview/event-roster.example.json)，将每份作品、真实时间线及其相邻素材置于名单所指位置。作品 ID 唯一，模型名可以重复。下例使用同一裁判版本的云端绑定计划提供环境证据；正式赛季配置须已发布六锚点定标。
+
+```bash
+event=s1-cpp-first
+stage=.runtime/s1-events/$event
+python -m referee.s1_event plan --event "$event" --mode official \
+  --roster "$COLLECTION/roster.json" --collection "$COLLECTION" \
+  --calibration "$cal/audit/report.json" --calibration-runtime "$cal/ledger" \
+  --environment-from "$HOSTED_PLAN" --entrants "$stage/entrants" --output "$stage/plan.json"
+```
+
+只有主理人已同意开赛，且这些作品允许公开时，才将 `plan.json` 与已核验的 `entrants/` 放入授权分支的 `events/<event>/`，触发 `official` 模式。素材、时间线原件和原始对话留在收卷目录。正式运行使用只读权限，编译和选手进程在锁定容器中执行。
+
+## 恢复、汇总与重建
+
+同一事件固定 Git 提交、事件 ID、分片总数和计划。跨运行恢复时 `resume` 填包含对应分片的真实 run ID。完全没启动过的分片可直接用 `only` 补跑。节点环境不一致、回执损坏或同局冲突会报错，保留原件后用冻结版本重跑受影响的分片。以下示例补跑第 2 片。
+
+```bash
+dispatch "{\"mode\":\"rehearsal\",\"event\":\"rehearsal-v1\",\"shards\":8,\"only\":[2],\"resume\":[$RUN_ID],\"storage\":\"log\"}"
+```
+
+将各分片解压到 `$stage/incoming/<分片>/`，从云端回收该场实际绑定的计划。先比对各片计划，再导入、查看缺片并重建独立榜单。彩排省略最后两项校准参数。
+
+```bash
+for shard_dir in "$stage"/incoming/*; do
+  cmp "$stage/plan.json" "$shard_dir/plan.json"
+  python -m referee.s1_event import --plan "$stage/plan.json" --source "$shard_dir" --runtime "$stage/ledger"
+done
+python -m referee.s1_event validate --plan "$stage/plan.json" --runtime "$stage/ledger" --shards 8
+python -m referee.s1_event publish --plan "$stage/plan.json" --runtime "$stage/ledger" \
+  --output "$stage/site" --calibration "$cal/audit/report.json" --calibration-runtime "$cal/ledger"
+```
+
+打开 `site/<event>/index.html` 查看本场排名、互克矩阵和回放。逐对手与逐卡组统计在同目录的 `ranking.json`。正式结果为校准回执、选手对锚点、选手互打各计一次的联合 BT；页面另外列出锚点冻结定标分。重新发布可从同一计划及 ledger 重建。

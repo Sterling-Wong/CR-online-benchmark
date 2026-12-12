@@ -110,8 +110,10 @@ def release_metrics(receipts, runtime, sdk_files):
     return {"environment": env, "decision_timings": pooled}
 
 
-def release_checks(season, evidence, ratings, deck_results):
+def release_checks(season, evidence, ratings, deck_results, *, expanded=False):
     tiers = ("weak", "mid", "strong") if season == S1 else ("weak-duel", "mid-duel", "strong-duel")
+    if season == S1 and expanded:
+        tiers += ("expert", "master")
     external = "moonlight_ppo_basic_128" if season == S1 else "ppo-duel"
     failures = []
 
@@ -135,16 +137,23 @@ def release_checks(season, evidence, ratings, deck_results):
         adjacent[high + "/" + low] = {"score_rate": rate, "decks_at_least_half": covered,
                                       "different_decks": len(per_deck)}
     comparison = {name: score(name, external) for name in tiers}
-    if not all(comparison[a] < comparison[b] for a, b in zip(tiers, tiers[1:])):
+    ppo_exceptions = [f"{a}/{b}" for a, b in zip(tiers, tiers[1:]) if comparison[a] >= comparison[b]]
+    if ppo_exceptions:
         failures.append("PPO reference score rates do not increase strictly")
     if any(evidence["timeouts"].values()):
         failures.append("one or more seats timed out")
+    if any(evidence.get("bot_faults", {}).values()):
+        failures.append("one or more seats had bot faults")
     for name in tiers:
         if evidence["decision_timings"][name]["p95_us"] >= 15000:
             failures.append(f"{name} P95 reached 15 ms")
     if season == S1:
-        if not 200 <= ratings["mid"]["rating"] <= 300:
-            failures.append("S1 mid is outside its target rating of +200 to +300")
-        if ratings["strong"]["rating"] < 400:
-            failures.append("S1 strong is below its release minimum of +400")
-    return {"adjacent_matchups": adjacent, "against_ppo": comparison, "failed_checks": failures}
+        weak = ratings["weak"]["rating"]
+        if not 200 <= ratings["mid"]["rating"] - weak <= 300:
+            failures.append("S1 mid − weak is outside the release range of 200 to 300")
+        if ratings["strong"]["rating"] - weak < 400:
+            failures.append("S1 strong − weak is below the release minimum of 400")
+        if len(tiers) == 5 and any(ratings["strong"][key] != 0 for key in ("rating", "low", "high")):
+            failures.append("S1 strong must be fixed at zero including its interval")
+    return {"adjacent_matchups": adjacent, "against_ppo": comparison,
+            "against_ppo_exceptions": ppo_exceptions, "failed_checks": failures}

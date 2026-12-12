@@ -1,0 +1,23 @@
+{
+  "schema": "cr.s1-event-roster.v1",
+  "entrants": [
+    {
+      "id": "entry-a",
+      "name": "Entry A",
+      "model": "Model version",
+      "tool": "Tool version",
+      "package": "entry-a/package",
+      "timeline": "entry-a/seal/timeline.json",
+      "referee_package_sha256": "REPLACE_WITH_TIMELINE_REFEREE_PACKAGE_SHA256"
+    },
+    {
+      "id": "entry-b",
+      "name": "Entry B",
+      "model": "Model version",
+      "tool": "Tool version",
+      "package": "entry-b/package",
+      "timeline": "entry-b/seal/timeline.json",
+      "referee_package_sha256": "REPLACE_WITH_TIMELINE_REFEREE_PACKAGE_SHA256"
+    }
+  ]
+}

@@ -22,6 +22,8 @@ OFFICIAL_ALIASES = {
     "weak": ("bots/weak", "weak-duel"),
     "mid": ("bots/mid", "mid-duel"),
     "strong": ("bots/strong", "strong-duel"),
+    "expert": ("bots/expert", None),
+    "master": ("bots/master", None),
     "ppo": ("bots/moonlight_ppo_basic_128", "ppo-duel"),
     "moonlight_ppo_basic_128": ("bots/moonlight_ppo_basic_128", "ppo-duel"),
 }
@@ -213,7 +215,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="challenger bot package directory")
     parser.add_argument("--opponent", nargs="+", default=["mid", "strong", "ppo"],
-                        help="one or more opponents: weak/mid/strong/ppo or a bot package path (e.g. .runtime/scratch/v1)")
+                        help="one or more opponents: weak/mid/strong/expert/master/ppo or a bot package path")
     parser.add_argument("--pairs", type=int, default=4,
                         help="symmetric seat-swapped pairs per opponent (default: 4 pairs = 8 games/opponent)")
     parser.add_argument("--decks", nargs="+", help="S1 preset IDs (e.g. p01 p07) or S2 lineup slots (0..4)")

@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from referee import competition, packages
+from referee import anchors, competition, packages
 from referee.deckbuild import S1, S2
 from referee.records import ROOT
 from workspace import challenge
@@ -31,6 +31,11 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
                  "salt": "test-s2", "cross_season_ratings": {"weak": 0, "mid": 178.1}},
         }
         self.enterContext(patch.object(competition, "load_anchors", side_effect=self.config.__getitem__))
+        def test_cross_season(config):
+            return {row["id"]: {**row, "rating": config["cross_season_ratings"][row["id"]]}
+                    for row in self.config[S1]["anchors"]}
+        for module in (competition, challenge):
+            self.enterContext(patch.object(module, "cross_season_anchors", side_effect=test_cross_season))
         self.enterContext(patch.object(competition.portal, "leaderboard", return_value={"s1": [], "s2": []}))
         self.enterContext(patch.object(packages, "pull_request", return_value=(self.files, VERSION.copy())))
         self.enterContext(patch.object(packages, "read_submission", return_value=(self.files, VERSION.copy())))
@@ -108,7 +113,8 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
                          {"weak": 0, "mid": 178.1, "fixture-duel": 236.5})
 
     def test_fast_mode_stratifies_across_all_real_anchors_and_slots(self):
-        with (patch.object(challenge, "anchor_opponent", return_value=({}, {})),
+        with (patch.object(challenge, "cross_season_anchors", wraps=anchors.cross_season_anchors),
+              patch.object(challenge, "anchor_opponent", return_value=({}, {})),
               patch.object(challenge, "evaluate_many", side_effect=lambda jobs, **kw: [j[3]["competition"] for j in jobs]),
               patch.object(challenge, "report", return_value="")):
             s1_fast, _ = challenge.challenge(self.files, {**VERSION, "season": S1}, runtime=Path(), mode="fast")
@@ -133,6 +139,46 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
         self.assertEqual(Counter(r["deck_ids"][r["challenger_seat"]] for r in s2_fast),
                          {slot: 4 for slot in range(5)})
         self.assertTrue({r["schedule_id"] for r in s2_fast}.issubset({r["schedule_id"] for r in s2_pr}))
+
+    def test_s2_gauntlet_ignores_the_six_s1_candidate_pool(self):
+        s1 = anchors.load_anchors(S1, candidate=True)
+        s2 = anchors.load_anchors(S2)
+        self.assertEqual(s1["reference"], "strong")
+        self.assertEqual(s2["reference"], "weak")
+        cross = anchors.cross_season_anchors(s2)
+        self.assertEqual(list(cross), ["weak", "mid", "strong", "moonlight_ppo_basic_128"])
+        self.assertEqual([row["rating"] for row in cross.values()], [0.0, 185.0082, 358.7989, 538.4777])
+        self.assertEqual([row["sha256"] for row in cross.values()],
+                         [row["sha256"] for row in anchors.s1_legacy_anchors()["anchors"]])
+
+
+class RankedS1AnchorPlanTests(unittest.TestCase):
+    def test_prior_weak_basis_receipts_are_converted_without_mutation(self):
+        rows = [{"opponent": "weak", "opponent_rating": 0},
+                {"opponent": "mid", "opponent_rating": -237.1903, "rating_basis": anchors.S1_BASIS},
+                {"opponent": "strong", "opponent_rating": 0, "rating_basis": anchors.S1_BASIS},
+                {"opponent": "unrated", "opponent_rating": None}]
+        converted = competition.assigned_ratings(rows, S1)
+        self.assertAlmostEqual(converted["weak"], -444.07330442322854)
+        self.assertEqual(converted["mid"], -237.1903)
+        self.assertEqual(converted["strong"], 0)
+        self.assertIsNone(converted["unrated"])
+        self.assertEqual(rows[0], {"opponent": "weak", "opponent_rating": 0})
+
+    def test_community_gatekeepers_retain_strong_and_ignore_unrated_projects(self):
+        version = {**VERSION, "season": S1}
+        peers = [{"version": {**version, "pr": i, "slug": f"alice__{i}", "commit": f"{i:040x}"},
+                  "rating": i * 10} for i in range(1, 12)]
+        peers[-1]["rating"] = None
+        with (patch.object(competition.history, "stage_manifest", return_value=None),
+              patch.object(packages, "pull_request", return_value=({}, version)),
+              patch.object(competition.portal, "leaderboard", return_value={"s1": peers, "s2": []})):
+            preview = competition.plan("b" * 40, VERSION["commit"], VERSION["author"], 1, "preview", 42)
+        assignments = Counter(row["opponent"] for row in preview["games"])
+        self.assertEqual(len(assignments), 6)
+        self.assertEqual(assignments["strong"], 24)
+        self.assertNotIn(competition.opponent_key(peers[-1]["version"]), assignments)
+        self.assertEqual({row["opponent_rating"] for row in preview["games"] if row["opponent"] == "strong"}, {0})
 
 
 if __name__ == "__main__":

@@ -14,13 +14,23 @@ from .deckbuild import S1, S2
 from .evaluate import evaluate_many, source_hash
 from .rating import fit_rating, seat_score
 from .records import ROOT, RUNTIME, digest, write
+from .runner import official_image
 from .schedule import s1_schedule, s2_schedule
 
+S1_BASIS = "s1-strong-v2"
+S2_BASIS = "s2-weak-v1"
+S1_CPP_TIERS = ("weak", "mid", "strong", "expert", "master")
+S1_PPO = "moonlight_ppo_basic_128"
+S1_LEGACY = Path("seasons") / S1 / "anchors.v1-weak.json"
 
-def load_anchors(season=S1):
+
+def load_anchors(season=S1, *, candidate=False):
     if season not in (S1, S2):
         raise ValueError("unknown anchor season")
-    config = json.loads((ROOT / "seasons" / season / "anchors.json").read_bytes())
+    if candidate and season != S1:
+        raise ValueError("candidate anchors are only available for S1")
+    name = "anchors.candidate.json" if candidate else "anchors.json"
+    config = json.loads((ROOT / "seasons" / season / name).read_bytes())
     anchors = config["anchors"]
     ids = [entry["id"] for entry in anchors]
     if (config["schema"] != "cr.anchors.v1" or not anchors or len(set(ids)) != len(ids)
@@ -29,7 +39,38 @@ def load_anchors(season=S1):
                    and (type(entry["rating"]) not in (float, int) or not math.isfinite(entry["rating"]))
                    for entry in anchors)):
         raise ValueError("invalid official anchor configuration")
+    if season == S1:
+        if config["reference"] != "strong" or config["rating_basis"] != S1_BASIS:
+            raise ValueError("S1 anchors must use strong = 0")
+        expected = set(S1_CPP_TIERS if candidate or len(anchors) > 4 else S1_CPP_TIERS[:3]) | {S1_PPO}
+        if set(ids) != expected:
+            raise ValueError("unexpected S1 anchor roster")
+        ratings = {entry["id"]: entry["rating"] for entry in anchors}
+        if ratings["strong"] != 0 or not candidate and any(value is None for value in ratings.values()):
+            raise ValueError("the official S1 anchor ratings must be calibrated")
+        original = {entry["id"]: entry for entry in s1_legacy_anchors()["anchors"]}
+        if any(entry.get("sha256") != original[entry["id"]]["sha256"]
+               for entry in anchors if entry["id"] in original):
+            raise ValueError("the original S1 anchor packages are immutable")
+        if not candidate and len(anchors) == 6:
+            evidence = config.get("calibration", {})
+            if (evidence.get("failed_checks") != [] or evidence.get("games") != 9000
+                    or not evidence.get("receipts_sha256")):
+                raise ValueError("the official six S1 anchors require a complete passing calibration")
     return config
+
+
+def s1_legacy_anchors():
+    return json.loads((ROOT / S1_LEGACY).read_bytes())
+
+
+def cross_season_anchors(config):
+    """Restore the fixed S2 gauntlet against the original four S1 packages."""
+    fixed = {entry["id"]: entry for entry in s1_legacy_anchors()["anchors"]}
+    ids, scores = config["cross_season_anchors"], config["cross_season_ratings"]
+    if ids != list(fixed) or set(ids) != set(scores):
+        raise ValueError("S2 cross-season opponents differ from the frozen four-anchor gauntlet")
+    return {key: {**fixed[key], "rating": scores[key]} for key in ids}
 
 
 def anchor_opponent(entry, *, recalibrate=False):
@@ -60,12 +101,13 @@ def _freeze(config, ratings, entries, output, evidence):
                    "calibration": evidence})
 
 
-def calibration_schedule(season):
-    config = load_anchors(season)
-    base = config if season == S1 else load_anchors(S1)
-    entries = {entry["id"]: anchor_opponent(entry, recalibrate=True)
-               for entry in {entry["id"]: entry for document in (base, config)
-                             for entry in document["anchors"]}.values()}
+def calibration_schedule(season, *, candidate=False, pilot=False):
+    config = load_anchors(season, candidate=True) if candidate else load_anchors(season)
+    base = config["anchors"] if season == S1 else cross_season_anchors(config).values()
+    immutable = {*S1_CPP_TIERS[:3], S1_PPO}
+    entries = {entry["id"]: anchor_opponent(entry, recalibrate=entry["id"] not in immutable)
+               for entry in {entry["id"]: entry for group in (base, config["anchors"])
+                             for entry in group}.values()}
     decks = list(load_decks())
     jobs = []
 
@@ -77,6 +119,8 @@ def calibration_schedule(season):
             }))
 
     salt = config["salt"] + "-calibration"
+    if pilot:
+        salt += "-pilot"
     targets = [entry["id"] for entry in config["anchors"]]
     for a, b in combinations(targets, 2):
         if season == S1:
@@ -87,7 +131,7 @@ def calibration_schedule(season):
                                stage="full", neighbors=[b]), a, b)
     if season == S2:
         for a in targets:
-            gates = [entry["id"] for entry in base["anchors"]]
+            gates = [entry["id"] for entry in base]
             rows = s2_schedule(decks, gates, a, salt=salt, local=True)
             for row in rows:
                 append([row], a, row["opponent"])
@@ -100,12 +144,16 @@ def summarize(receipts):
     decks = defaultdict(lambda: defaultdict(Counter))
     percentiles = defaultdict(int)
     timeouts = Counter()
+    faults = Counter()
     for receipt in receipts:
         a, b = [bot["official"] for bot in receipt["spec"]["bots"]]
         score = seat_score(receipt, 0)
         left, right = sorted((a, b))
         outcome = "draw" if score == .5 else "win" if (a == left) == bool(score) else "loss"
         matchups[left + "/" + right][outcome] += 1
+        if receipt["status"] == "bot_fault":
+            fault = receipt["fault"]
+            faults[a if fault["seat"] == 0 else b] += 1
         for seat, (own, other) in enumerate(((a, b), (b, a))):
             metrics = receipt["metrics"][seat]
             timeouts[own] += metrics["timeouts"]
@@ -114,31 +162,38 @@ def summarize(receipts):
             side = seat_score(receipt, seat)
             decks[own + "/" + other][key]["score"] += side
             decks[own + "/" + other][key]["games"] += 1
+            decks[own + "/" + other][key][{1: "win", .5: "draw", 0: "loss"}[side]] += 1
     return {"games": len(receipts), "receipts_sha256": digest(sorted(r["sha256"] for r in receipts)),
             "matchups": dict(sorted(matchups.items())), "timeouts": dict(sorted(timeouts.items())),
+            "bot_faults": dict(sorted(faults.items())),
             "maximum_match_p95_ns": dict(sorted(percentiles.items()))}, decks
 
 
 def calibrate(output, *, workers=2, local=False, season=S1, pair=None, report=None,
-              from_manifest=None, runtime=RUNTIME, snapshot=ROOT, container_compiler=False):
-    config, entries, jobs = calibration_schedule(season)
+              from_manifest=None, runtime=RUNTIME, snapshot=ROOT, container_compiler=False, candidate=False):
+    config, entries, jobs = calibration_schedule(season, candidate=candidate)
+    if candidate and local:
+        raise ValueError("S1 candidate calibration requires the hosted pinned evaluating environment")
     if pair is not None:
         selected = set(pair)
         jobs = [job for job in jobs if {bot[1]["official"] for bot in job[0]} == selected]
         if not jobs:
             raise ValueError(f"no scheduled calibration games for {sorted(selected)}")
     if from_manifest is None:
+        settings = {"image": official_image(), "stable_compiler": True} if candidate else {}
         receipts = evaluate_many(jobs, season=season, workers=workers, local=local, runtime=runtime,
-                                 container_compiler=container_compiler)
+                                 container_compiler=container_compiler, **settings)
     else:
         receipts = calibration_audit.recover_manifest(from_manifest, runtime, jobs, entries, season)
     bad = [r for r in receipts if r["status"] != "completed"]
-    if bad:
-        raise ValueError(f"anchor calibration has {len(bad)} bot faults; inspect {bad[0]['match_id']}")
     evidence, decks = summarize(receipts)
+    evidence.update(reference=config["reference"], rating_basis=config.get("rating_basis"),
+                    bootstrap=200, reused_historical_receipts=0)
     if report is not None:
         write(report, {**evidence, "deck_results": decks,
                        "receipts": [{"match_id": r["match_id"], "sha256": r["sha256"]} for r in receipts]})
+    if bad:
+        raise ValueError(f"anchor calibration has {len(bad)} bot faults; inspect {bad[0]['match_id']}")
     if any(evidence["timeouts"].values()):
         raise ValueError("anchor calibration had decision timeouts")
     if pair is not None:
@@ -151,7 +206,17 @@ def calibrate(output, *, workers=2, local=False, season=S1, pair=None, report=No
     evidence.update(calibration_audit.release_metrics(receipts, runtime, [sdk / name for name in SDK_FILES]))
     if source_hash(snapshot) != evidence["environment"]["referee_sha256"]:
         raise ValueError("referee snapshot differs from the calibration receipts")
-    checks = calibration_audit.release_checks(season, evidence, ratings, decks)
+    if candidate:
+        image_locks = {(snapshot / "seasons" / S1 / name).read_text().strip()
+                       for name in ("bot-image.txt", "bot-image-config.txt")}
+        environment = evidence["environment"]
+        if environment["runtime"] != "docker" or environment["image"] not in image_locks:
+            raise ValueError("candidate calibration requires the pinned evaluator image")
+        old = {entry["id"]: entry["rating"] for entry in config["anchors"] if entry["rating"] is not None}
+        evidence["previous_ratings"] = old
+        evidence["rating_changes"] = {name: ratings[name]["rating"] - score for name, score in old.items()}
+    checks = calibration_audit.release_checks(season, evidence, ratings, decks,
+                                               expanded=season == S1 and len(config["anchors"]) == 6)
     if report is not None:
         write(report, {**evidence, **checks, "ratings": ratings, "deck_results": decks,
                        "receipts": [{"match_id": r["match_id"], "sha256": r["sha256"]} for r in receipts]})
@@ -174,12 +239,14 @@ def main():
     parser.add_argument("--local", action="store_true", help="run trusted official packages on the host")
     parser.add_argument("--container-compiler", action="store_true",
                         help="compile trusted local opponents in the pinned GCC image")
+    parser.add_argument("--candidate", action="store_true", help="calibrate the six S1 anchors")
     args = parser.parse_args()
     if (args.pair is None) != (args.output is not None):
         parser.error("supply --output for a full calibration, or --pair to measure one matchup")
     print(json.dumps(calibrate(args.output, workers=args.workers, local=args.local, season=args.season,
                                pair=args.pair, report=args.report, from_manifest=args.from_manifest,
-                               runtime=args.runtime, snapshot=args.snapshot, container_compiler=args.container_compiler),
+                               runtime=args.runtime, snapshot=args.snapshot, container_compiler=args.container_compiler,
+                               candidate=args.candidate),
                      ensure_ascii=False, indent=2))
 
 

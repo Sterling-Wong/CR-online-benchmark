@@ -75,7 +75,7 @@ class CalibrationReleaseTests(unittest.TestCase):
             with self.subTest(strong_rating=rating):
                 measured = {**ratings, "strong": {"rating": rating, "low": rating - 8, "high": rating + 8}}
                 failures = release_checks(S1, evidence, measured, decks)["failed_checks"]
-                self.assertEqual(failures, [] if accepted else ["S1 strong is below its release minimum of +400"])
+                self.assertEqual(failures, [] if accepted else ["S1 strong − weak is below the release minimum of 400"])
         record("strong", "moonlight_ppo_basic_128", 26)
         record("strong", "mid", 95)
         ratings["mid"]["high"] = ratings["strong"]["low"]
@@ -116,6 +116,36 @@ class CalibrationReleaseTests(unittest.TestCase):
                     else:
                         self.assertEqual(len(failures), 1)
                         self.assertIn("outside 75–90%", failures[0])
+
+    def test_six_anchor_release_requires_new_tiers_and_strong_zero(self):
+        tiers = ("weak", "mid", "strong", "expert", "master")
+        ratings = {name: {"rating": score, "low": score - 8, "high": score + 8}
+                   for name, score in zip(tiers, (-480, -240, 0, 220, 440), strict=True)}
+        ratings["strong"] = dict(rating=0, low=0, high=0)
+        evidence = {"matchups": {}, "timeouts": {}, "bot_faults": {},
+                    "decision_timings": {name: {"p95_us": 1000} for name in tiers}}
+        decks = {}
+
+        def record(a, b, wins):
+            key = "/".join(sorted((a, b)))
+            evidence["matchups"][key] = {"win": wins if a < b else 100 - wins,
+                                         "loss": 100 - wins if a < b else wins}
+
+        for low, high in zip(tiers, tiers[1:]):
+            record(high, low, 80)
+            decks[high + "/" + low] = {f"p{i:02}": {"score": 4, "games": 5} for i in range(1, 25)}
+        for name, wins in zip(tiers, (3, 9, 26, 51, 76), strict=True):
+            record(name, "moonlight_ppo_basic_128", wins)
+        self.assertEqual(release_checks(S1, evidence, ratings, decks, expanded=True)["failed_checks"], [])
+        ratings["strong"]["low"] = -1
+        evidence["bot_faults"]["master"] = 1
+        evidence["decision_timings"]["expert"]["p95_us"] = 15000
+        record("master", "expert", 74)
+        record("master", "moonlight_ppo_basic_128", 49)
+        report = release_checks(S1, evidence, ratings, decks, expanded=True)
+        self.assertEqual(report["against_ppo_exceptions"], ["expert/master"])
+        for text in ("fixed at zero", "faults", "P95", "master vs expert"):
+            self.assertTrue(any(text in failure for failure in report["failed_checks"]))
 
     def test_p95_counts_every_step_on_both_seats_and_binds_the_sdk(self):
         def game(ns):

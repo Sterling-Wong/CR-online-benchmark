@@ -40,7 +40,7 @@
 
 ## 三、官方锚点定标分
 
-两季共用 S1 的 `weak = 0.0` 作为零点（完整定标与跨季分见 [anchors.json](anchors.json)）：
+S2 沿用历史 S1 Weak 零点。跨季对手的顺序和分数继续使用 Weak、Mid、Strong、PPO 的原四锚点记录。S1 的 Strong 新零点与候选扩档适用于 S1 流程，跨季总榜先把新版 S1 分换回同次拟合的 Weak 基准。完整定标与跨季分见 [anchors.json](anchors.json)。
 
 | S2 决斗锚点 | 策略目录 | 阵容目录 | S2 BT 基准分 | 95% 校准区间 |
 | --- | --- | --- | ---: | --- |

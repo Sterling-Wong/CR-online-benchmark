@@ -1,0 +1,89 @@
+name: Independent S1 C++ benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      settings:
+        description: 'JSON with mode, event, pair, shards, only, resume and workers'
+        required: true
+        default: '{"mode":"pilot"}'
+        type: string
+  workflow_call:
+    inputs:
+      settings:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: matrix
+        env:
+          SETTINGS: ${{ inputs.settings }}
+        run: python3 .github/scripts/s1-matrix.py
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/crforge
+          key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
+      - name: Warm and verify the common CRForge build before assigning games
+        run: bash .github/scripts/prepare-crforge.sh
+  games:
+    needs: plan
+    name: ${{ matrix.label }} · ${{ matrix.index }}/${{ matrix.count }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      RUNTIME_RELEASE: cr-hosted-runtime-v1
+      EVENT: ${{ matrix.event }}
+      LABEL: ${{ matrix.label }}
+      LEG: ${{ matrix.leg }}
+      INDEX: ${{ matrix.index }}
+      COUNT: ${{ matrix.count }}
+      WORKERS: ${{ matrix.workers }}
+      PAIR: ${{ matrix.pair }}
+      STORAGE: ${{ matrix.storage }}
+      RESUME: ${{ matrix.resume }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/crforge
+          key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
+      - name: Prepare pinned images, engine and verified ONNX weights
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/prepare-hosted.sh
+      - name: Restore previous receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/s1-hosted.sh restore
+      - name: Play scheduled games
+        timeout-minutes: 305
+        run: bash .github/scripts/s1-hosted.sh play
+      - name: Pack verified receipts and selected replays
+        id: pack
+        if: always() && env.CR_BENCH_PYTHON != ''
+        run: bash .github/scripts/s1-hosted.sh export
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.pack.outcome == 'success' && matrix.storage == 'artifact'
+        with:
+          name: s1-${{ matrix.event }}-${{ matrix.label }}-${{ matrix.index }}-of-${{ matrix.count }}
+          path: ${{ runner.temp }}/s1/evidence.tar.gz
+          overwrite: true
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error

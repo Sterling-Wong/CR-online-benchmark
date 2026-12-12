@@ -6,6 +6,8 @@
 
 **任务目标**：协助用户为《皇室战争》在线 AI 对战平台（CRForge `16.635.8`，16 级平等排位，公平公开视野）开发、训练、跨季迁移或打包参赛 BOT——支持 **手写 C++20（`code`）** 或 **CPU ONNX 模型（`model`）**，最终通过**只改动单个投稿目录的 Pull Request** 参赛并进入公开排名。
 
+限时横评走 [参赛手册](AGENT_PROMPT_PARTICIPANT.md)。由主理人指定当期赛季和赛道，开表使用 `timer.py start --participant`。组织横评见 [主理人手册](docs/participant/S1_ORGANIZER.md)。
+
 **平台定位与策略开发原则**：本平台是开放式 AI 策略竞技场。参赛作品不仅需要面对官方陪练，还可能在正式赛程与赛季决赛中与其他开发者及 AI 模型提交的未知策略直接对抗。官方陪练用于开发测试、策略诊断与实力定标。开发策略时，应充分考虑目标赛季的完整赛程、不同卡组与席位（0 席 / 1 席）下的泛化能力，以及面对未知对手的竞争力，而非仅针对固定陪练优化。
 
 ---
@@ -33,7 +35,7 @@
 结合当前对话与工作目录判断以下信息，用户已给出的直接沿用：
 
 1. **当前起点**：从零开发 ｜ 已有本地可运行作品准备打包 ｜ 已有站内作品想跨赛季迁移？
-2. **目标赛季**：`S1`（固定 24 套卡组）｜ `S2`（全卡自组决斗）｜ `全部开放`（当前 S1 + S2，每季独立打包、验证并提交独立 PR；登录名、作品标识和赛道完全一致时，两季正式成绩自动汇总进双科总榜 `0.5 × S1 + 0.5 × S2`）？
+2. **目标赛季**：`S1`（固定 24 套卡组）｜ `S2`（全卡自组决斗）｜ `全部开放`（当前 S1 + S2，每季独立打包、验证并提交独立 PR；登录名、作品标识和赛道完全一致时，两季正式成绩自动汇总进双科总榜，S1 换回同次拟合的 weak 基准后与 S2 等权平均）？
 3. **参赛赛道**（从零起步且未指定时问）：手写 C++20（`code`）｜ 训练 CPU ONNX 模型（`model`）？
    - **若选择 `model`（ONNX）赛道**：必须进一步向用户确认**训练使用本机还是云端主机（若使用云端主机，请用户提供连接方式及可用硬件信息）**，再开展环境自检与训练。
 4. **投稿身份**：建包前确认 GitHub 登录名、作品标识，以及是否更新目标赛季的已有作品。可从用户已给出的信息、原 PR 或已有目录核对。更新时沿用原投稿目录，直接在其中修改。
@@ -75,7 +77,7 @@
    - 用 `obs.own_y(y)` / `obs.is_own_side(y)` / `obs.own_row(row)` 处理 0/1 席纵向视角（`x`/`col` 不翻转）。
    - 手牌查 `cr::cards::find(id)` / `find_stats(id, form_code)`；场上单位用 `cr::cards::airborne(entity.name)` 与 `find_by_unit(entity.name)`（**切勿传 `native_data_global_id` 给 `find()`**）。
    - 调试日志一律写 `std::cerr`，**严禁向 `std::cout` 输出**；不要把官方 `cr_arena.hpp` / `cards.hpp` / `cr_main.cpp` 复制进投稿包，禁带模型权重。
-4. **编译、对战与迭代**：按 [TOOLS_AND_EVAL.md](docs/reference/TOOLS_AND_EVAL.md) 用 `build.py` 编译、用 `play.py --summary --no-publish` 跑单局、用 `arena.py` 快速多陪练抽测或新旧版本 A/B 对比、用 `challenge.py` 测强、用 `inspect_replay.py`（支持 `--tick` / `--window` 查帧态势）复盘负局持续优化。
+4. **编译、对战与迭代**：按 [TOOLS_AND_EVAL.md](docs/reference/TOOLS_AND_EVAL.md) 用 `build.py` 编译、用 `play.py --summary --no-publish` 跑单局、用 `arena.py` 快速多陪练抽测或新旧版本 A/B 对比、用 `challenge.py` 测强、用 `inspect_replay.py`（支持 `--tick` / `--window` 查帧态势）复盘负局持续优化。S1 的本地估分和正式榜以原版 `strong = 0` 为基准。S1 可用 `challenge.py --candidate` 测试包括 Expert、Master 的六锚点赛程，其估分使用已定标锚点。
 
 ### 路径 2：从零训练 CPU ONNX 模型（`model`）
 1. **确认训练主机、检查环境并建包**：先向用户确认是在**本机**还是**云端主机**训练（云端须先获取连接方式），再在目标主机上执行：
@@ -98,7 +100,7 @@
 3. 补齐合规 `meta.json`（参考 [submissions/_example/](submissions/_example/)）后进入第四节验收。
 
 ### 路径 4：已有站内作品跨赛季迁移（冲刺双科总榜）
-1. 从已有 PR 或仓库记录确认原作品的 **GitHub 登录名、作品标识、赛道（`code`/`model`）与原 commit SHA**（三者完全一致时系统才自动计算 `0.5 × S1 + 0.5 × S2` 总榜）。
+1. 从已有 PR 或仓库记录确认原作品的 **GitHub 登录名、作品标识、赛道（`code`/`model`）与原 commit SHA**（三者完全一致时系统才自动计算双科总榜，使用 weak 基准的 S1 换算分与 S2 正式分各占一半）。
 2. **保留原赛季目录不动**，在目标赛季建同名目录（如从 `submissions/s1/alice__first/` 迁移至 `submissions/s2/alice__first/`），复制源码/权重并保留原许可证与来源声明。
 3. 在新目录 `meta.json` 的 `based_on` 中写明原赛季、原 commit SHA 与本次跨季调整；按目标赛季要求适配阵容（**S1 → S2** 补齐 `deck.json` 或 `decks.json`；**S2 → S1** 移除阵容文件并确认策略通用适配 S1 全部 24 套牌）。
 4. 仅针对新赛季目录完成第四、五节独立验证与独立 PR。

@@ -393,7 +393,9 @@ def _render_conditions_draft(state, timing, pkg_info):
     latest = _latest_challenge(state)
     latest_bt = "待填写"
     if latest and latest.get("metrics", {}).get("bt_estimate") is not None:
-        latest_bt = f"{latest['metrics']['bt_estimate']:+.1f}（本地 {latest['metrics'].get('mode', '')} 估分）"
+        metrics = latest["metrics"]
+        basis = "strong" if metrics.get("rating_basis") == "s1-strong-v2" else "weak"
+        latest_bt = f"{metrics['bt_estimate']:+.1f}（本地 {metrics.get('mode', '')} 估分，{basis} = 0）"
     model_tool = " / ".join(filter(None, [meta.get("method"), meta.get("model"), meta.get("tool")])) or "待填写"
     pause_text = (
         "无" if not state["pauses"] else
@@ -432,7 +434,8 @@ def _render_conditions_draft(state, timing, pkg_info):
         extras = []
         metrics = event.get("metrics") or {}
         if metrics.get("bt_estimate") is not None:
-            extras.append(f"BT {metrics['bt_estimate']:+.1f}")
+            basis = "strong" if metrics.get("rating_basis") == "s1-strong-v2" else "weak"
+            extras.append(f"BT {metrics['bt_estimate']:+.1f}（{basis} = 0）")
         if "passed" in metrics:
             extras.append("通过" if metrics["passed"] else "存在故障")
         if event.get("snapshot"):

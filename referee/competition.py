@@ -10,7 +10,7 @@ import subprocess
 
 from . import history, packages, portal, schedule
 from .battle import decision_percentiles
-from .anchors import anchor_opponent, load_anchors
+from .anchors import S1_BASIS, S2_BASIS, anchor_opponent, cross_season_anchors, load_anchors
 from .deckbuild import S1, S2, submitted_lineup
 from .diagnostics import owner_report, public_log_tail
 from .evaluate import evaluate_many
@@ -25,6 +25,29 @@ def opponent_key(version):
 
 def anchors(season):
     return {row["id"]: row for row in load_anchors(season)["anchors"]}
+
+
+def _rating_values(rows, season, *, config=None, fallback=None):
+    for row in rows:
+        value = row.get("opponent_rating")
+        if "opponent_rating" not in row and fallback is not None:
+            value = fallback.get(row["opponent"])
+        elif value is not None and season == S1 and "rating_basis" not in row:
+            if config is None:
+                config = load_anchors(S1)
+            value -= config["legacy_s1_offset"]
+        yield value
+
+
+def assigned_ratings(rows, season, *, config=None, fallback=None):
+    return {row["opponent"]: value for row, value in zip(
+        rows, _rating_values(rows, season, config=config, fallback=fallback), strict=True)}
+
+
+def _frozen_estimate(rows, points, season):
+    # A merged report can include multiple frozen ratings for the same opponent.
+    groups = [(row["opponent"], value) for row, value in zip(rows, _rating_values(rows, season), strict=True)]
+    return fixed_rating(zip(groups, points, strict=True), {group: group[1] for group in groups})
 
 
 def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit=None):
@@ -60,15 +83,13 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
     table = portal.leaderboard(runtime, bootstrap=0)["s1" if season == S1 else "s2"]
     peers = {opponent_key(r["version"]): r for r in table if r["version"].get("pr")
              and portal.bot_id(r["version"]) != portal.bot_id(version)}
-    ranked = {key: r["rating"] for key, r in peers.items()}
+    ranked = {key: r["rating"] for key, r in peers.items() if r["rating"] is not None}
     pool = list(json.loads((ROOT / "seasons" / S1 / "decks.json").read_bytes())["decks"])
     config = load_anchors(season)
-    gate_config = anchors(S1)
+    gate_config = ({row["id"]: row for row in config["anchors"]} if season == S1
+                   else cross_season_anchors(config))
     duel_config = ({row["id"]: row for row in config["anchors"] if row.get("lineup")} if season == S2 else {})
     official_ratings = {key: row["rating"] for key, row in {**gate_config, **duel_config}.items()}
-    if season == S2:
-        official_ratings.update({key: value for key, value in config.get("cross_season_ratings", {}).items()
-                                 if key in gate_config and key != "weak"})
     opponent_ratings = {**official_ratings, **ranked}
     gates = list(gate_config)
     options = dict(salt=config["salt"], stage="pr" if stage == "preview" else "full")
@@ -81,13 +102,13 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
         for row in qualification:
             receipt = read_receipt(runtime / "matches" / row["match_id"] / "receipt.json")
             scored.append((row["opponent"], seat_score(receipt, row["challenger_seat"])))
-        approved_ratings = {row["opponent"]: row.get("opponent_rating", opponent_ratings.get(row["opponent"]))
-                            for row in qualification}
-        estimate = fixed_rating(scored, approved_ratings) or 0.
+        approved_ratings = assigned_ratings(qualification, season, config=config, fallback=opponent_ratings)
+        if (measured := fixed_rating(scored, approved_ratings)) is not None:
+            estimate = measured
     if season == S1:
         if len(ranked) >= 10:
             # Retain the zero point when selecting representatives from the thicker graph.
-            gates = ["weak", *schedule.gatekeepers(ranked, 5)]
+            gates = ["strong", *schedule.gatekeepers(ranked, 5)]
         rows = schedule.s1_schedule(pool, gates, head, neighbors=schedule.s1_neighbors(ranked, estimate),
                                     **options)
     else:
@@ -100,6 +121,7 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
     for row in rows:
         key = row["opponent"]
         row["opponent_rating"] = opponent_ratings.get(key)
+        row["rating_basis"] = S1_BASIS if season == S1 else S2_BASIS
         if key.startswith("pr/"):
             peer = peers[key]["version"]
             row["opponent_version"] = {**_origin(peer), "sha256": peer["sha256"]}
@@ -123,7 +145,7 @@ def _origin(version):
 def load_opponent(key, season, *, duel, frozen=None):
     if not key.startswith("pr/"):
         # S2 official duel anchors can have custom lineups. S1 breadth games always use presets.
-        group = anchors(season if duel else S1)
+        group = cross_season_anchors(load_anchors(S2)) if season == S2 and not duel else anchors(season)
         if key not in group:
             raise ValueError(f"unknown official opponent {key}")
         entry = group[key]
@@ -207,8 +229,7 @@ def evaluate_shard(document, shard, workers, runtime=RUNTIME):
             logs = private["seats"][seat] if private else {}
             tail = html.escape(public_log_tail(logs.get("compiler_stderr", "") + "\n" + logs.get("stderr", "")))
             details.append(f"{receipt['fault']['code']} · tick {receipt['fault'].get('tick', '—')}\n<pre>{tail}</pre>")
-    opponents_ratings = {row["opponent"]: row.get("opponent_rating") for row, _ in outcomes}
-    bound = fixed_rating(scores, opponents_ratings)
+    bound = _frozen_estimate([row for row, _ in outcomes], [score for _, score in scores], season)
     lines.append(f"Score {sum(s for _, s in scores):g}/{len(scores)} · shard BT estimate {bound:.1f}" if bound is not None
                  else f"Score {sum(s for _, s in scores):g}/{len(scores)}")
     lines += ["", "| Opponent | Points | Games |", "|---|---:|---:|"]
@@ -218,7 +239,7 @@ def evaluate_shard(document, shard, workers, runtime=RUNTIME):
     # Private fresh-match timing samples are summarized before the ephemeral worker exits.
     from workspace.challenge import report
     if played:
-        lines.append(report(played, opponents_ratings, runtime))
+        lines.append(report(played, assigned_ratings(rows, season), runtime))
     lines.extend(details)
     summary = "\n".join(lines) + "\n"
     if path := os.getenv("GITHUB_STEP_SUMMARY"):
@@ -235,7 +256,7 @@ def stage_summary(runtime, pr, head, stage, pages_url=None):
     totals = defaultdict(Counter)
     archetypes = defaultdict(Counter)
     decks = defaultdict(Counter)
-    scores, ratings = [], {}
+    scores = []
     samples = []
     first_fault = None
     timed_games = 0
@@ -257,14 +278,15 @@ def stage_summary(runtime, pr, head, stage, pages_url=None):
         score = seat_score(receipt, seat)
         totals[key][score] += 1
         scores.append((key, score))
-        ratings[key] = game.get("opponent_rating")
         if manifest["version"]["season"] == S2:
             decks[game["deck_ids"][seat] + 1][score] += 1
             if game["category"] == "gauntlet":
                 archetypes[game["deck_ids"][1 - seat]][score] += 1
-    estimate = fixed_rating(scores, ratings)
-    lines = [f"## {manifest['version']['season']} · {stage} · {len(scores)} games",
-             f"Fixed-opponent BT estimate {estimate:+.1f}" if estimate is not None else "BT estimate pending calibration"]
+    season = manifest["version"]["season"]
+    estimate = _frozen_estimate(manifest["games"], [score for _, score in scores], season)
+    basis = "strong = 0" if season == S1 else "weak = 0"
+    lines = [f"## {season} · {stage} · {len(scores)} games",
+             f"Fixed-opponent BT estimate {estimate:+.1f} ({basis})" if estimate is not None else "BT estimate pending calibration"]
     for label, values in (("Opponent", totals), ("Lineup slot", decks), ("S1 archetype", archetypes)):
         if values:
             lines += ["", f"| {label} | Wins | Draws | Losses |", "|---|---:|---:|---:|"]

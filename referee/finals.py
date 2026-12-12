@@ -24,7 +24,7 @@ def make_plan(runtime, season, event):
         raise ValueError("event must be a date or an ASCII identifier")
     board = portal.leaderboard(runtime, bootstrap=0)
     size = ROSTER_SIZE[season]
-    standings = board["s1" if season == S1 else "s2"]
+    standings = [row for row in board["s1" if season == S1 else "s2"] if row.get("rank", True) is not None]
     versioned = [{key: entry["version"][key] for key in (*VERSIONS, "submission_path")
                   if key != "submission_path" or key in entry["version"]} for entry in standings[:size]]
     plan = {"schema": SCHEMA, "season": season, "event": event, "roster": versioned, "games": []}
