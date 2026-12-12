@@ -49,6 +49,20 @@ cr::Action decide(const cr::Observation& obs) {
     view.events = {ghost};
     screen.update(view);
     assert(!screen.block(Board(view)));
+    for (int side : {0, 1}) {
+        const int edge = side ? 16 : 1;
+        auto sprint = obs;
+        auto& mask = *sprint.placements[0];
+        mask.visible_card_id = mask.effective_card_id = HogRider.id;
+        mask.effective_cost = 4.;
+        mask.bitmap = {};
+        for (int col : {edge, side ? 14 : 3}) {
+            const int index = sprint.own_row(14) * cr::columns + col;
+            mask.bitmap[index / 8] |= 1u << (index % 8);
+        }
+        const auto choices = candidates(Board(sprint), Ledger{});
+        assert(!choices.empty() && choices.front().point.x == edge + .5);
+    }
     const Position defense{3.5, 9.5};
     const Candidate first{cr::play(0, 3, 9), &Knight, &Knight.stats, defense, 5., 3.};
     const Candidate same_slot{cr::play(0, 4, 9), &Knight, &Knight.stats, {4.5, 9.5}, 8., 3.};
