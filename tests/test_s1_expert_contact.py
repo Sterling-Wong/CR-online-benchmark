@@ -38,6 +38,36 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_incoming_barrel_uses_flight_time_and_existing_roll_in_either_lane(self):
+        # The public flight has no target yet. Mirror the bearing, the
+        # remaining distance and a separate friendly spell already in flight.
+        cells = [(x, y) for x in range(18) for y in range(15)]
+        for seat in (0, 1):
+            for direction in (-1, 1):
+                for frame, cover in ((1, 0), (7, 0), (7, 1), (7, -1)):
+                    with self.subTest(seat=seat, direction=direction, frame=frame, cover=cover):
+                        view = visible(seat, elixir=4.)
+                        view.update(phase="normal", tick=1000 + (frame - 1) * 5, events=[])
+                        view["time"].update(elixir_multiplier=1, remaining_ms=130000, elapsed_ms=50000)
+                        barrel = unit(seat, False, 74, "GoblinBarrelSpell",
+                                      9000 + direction * 474 * frame, 29000 - 1940 * frame, None)
+                        barrel["entity_kind"] = "projectile"
+                        view["entities"] = [barrel]
+                        if cover:
+                            rolling = unit(seat, True, 72, "LogProjectile",
+                                           9000 + direction * cover * 5500, 300, None)
+                            rolling["entity_kind"] = "projectile"
+                            view["entities"].append(rolling)
+                        placement(view, seat, 0, 28000015, 2, cells)
+                        action = self.observe(seat, view)
+                        if frame == 1 or cover == 1:
+                            self.assertEqual(action, {"kind": "wait"})
+                        else:
+                            self.assertEqual(action["hand_slot"], 0)
+                            x, y = action["target_grid"]
+                            self.assertLessEqual(abs(x - (3 if direction < 0 else 14)), 1)
+                            self.assertLess(grid_y(seat, y), 6)
+
     def test_defer_for_visible_unaffordable_answer_only_with_time_to_spare(self):
         cells = [(x, y) for x in (1, 3, 4, 5, 6, 7, 8, 9, 12, 14, 16)
                  for y in (4, 6, 7, 8, 9, 10, 11, 12, 13, 14)]

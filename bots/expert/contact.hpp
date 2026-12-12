@@ -16,13 +16,53 @@ struct Point {
     }
 };
 
+struct Cast {
+    const Card* card = nullptr;
+    Point p{};
+    double start = 0.;
+    bool own = true;
+};
+
 struct History {
+    struct Roll {
+        Point p;
+        int owner, tick;
+        const Card* card;
+    };
+    std::vector<Roll> rolls;
+    void add_rolls(const cr::Observation& o, std::vector<Roll>& active) const {
+        for (const auto& e : o.entities) {
+            if (!e.position || e.entity_kind != "projectile")
+                continue;
+            const bool log = e.name == "LogProjectile";
+            if (!log && e.name != "BarbLogProjectile")
+                continue;
+            Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+            p.y += e.owner == o.owner ? 1.2 : -1.2;
+            active.push_back({p, e.owner, o.tick, log ? &Log : &BarbLog});
+        }
+    }
+
     struct Track {
         int owner;
         cr::Id id;
         Point p;
         bool projectile = false;
     };
+    struct Zone {
+        int owner;
+        cr::Id id;
+        int first;
+    };
+    std::vector<Zone> zones;
+    int first_seen(const cr::Entity& e, int now) const {
+        if (tick >= 0 && now > tick && now - tick <= 5)
+            for (const auto& z : zones)
+                if (z.id == e.entity_id && z.owner == e.owner)
+                    return z.first;
+        return now;
+    }
+    double age(const cr::Entity& e, int now) const { return (now - first_seen(e, now)) * .05; }
     int tick = -1;
     std::vector<Track> tracks;
     double speed(const cr::Entity& e, Point p, int now) const {
@@ -44,6 +84,15 @@ struct History {
         return false;
     }
     void update(const cr::Observation& o) {
+        std::vector<Zone> current;
+        for (const auto& e : o.entities)
+            if (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison"))
+                current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
+        zones = std::move(current);
+        std::erase_if(rolls, [&](const auto& shot) {
+            return o.tick - shot.tick > (shot.card->id == Log.id ? 50 : 25);
+        });
+        add_rolls(o, rolls);
         tick = o.tick;
         tracks.clear();
         for (const auto& e : o.entities)
@@ -82,7 +131,9 @@ struct Piece {
                (b.air ? vs_air : vs_ground);
     }
 };
-using Field = std::vector<Piece>;
+struct Field : std::vector<Piece> {
+    std::vector<Cast> committed;
+};
 
 inline Piece body(const Stats* s, Point p, double hp, double full, double worth, bool own, bool building,
                   double velocity = -1.) {
@@ -383,6 +434,97 @@ inline void track_shots(const cr::Observation& o, const History& prev, Field& f)
     }
 }
 
+// A public flight and a field effect can already commit troops to a
+// tower before any of those troops are visible. Keep their arrival times
+// on the same clock as hypothetical deployments, for either seat.
+inline void barrel(Field& f, Point center, bool own, double at) {
+    const auto& s = Goblins.stats;
+    double hp = s.ranked_hitpoints.value_or(323);
+    for (Point offset : {Point{0., 1.6}, Point{1.4, -.8}, Point{-1.4, -.8}}) {
+        Point p{std::clamp(center.x + offset.x, .25, 17.75),
+                std::clamp(center.y + (own ? offset.y : -offset.y), .25, 31.75)};
+        auto a = body(&s, p, hp, hp, .6, own, false);
+        a.arrival = at;
+        a.ready = at + .5;
+        f.push_back(a);
+    }
+}
+
+inline void grave(Field& f, Point center, bool own, double age) {
+    // Only the cadence and region are public. Use representative bearings
+    // for the next few bodies, never an inferred random sequence.
+    constexpr Point offsets[] = {{-2., 0.}, {0., 2.5}, {2., 0.}, {0., -2.5}};
+    int count = 0;
+    for (int i = 0; i < 12 && count < 8; ++i) {
+        double at = 2. + .55 * i - age;
+        if (at <= .01)
+            continue;
+        Point p{std::clamp(center.x + offsets[i % 4].x, .25, 17.75),
+                std::clamp(center.y + offsets[i % 4].y, .25, 31.75)};
+        auto a = body(&Skeletons.stats, p, 130., 130., .3, own, false);
+        a.arrival = at;
+        a.ready = at + .5;
+        f.push_back(a);
+        ++count;
+    }
+}
+
+inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
+    auto rolls = prev.rolls;
+    prev.add_rolls(o, rolls);
+    for (const auto& r : rolls) {
+        double age = (o.tick - r.tick) * .05;
+        if (age >= (r.card->id == Log.id ? 2.75 : 1.5))
+            continue;
+        Cast active{r.card, r.p, -1.25 - age, r.owner == o.owner};
+        f.committed.push_back(active);
+    }
+    for (const auto& e : o.entities) {
+        if (!e.position)
+            continue;
+        const bool own = e.owner == o.owner;
+        Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+        if (e.entity_kind == "area" && e.name == "Poison") {
+            f.committed.push_back({&Poison, p, -1.5 - prev.age(e, o.tick), own});
+            continue;
+        }
+        if (e.name == "Graveyard_rework" && e.entity_kind == "area") {
+            grave(f, p, own, prev.age(e, o.tick));
+            continue;
+        }
+        if (e.entity_kind != "projectile" ||
+            (e.name != "GoblinBarrelSpell" && e.name != "GoblinBarrelSpell_EV1"))
+            continue;
+        const Point start{9., own ? 3. : 29.};
+        const double dy = p.y - start.y;
+        if (std::abs(dy) < .5)
+            continue;
+        Point aim{};
+        double miss = 2.75;
+        for (const auto& t : f) {
+            if (!t.tower || t.own == own)
+                continue;
+            double scale = (t.p.y - start.y) / dy;
+            if (scale < .85)
+                continue;
+            double x = start.x + scale * (p.x - start.x);
+            double error = std::abs(x - t.p.x);
+            if (error >= miss)
+                continue;
+            miss = error;
+            aim = {std::clamp(x, .5, 17.5), t.p.y};
+        }
+        if (miss >= 2.75)
+            continue;
+        if (e.visible_aim) {
+            Point q{(*e.visible_aim)[0] * .001, o.own_y((*e.visible_aim)[1]) * .001};
+            if (q.gap2(aim) < 6.25)
+                aim = q;
+        }
+        barrel(f, aim, own, std::max(.05, std::sqrt(p.gap2(aim)) / 8. + .1));
+    }
+}
+
 inline Field observe(const cr::Observation& o, const History& prev) {
     Field f;
     f.reserve(o.entities.size() + 12);
@@ -467,6 +609,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         f.push_back(a);
     }
     track_shots(o, prev, f);
+    arrivals(o, prev, f);
     return f;
 }
 
@@ -499,12 +642,6 @@ inline int choose(Piece& a, const Field& f, double now) {
     return best;
 }
 
-struct Cast {
-    const Card* card = nullptr;
-    Point p{};
-    double start = 0.;
-};
-
 struct Result {
     Point objective{};
     double priority = 0., progress[2]{};
@@ -518,13 +655,16 @@ struct Result {
 
 inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double cost, bool own, double start) {
     const auto id = card.id;
-    const bool remote = id == GoblinBarrel.id || id == GoblinDrill.id || id == Graveyard.id;
-    const Stats& stats = remote ? (id == Graveyard.id ? Skeletons : Goblins).stats : s;
+    if (id == GoblinBarrel.id) {
+        Point origin{9., own ? 3. : 29.};
+        return barrel(f, p, own, start + 1. + std::sqrt(origin.gap2(p)) / 8.);
+    }
+    if (id == Graveyard.id)
+        return grave(f, p, own, -1. - start);
+    const bool remote = id == GoblinDrill.id;
+    const Stats& stats = remote ? Goblins.stats : s;
     const bool gang = id == GoblinGang.id, rascals = id == Rascals.id;
-    const int count = remote    ? (id == Graveyard.id ? 9 : 3)
-                      : gang    ? 6
-                      : rascals ? 3
-                                : std::clamp(stats.count.value_or(1), 1, 15);
+    const int count = remote ? 3 : gang ? 6 : rascals ? 3 : std::clamp(stats.count.value_or(1), 1, 15);
     const double hp = stats.ranked_hitpoints.value_or(400);
     for (int i = 0; i < count; ++i) {
         Point q = p;
@@ -551,7 +691,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         a.arrival = start + 1.;
         a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id || id == Golem.id) ? 3. : 1.);
         if (remote)
-            a.ready = a.arrival = start + 2.6 + (id == Graveyard.id ? .5 * i : 0.);
+            a.ready = a.arrival = start + 2.6;
         if (id == Miner.id)
             a.ready = a.arrival = start + 2.4;
         if (id == ZapMachine.id)
@@ -565,6 +705,8 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
 inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}) {
     constexpr double dt = .2;
     Result out;
+    if (cast.card)
+        f.committed.push_back(cast);
     bool sudden = o.phase == "overtime";
     const double left = .001 * o.remaining_ms.value_or(180000);
     int lead = 0;
@@ -589,7 +731,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     }
     std::vector<double> damage(f.size());
     std::vector<Point> pos(f.size());
-    std::vector<int> hits(f.size());
+    std::vector<unsigned> connected(f.size());
     std::vector<unsigned char> stun(f.size()), snare(f.size()), cold(f.size());
     for (int step = 0; step < steps; ++step) {
         const double now = step * dt, until = now + dt;
@@ -766,14 +908,18 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                             cold[k] = std::max<int>(cold[k], a.ice ? 2 : 1);
                     }
         }
-        if (cast.card) {
+        for (size_t index = 0; index < std::min<size_t>(f.committed.size(), 32); ++index) {
+            const auto& cast = f.committed[index];
+            const unsigned bit = 1u << index;
+            const double direction = cast.own ? 1. : -1.;
             const auto id = cast.card->id;
             const auto& s = cast.card->stats;
             const double radius = .001 * s.spell_radius.value_or(2000);
             const double distance = std::sqrt(cast.p.gap2({9, 3}));
             for (int i = 0; i < int(f.size()); ++i) {
                 Piece& a = f[i];
-                if (a.own || a.hp <= 0. || now < a.arrival || (a.air && !s.targets_air.value_or(false)))
+                if (a.own == cast.own || a.hp <= 0. || now < a.arrival || (connected[i] & bit) ||
+                    (a.air && !s.targets_air.value_or(false)))
                     continue;
                 // One second of pull and one damage pulse. Towers and
                 // buildings can take the pulse but never move. Reduce the
@@ -790,29 +936,44 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         pos[i].x += scale * (cast.p.x - a.p.x);
                         pos[i].y += scale * (cast.p.y - a.p.y);
                     }
-                    if (time >= 1.5 && !hits[i]) {
+                    if (time >= 1.5 && now - cast.start < 1.5) {
                         if (a.tower)
                             a.spell_damage += 40.;
                         strike(i, a.tower ? 40. : 134.);
-                        ++hits[i];
                     }
                     continue;
                 }
                 double at = cast.start + 1.25;
                 if (id == Fireball.id || id == Rocket.id || id == Snowball.id || id == Arrows.id)
                     at = cast.start + 1. + distance / (id == Rocket.id ? 7. : id == Fireball.id ? 12. : 16.);
-                if (expert::rolling(id))
-                    at += std::max(0., a.p.y - cast.p.y - .6) / 4.;
                 const int waves = id == Poison.id ? 8 : id == Earthquake.id ? 3 : 1;
-                if (waves > 1)
-                    at = cast.start + (id == Poison.id ? 2.5 : 2.) + hits[i];
-                if (hits[i] >= waves || until + 1e-6 < at)
+                if (waves > 1) {
+                    // Pulse times belong to the area, not the body. A late
+                    // arrival sees only the remaining pulses.
+                    const double first = cast.start + (id == Poison.id ? 2.5 : 2.);
+                    double pulse = std::floor(until - first + 1e-6);
+                    if (pulse < 0. || pulse >= waves)
+                        continue;
+                    at = first + pulse;
+                }
+                if (expert::rolling(id)) {
+                    double delta = direction * (a.p.y - cast.p.y);
+                    // The head sweeps one interval of travel. A moving unit that
+                    // crossed the path earlier must not be struck again.
+                    double front = 4. * (until - cast.start - 1.25);
+                    if (cast.start < 0. && delta < 4. * (-cast.start - 1.25) - .4)
+                        continue;
+                    if (front < 0. || delta > front + .6 || delta < front - 1.4)
+                        continue;
+                } else if (at <= now + 1e-6 || at > until + 1e-6)
                     continue;
-                ++hits[i];
-                if (!expert::contact(id, cast.p.x, cast.p.y,
-                                     {a.p.x, a.p.y, a.hp, 0, false, a.building, a.tower, true, a.king},
-                                     radius))
+                if (!expert::contact(
+                        id, cast.p.x, direction * cast.p.y,
+                        {a.p.x, direction * a.p.y, a.hp, 0, false, a.building, a.tower, true, a.king},
+                        radius))
                     continue;
+                if (waves == 1)
+                    connected[i] |= bit;
                 if (a.tower)
                     a.spell_damage += double(cast.card->ranked_crown_damage) / waves;
                 strike(i, (a.tower ? cast.card->ranked_crown_damage
@@ -821,7 +982,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 if (id == Freeze.id ||
                     (!a.tower && (id == Zap.id || id == Snowball.id || expert::rolling(id)))) {
                     if (!a.building && expert::rolling(id))
-                        pos[i].y += .8;
+                        pos[i].y += direction * .8;
                     a.ready = std::max(a.ready, until + (id == Freeze.id ? 4. : .4));
                     a.run = 0.;
                     a.strikes = 0;
@@ -894,7 +1055,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         }
         if (f.size() > damage.size()) {
             damage.resize(f.size());
-            hits.resize(f.size());
+            connected.resize(f.size());
             stun.resize(f.size());
             snare.resize(f.size());
             cold.resize(f.size());

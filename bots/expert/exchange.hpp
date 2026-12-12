@@ -115,6 +115,19 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
             }
             if (expert::damage(id, *s) <= 0. || id == Lightning.id)
                 continue;
+            for (const auto& t : f) {
+                if (!t.tower || !t.own)
+                    continue;
+                if (!std::ranges::any_of(
+                        f, [&](const auto& a) { return !a.own && a.arrival > 0. && a.p.gap2(t.p) < 16.; }))
+                    continue;
+                Point q = t.p;
+                if (expert::rolling(id))
+                    q.y = std::max(.5, q.y - 2.);
+                offer(q, 1.5);
+                if (expert::rolling(id))
+                    offer({q.x, std::max(.5, q.y - 1.)}, 1.);
+            }
             if (auto aim = expert::spell_cast(o, i, *c, *s, cost))
                 offer({aim->cell[0] + .5, o.own_row(aim->cell[1]) + .5});
         }
@@ -474,6 +487,10 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
             support |= b.p.y >= 15. && b.hp > 450;
             continue;
         }
+        if (b.arrival > 1.25) {
+            incoming |= b.p.y <= 15.;
+            continue;
+        }
         if (!b.building && b.approaching && b.p.y <= 19. && b.hp >= 400. &&
             (b.speed >= 1.7 || b.hp >= 3200. || b.range >= 3.5 || b.charge > 0.))
             incoming = true;
@@ -491,7 +508,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
     // A rolling spell against a fresh swarm has value beyond the visible
     // bodies (e.g. more Graveyard spawns). Keep the dedicated spell model
     // for hands with no troop, structure or displacement to compare.
-    bool alternatives = false;
+    bool alternatives = std::ranges::any_of(f, [](const auto& a) { return !a.own && a.arrival > 0.; });
     for (int i = 0; i < cr::hand_size; ++i) {
         auto& p = o.placements[i];
         if (!p || !o.hand_slots[i] || p->effective_cost.value_or(0.) > elixir)
