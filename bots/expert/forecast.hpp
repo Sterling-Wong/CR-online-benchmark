@@ -92,13 +92,14 @@ inline Field observe(const cr::Observation &o) {
 }
 // Each interval moves pieces toward actor legal opposing target, then applies
 // simultaneous damage. Ground units cross the river through actor bridge.
-inline void advance(Field& field, int steps, double interval, bool deploying_last = false) {
+inline double value(Field field, int steps) {
+    const double interval = .7;
     std::vector<double> damage(field.size());
     for (int step = 0; step < steps; ++step) {
         std::fill(damage.begin(), damage.end(), 0.);
         for (std::size_t index = 0; index < field.size(); ++index) {
             auto &actor = field[index];
-            if (actor.health <= 0 || (deploying_last && index + 1 == field.size()))
+            if (actor.health <= 0)
                 continue;
             int best = -1;
             double nearest_distance = 100, actual = 0;
@@ -149,8 +150,6 @@ inline void advance(Field& field, int steps, double interval, bool deploying_las
         for (std::size_t index = 0; index < field.size(); ++index)
             field[index].health -= damage[index];
     }
-}
-inline double score(const Field& field) {
     double score = 0;
     for (const auto &actor : field) {
         double v = 0;
@@ -164,71 +163,6 @@ inline double score(const Field& field) {
         score += actor.friendly ? v : -v;
     }
     return score;
-}
-inline double value(Field field, int steps) {
-    advance(field, steps, .7);
-    return score(field);
-}
-// Compare alternative defensive cells for the chosen card. Keep the original
-// unless the same alternative saves material in both approach scenarios.
-inline cr::Cell refine(const cr::Observation& obs, const Field& field, const cr::Play& order,
-                       const cr::Entity& threat) {
-    using namespace cr::cards;
-    if (field.size() > 20 || !threat.position || threat.hitpoints.value_or(0) < 450)
-        return order.cell;
-    const auto& mask = *obs.placements[order.slot];
-    const auto id = mask.effective_card_id.value_or(mask.visible_card_id.value_or(0));
-    const auto* card = find(id);
-    const auto* s = find_stats(id, mask.form_code.value_or(0));
-    if (!card || !s || card->kind != Kind::troop || id == Miner.id || s->buildings_only.value_or(false) ||
-        s->count.value_or(1) != 1 || !s->ranked_hitpoints || !s->ranked_damage)
-        return order.cell;
-    const int x = (*threat.position)[0] / 1000;
-    const int y = obs.own_y((*threat.position)[1]) / 1000;
-    const int start = obs.own_row(order.cell[1]);
-    if (y < 6 || y > 15 || std::abs(x - order.cell[0]) > 5 || start > y + 2)
-        return order.cell;
-
-    // The order takes one second to enter the arena. The deployed body
-    // can be targeted during its next second of preparation.
-    std::array<Field, 2> arrivals{field, field};
-    for (auto& f : arrivals[1])
-        if (!f.friendly)
-            f.speed *= 1.2;
-    for (auto& f : arrivals)
-        advance(f, 2, .5);
-    auto evaluate = [&](int scenario, cr::Cell cell) {
-        auto f = arrivals[scenario];
-        auto defender = piece(s, cell[0] + .5, obs.own_row(cell[1]) + .5,
-                              *s->ranked_hitpoints, *s->ranked_hitpoints, card->base_cost, true, false);
-        f.push_back(defender);
-        advance(f, 2, .5, true);
-        advance(f, 9, .5);
-        return score(f);
-    };
-    const double baseline[] = {evaluate(0, order.cell), evaluate(1, order.cell)};
-    const int inward = x < 9 ? 1 : -1;
-    const int behind = s->range.value_or(1000) >= 3500 ? 5 : 2;
-    const int line = std::clamp(y - behind, 3, 14);
-    double floor = 1.6;
-    cr::Cell best = order.cell;
-    for (auto [col, row] : std::array<cr::Cell, 7>{{
-             {x, line}, {x + 2 * inward, line}, {x - 2 * inward, line},
-             {x + 4 * inward, line}, {x, line - 2}, {x + 3 * inward, line - 2},
-             {x + inward, std::min(14, line + 2)}}}) {
-        const cr::Cell cell{col, obs.own_row(row)};
-        if (cell == order.cell || !obs.is_legal_cell(order.slot, cell[0], cell[1]))
-            continue;
-        const double first = evaluate(0, cell) - baseline[0];
-        if (first <= floor)
-            continue;
-        const double minimum = std::min(first, evaluate(1, cell) - baseline[1]);
-        if (minimum > floor) {
-            best = cell;
-            floor = minimum;
-        }
-    }
-    return best;
 }
 inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
                        bool building, int steps, double idle) {

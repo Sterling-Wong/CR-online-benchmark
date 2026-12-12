@@ -317,6 +317,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability && !active_siege)
+        if (auto block = assault::screen_shooter(obs))
+            return *block;
     if (!finish && !ability && !active_siege && has(IceGolemite.id))
         if (auto lure = assault::draw_across(obs))
             return *lure;
@@ -536,10 +539,5 @@ cr::Action decide(const cr::Observation &obs) {
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
         }
     }
-    if (best < 90 && ability)
-        return *ability;
-    if (threat)
-        if (auto* play = std::get_if<cr::Play>(&action))
-            play->cell = combat::refine(obs, field, *play, *threat);
-    return assault::reinforce(obs, action);
+    return best < 90 && ability ? *ability : assault::reinforce(obs, action);
 }

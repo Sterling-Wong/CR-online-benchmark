@@ -31,6 +31,65 @@ inline std::optional<Choice> option(const cr::Observation& obs, int slot) {
     return Choice{slot, card, form ? form : &card->stats, cost};
 }
 
+// Interpose a cheap ground unit while the opponent is still closing on
+// a shooter. A new body cannot pull a melee unit that is already in reach.
+inline std::optional<cr::Action> screen_shooter(const cr::Observation& obs) {
+    const cr::Entity* enemy = nullptr;
+    for (const auto& e : obs.entities) {
+        if (e.owner == obs.owner || e.entity_kind != "character" || !e.position ||
+            obs.own_y((*e.position)[1]) > 18000)
+            continue;
+        if (enemy)
+            return std::nullopt;
+        enemy = &e;
+    }
+    if (!enemy || enemy->hitpoints.value_or(0) < 800)
+        return std::nullopt;
+    const auto* s = combat::profile(enemy->name).stats;
+    if (!s || s->range.value_or(6000) > 1800 || s->buildings_only.value_or(false) ||
+        s->flying.value_or(false) || !s->targets_ground.value_or(true) ||
+        enemy->name.starts_with("Assassin") || enemy->name.starts_with("MegaKnight") ||
+        enemy->name.starts_with("Ghost"))
+        return std::nullopt;
+    const double x = (*enemy->position)[0] / 1000.;
+    const double y = obs.own_y((*enemy->position)[1]) / 1000.;
+    const double walk = s->move_speed.value_or(60) / 50.;
+    const double reach = s->range.value_or(1200) / 1000. + 1.;
+    const cr::Entity* shooter = nullptr;
+    double gap = 7.;
+    for (const auto& u : obs.entities) {
+        if (u.owner != obs.owner || !u.position || airborne(u.name) ||
+            (u.entity_kind != "character" && u.entity_kind != "building"))
+            continue;
+        const double dy = y - obs.own_y((*u.position)[1]) / 1000.;
+        const double d = std::hypot(x - (*u.position)[0] / 1000., dy);
+        if (d >= gap)
+            continue;
+        gap = d;
+        const auto* stats = combat::profile(u.name).stats;
+        shooter = stats && stats->range.value_or(0) >= 4000 && u.entity_kind == "character" &&
+                  u.hitpoints.value_or(0) >= 420 && dy >= 2. ? &u : nullptr;
+    }
+    if (!shooter || gap <= reach + walk || gap > reach + 2.6 * walk)
+        return std::nullopt;
+    const double f = walk / gap;
+    const double cx = x + f * ((*shooter->position)[0] / 1000. - x);
+    const double cy = y + f * (obs.own_y((*shooter->position)[1]) / 1000. - y);
+    const int row = obs.own_row(std::clamp(int(cy), 1, 14));
+    const int col = std::clamp(int(cx), 0, 17);
+    for (auto id : {Skeletons.id, IceGolemite.id, Knight.id, Valkyrie.id}) {
+        if (id == Skeletons.id && s->splash.value_or(false))
+            continue;
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            const auto c = option(obs, slot);
+            if (c && c->card->id == id && obs.effective_elixir.value_or(0.) >= c->cost + 1. &&
+                obs.is_legal_cell(slot, col, row))
+                return cr::play(slot, col, row);
+        }
+    }
+    return std::nullopt;
+}
+
 // Once an attack has been chosen on the open side, shorten its walk
 // to an existing push. Keep defensive orders and the other lane intact.
 inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {
