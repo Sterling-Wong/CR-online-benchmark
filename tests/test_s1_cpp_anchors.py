@@ -177,6 +177,34 @@ class S1CppAnchorTests(unittest.TestCase):
                     {"kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 3)]},
                 ])
 
+    def test_expert_intercepts_a_heavy_unit_instead_of_rushing_the_bridge(self):
+        for seat in (0, 1):
+            with self.subTest(seat=seat):
+                source = visible(seat, elixir=4.)
+                source["entities"] = [unit(seat, False, 71, "Pekka", 14727, 9413, 5200)]
+                placement(source, seat, 0, 26000000, 3, [(14, 7), (12, 7), (3, 14), (14, 14)])
+                [action] = self.observe("expert", seat, source)
+                self.assertEqual(action["kind"], "play_card")
+                self.assertIn(action["target_grid"], [[x, grid_y(seat, 7)] for x in (12, 14)])
+
+    def test_master_banks_only_on_quiet_boards_and_keeps_lethal(self):
+        for seat in (0, 1):
+            with self.subTest(seat=seat):
+                quiet = visible(seat, elixir=8.)
+                quiet.update(tick=120, phase="normal")
+                quiet["time"] = {"remaining_ms": 174000, "elapsed_ms": 6000, "elixir_multiplier": 1}
+                placement(quiet, seat, 0, 26000021, 4, [(3, 14)])
+                full = copy.deepcopy(quiet)
+                full["action_mask"]["reasons"]["effective_elixir"] = 9.8
+                lethal = copy.deepcopy(quiet)
+                for tower in lethal["towers"]:
+                    if tower["owner"] != seat and tower["tower_kind"] == "princess_left":
+                        tower["hitpoints"] = 80
+                placement(lethal, seat, 1, 28000000, 4, [(3, 25)])
+                self.assertEqual(self.observe("master", seat, quiet), [{"kind": "wait"}])
+                self.assertEqual(self.observe("master", seat, full)[0]["hand_slot"], 0)
+                self.assertEqual(self.observe("master", seat, lethal)[0]["hand_slot"], 1)
+
     def test_skill_needs_available_mask_and_cost(self):
         for bot in self.binaries:
             with self.subTest(bot=bot):

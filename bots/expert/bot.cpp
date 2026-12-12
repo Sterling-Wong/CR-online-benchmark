@@ -424,8 +424,18 @@ cr::Action decide(const cr::Observation &obs) {
             };
             double merit = evaluate(*cell);
             if (troop) {
-                for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
-                                                   std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
+                // A defensive bid earns its priority for intercepting this unit.
+                // Compare local screens and an inside pull, not unrelated bridge rushes.
+                const double lane_x = threat ? (*threat->position)[0] / 1000. : tower_x;
+                const double inward = lane_x < 9. ? 1. : -1.;
+                const double back = std::max(2.5, nearest - (stats.range.value_or(0) >= 3500 ? 4. : 1.5));
+                const auto spots = answers_threat
+                    ? std::array{std::array{lane_x, back},
+                                 std::array{lane_x + 2. * inward, back},
+                                 std::array{lane_x + 3. * inward, std::clamp(nearest - 1., 5.5, 11.5)}}
+                    : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
+                                 std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}};
+                for (const auto &spot : spots) {
                     cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
                     if (q == *cell || !obs.is_legal_cell(slot, q[0], q[1]))
                         continue;
