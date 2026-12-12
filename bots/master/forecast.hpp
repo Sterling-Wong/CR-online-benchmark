@@ -19,6 +19,8 @@ struct Fighter {
     double attack_at = 0.;
     int target = -1;
     bool engaged = false;
+    double dash_range = 0., landing = -1.;
+    double run = 0., charge_distance = 0.;
     bool own = false, flying = false, hits_air = false, hits_ground = false, only_buildings = false;
     bool splash = false, building = false, tower = false, king = false;
 };
@@ -42,6 +44,14 @@ inline Fighter piece(const Stats* stats, Position place, double health, double f
         result.hits_ground = stats->targets_ground.value_or(true);
         result.only_buildings = stats->buildings_only.value_or(false);
         result.splash = stats->splash.value_or(false);
+        if (stats->unit == Assassin.stats.unit)
+            result.dash_range = 6.;
+        if (stats->unit == MegaKnight.stats.unit)
+            result.dash_range = 5.;
+        if (stats->unit == Prince.stats.unit || stats->unit == RamRider.stats.unit)
+            result.charge_distance = 2.5;
+        if (stats->unit == DarkPrince.stats.unit || stats->unit == "DarkPrinceHero")
+            result.charge_distance = 3.;
         if (stats->unit == Wallbreakers.stats.unit || stats->unit == IceSpirits.stats.unit ||
             stats->unit == ElectroSpirit.stats.unit || stats->unit == FireSpirits.stats.unit)
             result.one_hit_damage = stats->ranked_damage.value_or(0);
@@ -171,11 +181,27 @@ inline double reach(const Fighter& actor, const Fighter& target) {
     return actor.range + (target.tower ? 1.5 : (target.building ? .78 : .35));
 }
 
+// A dash commits to the selected target until contact or its death.
+// Approximate the wind-up and travel on the same clock as normal hits.
+inline bool begin_dash(Fighter& actor, const Fighter& target, double time) {
+    const double edge = target.tower ? 1.5 : target.building ? .78 : .35;
+    const double gap = std::sqrt(distance_squared(actor.point, target.point)) - edge;
+    if (gap < 3.5 || gap > actor.dash_range || time < actor.attack_at)
+        return false;
+    actor.landing = time + (actor.dash_range == 6. ? .8 + gap / 10. : 1.6);
+    return true;
+}
+
 inline int choose_target(Fighter& actor, const Field& field, double now) {
     if (actor.target >= 0) {
         const auto& prior = field[static_cast<std::size_t>(actor.target)];
         const double range = reach(actor, prior) + (actor.speed > 0. ? 1.1 : 0.);
         const double gap = distance_squared(actor.point, prior.point);
+        if (actor.landing >= 0.) {
+            if (can_hit(actor, prior, now))
+                return actor.target;
+            actor.landing = -1.;
+        }
         if (can_hit(actor, prior, now) && gap <= range * range && gap >= actor.min_range * actor.min_range)
             return actor.target;
     }
@@ -243,16 +269,34 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
             const double range = reach(actor, target);
             const bool changed_target = best != actor.target;
             actor.target = best;
-            if (nearest > range * range) {
+            if (actor.dash_range > 0. && actor.landing < 0. && nearest > range * range)
+                begin_dash(actor, target, time);
+            const bool dash = actor.landing >= 0.;
+            if (dash) {
+                if (time + .5 * interval < actor.landing)
+                    continue;
+                const double gap = std::max(.01, std::sqrt(nearest));
+                const double fraction = std::max(0., 1. - range / gap);
+                next_positions[index] = {actor.point.x + fraction * (target.point.x - actor.point.x),
+                                         actor.point.y + fraction * (target.point.y - actor.point.y)};
+                actor.landing = -1.;
+                actor.attack_at = time;
+            }
+            const bool charging = actor.charge_distance > 0. && actor.run >= actor.charge_distance;
+            if (!dash && nearest > range * range) {
                 actor.engaged = false;
                 if (actor.speed > 0.) {
                     auto moved = actor;
+                    if (charging)
+                        moved.speed *= 2.;
                     move(moved, target.point, interval);
+                    if (actor.charge_distance > 0.)
+                        actor.run += std::sqrt(distance_squared(actor.point, moved.point));
                     next_positions[index] = moved.point;
                 }
                 continue;
             }
-            if (changed_target || !actor.engaged)
+            if (!dash && !charging && (changed_target || !actor.engaged))
                 actor.attack_at = std::max(actor.attack_at, time + std::min(.55, .42 * actor.attack_interval));
             actor.engaged = true;
             // Round the swing to the nearest simulated instant. Always rounding
@@ -260,7 +304,9 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
             if (actor.attack_at > time + .5 * interval + .001)
                 continue;
             actor.attack_at = next_swing(actor.attack_at, time, actor.attack_interval);
-            const double dealt = actor.one_hit_damage > 0. ? actor.one_hit_damage : actor.damage * actor.attack_interval;
+            const double dealt = actor.one_hit_damage > 0. ? actor.one_hit_damage :
+                                 actor.damage * actor.attack_interval * (dash || charging ? 2. : 1.);
+            actor.run = 0.;
             damage[static_cast<std::size_t>(best)] += target.tower ? actor.crown_modifier * dealt : dealt;
             if (actor.one_hit_damage > 0.)
                 damage[index] += actor.health;

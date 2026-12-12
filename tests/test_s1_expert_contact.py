@@ -68,37 +68,6 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
-    def test_skill_timing_uses_damage_and_ground_links(self):
-        for seat in (0, 1):
-            for name, ability in [("MiniPekkaHero", "MiniPekkHeroAbility"),
-                                  ("MightyMiner", "MightyMinerLaneSwitch"),
-                                  ("GoldenKnight", "GoldenKnightChain")]:
-                source = visible(seat, elixir=3.)
-                source["players"][seat]["ability_runtime_states"] = [{
-                    "source_entity": 19, "ability_id": ability, "available": True,
-                    "elixir_cost": 1., "charges": 1, "attributes": {},
-                }]
-                source["action_mask"]["ability_sources"] = [19]
-                x = 14500 if seat else 3500
-                source["entities"] = [unit(seat, True, 19, name, x, 11000, 1800),
-                                      unit(seat, False, 20, "Knight", x, 12000, 1200),
-                                      unit(seat, False, 21, "Knight", x, 13000, 1200)]
-                self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-                if name == "MiniPekkaHero":
-                    source["entities"][0]["hitpoints"] = 960
-                else:
-                    source["entities"] = [unit(seat, True, 19, name, x, 17500, 1800),
-                                          unit(seat, False, 20, "Knight", x, 20500, 1200)]
-                    if name == "MightyMiner":
-                        source["entities"].append(unit(seat, False, 21, "Knight", x, 18500, 1400))
-                    else:
-                        air = copy.deepcopy(source)
-                        air["entities"][1]["name"] = "Balloon"
-                        self.assertEqual(self.observe(seat, air), {"kind": "wait"})
-                self.assertEqual(self.observe(seat, source), {
-                    "kind": "activate_ability", "source_entity": 19, "ability_id": ability,
-                })
-
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

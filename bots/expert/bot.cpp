@@ -141,33 +141,10 @@ std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::T
                                    (*e.position)[1] - (*u.position)[1]) <= 4200)
                         ++count;
                 bool trigger = close || count >= 2;
-                const int y = obs.own_y((*u.position)[1]);
-                const double hp = u.hitpoints.value_or(0);
-                const double full = u.max_hitpoints.value_or(0);
-                if (a.ability_id == "MightyMinerLaneSwitch") {
-                    // Don't abandon a defensive lock, or burrow right before
-                    // reaching a tower. Switch away from a crowded lane.
-                    trigger = y >= 16000 && !close && count >= 2;
-                } else if (a.ability_id == "MiniPekkHeroAbility") {
-                    // The upgrade also recovers a fraction of missing HP.
-                    trigger = y >= 19000 || (hp > 0 && hp < .76 * full);
-                } else if (a.ability_id == "GoldenKnightChain") {
-                    // Look for a ground target that can extend the dash
-                    // towards a tower. Air units cannot form links.
-                    int ground = 0;
-                    bool link = false;
-                    for (const auto& e : obs.entities) {
-                        if (e.owner == obs.owner || !e.position || e.entity_kind != "character" ||
-                            cr::cards::airborne(e.name) || std::hypot((*e.position)[0] - (*u.position)[0],
-                                (*e.position)[1] - (*u.position)[1]) > 5000)
-                            continue;
-                        ++ground;
-                        if (std::hypot((*e.position)[0] - (*target->position)[0],
-                                       (*e.position)[1] - (*target->position)[1]) <= 6500)
-                            link = true;
-                    }
-                    trigger = close || link || ground >= (y < 15000 ? 4 : 2);
-                }
+                if (a.ability_id == "MightyMinerLaneSwitch")
+                    trigger = !close && count >= 2;
+                if (a.ability_id == "MiniPekkHeroAbility")
+                    trigger = true;
                 if (trigger) {
                     ability = cr::activate_ability(a.source_entity, a.ability_id);
 
