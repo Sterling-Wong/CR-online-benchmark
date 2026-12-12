@@ -312,6 +312,10 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish) {
+        if (auto response = expert::catch_barrel(obs))
+            return *response;
+    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
