@@ -14,6 +14,7 @@ PACKAGE = anchors.ROOT / "bots/master"
 
 PROBE = r'''
 #include "beam.hpp"
+#include "screen.hpp"
 
 #include <cassert>
 
@@ -22,21 +23,32 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
-    Ledger known;
-    known.upper = 4.;
-    known.seen[Knight.id] = ++known.plays;
-    known.seen[Cannon.id] = ++known.plays;
-    known.seen[Pekka.id] = ++known.plays;
-    assert(beam::reply_set(known).size() == 1);
-    known.plays += 4;
-    const auto responses = beam::reply_set(known);
-    assert(responses.size() == 5 && responses[0].card == nullptr);
-    assert(responses[1].card->id == Knight.id && responses[3].card->id == Knight.id);
-    assert(responses[2].card->id == Cannon.id && responses[4].card->id == Cannon.id);
-    assert(lane(responses[1].point) != lane(responses[3].point));
-    known.upper = 2.;
-    assert(beam::reply_set(known).size() == 1);
     const Board board(obs);
+    auto view = obs;
+    cr::Event ghost{};
+    ghost.event_type = "action_executed";
+    ghost.owner = 1 - obs.owner;
+    ghost.card_id = Ghost.id;
+    ghost.tick = obs.tick - 25;
+    ghost.seq = 1;
+    Screen screen;
+    view.events = {ghost};
+    screen.update(view);
+    assert(!screen.block(Board(view)));
+    ghost.event_type = "action_position_revealed";
+    ghost.position = cr::Point{3500, obs.own_y(17500)};
+    ghost.seq = 2;
+    view.events = {ghost};
+    screen.update(view);
+    const auto play = screen.block(Board(view));
+    assert(play && std::get<cr::Play>(*play).slot == 0);
+    screen.update(view);
+    assert(!screen.block(Board(view)));
+    ghost.seq = 3;
+    ghost.tick = obs.tick - 90;
+    view.events = {ghost};
+    screen.update(view);
+    assert(!screen.block(Board(view)));
     const Position defense{3.5, 9.5};
     const Candidate first{cr::play(0, 3, 9), &Knight, &Knight.stats, defense, 5., 3.};
     const Candidate same_slot{cr::play(0, 4, 9), &Knight, &Knight.stats, {4.5, 9.5}, 8., 3.};
@@ -59,7 +71,7 @@ class S1MasterSearchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             package = Path(folder) / "probe"
             package.mkdir()
-            for header in ("beam.hpp", "forecast.hpp", "tactics.hpp"):
+            for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp"):
                 shutil.copyfile(PACKAGE / header, package / header)
             (package / "bot.cpp").write_text(PROBE)
             binary = Path(folder) / "bot"
@@ -71,6 +83,7 @@ class S1MasterSearchTests(unittest.TestCase):
             for seat in (0, 1):
                 with self.subTest(seat=seat):
                     source = anchors.visible(seat, elixir=8.)
+                    anchors.placement(source, seat, 0, 26000000, 3, [(6, 11)])
                     source["players"][seat]["next_card"] = 26000011
                     result = anchors.S1CppAnchorTests.observe(self, "probe", seat, source)
                     self.assertEqual(result, [{"kind": "wait"}])

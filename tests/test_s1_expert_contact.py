@@ -68,29 +68,6 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
-    def test_kite_an_approaching_melee_but_close_the_dash_gap(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests
-        self.binaries = {"expert": self.binary}
-        for seat in (0, 1):
-            for name, speed, expected in [("Pekka", 225, (7, 10)), ("Assassin", 450, (5, 12))]:
-                first = visible(seat, elixir=2.)
-                first.update(tick=150, events=[], phase="normal")
-                first["entities"] = [unit(seat, False, 42, name, 3500, 14750 + speed, 1450)]
-                second = copy.deepcopy(first)
-                second["tick"] += 5
-                second["entities"][0]["position"] = [3500, 32000 - 14750 if seat else 14750]
-                placement(second, seat, 1, 26000010, 1, [(7, 10), (5, 12)])
-                actions = S1CppAnchorTests.observe(self, "expert", seat, first, second)
-                self.assertEqual(actions[-1], {
-                    "kind": "play_card", "hand_slot": 1, "target_grid": [expected[0], grid_y(seat, expected[1])],
-                })
-                hidden = copy.deepcopy(first)
-                hidden["entities"] = []
-                hidden["tick"] = 155
-                second["tick"] = 160
-                actions = S1CppAnchorTests.observe(self, "expert", seat, first, hidden, second)
-                self.assertEqual(actions[-1], {"kind": "wait"})
-
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

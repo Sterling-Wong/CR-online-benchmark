@@ -130,100 +130,6 @@ inline std::optional<double> line(const Board& board, const forecast::Field& ini
     return *score + 1.08 * future;
 }
 
-// Build a small simultaneous game from revealed, affordable cards. An
-// opponent can take the initiative in either lane, defend, or keep elixir.
-// Each column is the same opposing decision for every candidate we compare.
-inline std::vector<Reply> reply_set(const Ledger& ledger) {
-    const Card* pressure = nullptr;
-    const Card* guard = nullptr;
-    double attack_rank = 0., guard_rank = 0.;
-    for (const auto& [id, turn] : ledger.seen) {
-        const auto* card = find(id);
-        if (!card || ledger.plays - turn < 4 || card->base_cost > ledger.upper ||
-            card->kind == Kind::spell || remote(id))
-            continue;
-        const auto& s = card->stats;
-        const bool building = card->kind == Kind::building;
-        const double fire = hit_rate(s) * std::min(4, s.count.value_or(1));
-        const double speed = s.move_speed.value_or(0) / 60.;
-        const double life = s.ranked_hitpoints.value_or(0) / 1200.;
-        const double cost = std::max(1, card->base_cost);
-        const bool direct = s.buildings_only.value_or(false);
-        const double attack = (fire / 150. + life + 2. * direct) * speed / cost;
-        if (!building && attack > attack_rank) {
-            pressure = card;
-            attack_rank = attack;
-        }
-        const double defense = (fire / 140. + life + 1.5 * building + .8 * s.targets_air.value_or(false)) / cost;
-        if (!direct && defense > guard_rank) {
-            guard = card;
-            guard_rank = defense;
-        }
-    }
-    std::vector<Reply> replies{{}};
-    for (int side : {0, 1}) {
-        if (pressure)
-            replies.push_back({pressure, {lane_x(side), 17.5}});
-        if (guard)
-            replies.push_back({guard, forecast::intercept_point(*guard, {lane_x(side), 14.5})});
-    }
-    return replies;
-}
-
-inline cr::Action robust_choice(const Board& board, const Ledger& ledger,
-                                const std::vector<Candidate>& actions, const std::vector<const Candidate*>& roots,
-                                const Candidate* incumbent,
-                                cr::Action baseline, forecast::Deadline deadline) {
-    if (ledger.seen.size() < 4 || board.obs.effective_elixir.value_or(0.) < 4. ||
-        board.lanes[0].threat || board.lanes[1].threat)
-        return baseline;
-    const auto replies = reply_set(ledger);
-    if (replies.size() < 2)
-        return baseline;
-    const auto initial = forecast::observe(board);
-    std::vector<double> optimum(replies.size(), -1e9);
-    std::vector<std::vector<double>> score(roots.size(), std::vector<double>(replies.size()));
-    for (std::size_t i = 0; i < roots.size(); ++i) {
-        const auto* root = roots[i];
-        const auto more = continuations(board, actions, root);
-        for (std::size_t j = 0; j < replies.size(); ++j) {
-            auto value = line(board, initial, root, nullptr, replies[j], deadline);
-            if (!value)
-                return baseline;
-            if (!more.empty()) {
-                const auto follow = line(board, initial, root, &more.front(), replies[j], deadline);
-                if (!follow)
-                    return baseline;
-                *value = std::max(*value, *follow);
-            }
-            score[i][j] = *value + (root ? .35 * std::clamp(root->score, -3., 8.) : 0.);
-            optimum[j] = std::max(optimum[j], score[i][j]);
-        }
-    }
-    // Measure the cost of committing before learning which response came.
-    // A loss common to every option creates no preference between them.
-    double best = 1e9, original = 1e9;
-    const Candidate* selected = incumbent;
-    for (std::size_t i = 0; i < roots.size(); ++i) {
-        double worst = 0., mean = 0.;
-        for (std::size_t j = 0; j < replies.size(); ++j) {
-            const double regret = optimum[j] - score[i][j];
-            worst = std::max(worst, regret);
-            mean += regret / replies.size();
-        }
-        const double loss = .40 * (optimum[0] - score[i][0]) + .35 * mean + .25 * worst;
-        if (roots[i] == incumbent)
-            original = loss;
-        if (loss < best) {
-            best = loss;
-            selected = roots[i];
-        }
-    }
-    if (best + 1.5 >= original)
-        return baseline;
-    return selected ? selected->action : cr::wait();
-}
-
 inline cr::Action choose(const Board& board, const Ledger& ledger, const std::vector<Candidate>& actions,
                          cr::Action baseline, forecast::Deadline deadline) {
     if (actions.empty() || board.units.size() > 22 || actions.front().score >= 90. ||
@@ -274,8 +180,10 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
     }
 
     const auto* rush = rush_reply(ledger);
+    // Without a credible response the second ply assumes a passive rival.
+    // Keep the one-step choice, which already models observed counters.
     if (!rush)
-        return robust_choice(board, ledger, actions, alternatives, incumbent, baseline, deadline);
+        return baseline;
     const auto initial = forecast::observe(board);
     const std::array replies{
         Reply{rush, {lane_x(0), 17.5}},
