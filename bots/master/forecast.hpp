@@ -164,7 +164,9 @@ inline void apply_spell_damage(const Candidate& cast, const Field& field, std::v
 inline double reach(const Fighter& actor, const Fighter& target) {
     if (actor.tower)
         return actor.range + (target.building ? .65 : .35);
-    return actor.range + (target.tower ? .95 : (target.building ? .78 : .35));
+    // Troop range ends at the tower edge. In stationary contacts a
+    // six-tile shooter stops about 7.5 tiles from the tower centre.
+    return actor.range + (target.tower ? 1.5 : (target.building ? .78 : .35));
 }
 
 inline int choose_target(Fighter& actor, const Field& field, double now) {
@@ -206,14 +208,8 @@ inline double next_swing(double due, double now, double period) {
 // within one coarse interval have unknown ordering, so value them neutrally.
 inline constexpr double finish_value = 1000.;
 
-struct Exposure {
-    double damage = 0.;
-    bool loses_tower = false;
-};
-
 inline std::optional<double> value(Field field, const Board& board, Deadline deadline,
-                                   int steps = local_steps, const Candidate* cast = nullptr,
-                                   Exposure* exposure = nullptr) {
+                                   int steps = local_steps, const Candidate* cast = nullptr) {
     constexpr double interval = simulation_step;
     std::vector<double> damage(field.size());
     std::vector<bool> struck(cast ? field.size() : 0);
@@ -257,7 +253,9 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
             if (changed_target || !actor.engaged)
                 actor.attack_at = std::max(actor.attack_at, time + std::min(.55, .42 * actor.attack_interval));
             actor.engaged = true;
-            if (actor.attack_at > time + .001)
+            // Round the swing to the nearest simulated instant. Always rounding
+            // up adds as much as a full interval to the first attack.
+            if (actor.attack_at > time + .5 * interval + .001)
                 continue;
             actor.attack_at = next_swing(actor.attack_at, time, actor.attack_interval);
             const double dealt = actor.one_hit_damage > 0. ? actor.one_hit_damage : actor.damage * actor.attack_interval;
@@ -280,10 +278,6 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
             auto& actor = field[i];
             actor.point = next_positions[i];
             const bool fell = actor.tower && actor.health > 0. && damage[i] >= actor.health;
-            if (exposure && actor.own && actor.tower && actor.health > 0.) {
-                exposure->damage += std::min(actor.health, damage[i]);
-                exposure->loses_tower |= fell;
-            }
             wake[actor.own] = wake[actor.own] || (fell && !actor.king);
             if (actor.king && damage[i] > 0.)
                 actor.damage = 187.;
@@ -595,30 +589,7 @@ inline bool preserves_reserve(const Board& board, const cr::Tower* vulnerable, c
     return elixir - candidate.cost + reaction_income >= 3.;
 }
 
-// If the tower and troops already handle the incursion, stop bidding
-// for redundant defenses. Re-rank before keeping two placements per card.
-inline void counterattack(const Board& board, const Exposure& exposure, std::vector<Candidate>& actions) {
-    if (board.late || exposure.loses_tower || exposure.damage > 400. ||
-        (!board.lanes[0].threat && !board.lanes[1].threat))
-        return;
-    for (auto& c : actions) {
-        if (!c.card || c.score >= 90.)
-            continue;
-        const auto& front = board.lanes[lane(c.point)];
-        const bool across = c.point.y >= 13. && c.card->kind == Kind::troop;
-        const bool direct = remote(c.card->id) || c.stats->buildings_only.value_or(false);
-        if (across || (direct && c.point.y >= 18.)) {
-            const bool escort = front.support > 1. && front.enemy && front.enemy->tower_kind != "king";
-            const double risk = std::max(Board::residual(board.lanes[0]), Board::residual(board.lanes[1]));
-            c.score += std::min(3., .62 * risk) + (escort ? 3.5 : 1.) + (direct ? 1.5 : 0.);
-        } else if (c.point.y < 16.) {
-            c.score = std::min(c.score, 1. - .7 * c.cost + exposure.damage / 220.);
-        }
-    }
-    std::ranges::stable_sort(actions, std::greater{}, &Candidate::score);
-}
-
-inline cr::Action choose(const Board& board, const Ledger& ledger, std::vector<Candidate> actions) {
+inline cr::Action choose(const Board& board, const Ledger& ledger, const std::vector<Candidate>& actions) {
     const auto* vulnerable = vulnerable_tower(board, ledger);
     const auto eligible = [&](const Candidate& candidate) {
         return preserves_reserve(board, vulnerable, candidate);
@@ -632,14 +603,11 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, std::vector<C
         return fallback;
     const auto deadline = Clock::now() + std::chrono::milliseconds(6);
     const auto initial = observe(board);
-    Exposure exposure;
-    const auto idle = value(initial, board, deadline, local_steps, nullptr, &exposure);
+    const auto idle = value(initial, board, deadline);
     if (!idle)
         return fallback;
     if (*idle == finish_value)
         return cr::wait();
-
-    counterattack(board, exposure, actions);
 
     // Retain a second placement for each card and a dedicated rear tank line.
     std::array<int, cr::hand_size> placements{};

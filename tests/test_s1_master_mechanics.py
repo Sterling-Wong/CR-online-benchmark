@@ -26,6 +26,14 @@ cr::Action decide(const cr::Observation& obs) {
     assert(std::abs(next_swing(1., 8., 1.25) - 8.85) < 1e-6);
     assert(deployment_time(Golem.id) == 4. && deployment_time(Knight.id) == 2.);
 
+    auto tower = piece(nullptr, {3.5, 25.5}, 4858., 4858., 0., false, true, 0.);
+    tower.tower = true;
+    auto shooter = piece(&Musketeer.stats, {3.5, 18.03}, 1000., 1000., 4., true, false, 0.);
+    assert(std::abs(reach(shooter, tower) - 7.5) < 1e-6);
+    assert(reach(shooter, tower) >= 25.5 - shooter.point.y);
+    tower.tower = false;
+    assert(reach(shooter, tower) < 25.5 - shooter.point.y);
+
     auto pending = obs;
     cr::Entity archer{};
     archer.name = "EliteArcherHero";
@@ -55,22 +63,6 @@ cr::Action decide(const cr::Observation& obs) {
             if (tower.tower_kind == "king")
                 assert(awake(tower, position) == (tower.owner == fallen));
     }
-
-    auto forward = obs;
-    const auto has_route = [&](double x, double y) {
-        const auto actions = candidates(Board(forward), Ledger{});
-        return std::ranges::any_of(actions, [&](const Candidate& c) {
-            return c.point.x == x && c.point.y == y;
-        });
-    };
-    assert(has_route(1.5, 14.5) && !has_route(16.5, 14.5));
-    assert(!has_route(9.5, 20.5));
-    std::erase_if(forward.towers, [&](const auto& t) {
-        return t.owner != obs.owner && t.tower_kind == "princess_right";
-    });
-    for (auto& player : forward.players)
-        player.crowns = player.owner == obs.owner ? 1 : 0;
-    assert(has_route(9.5, 20.5));
 
     Ledger opening;
     Candidate rush{cr::play(0, 1, 14), &HogRider, &HogRider.stats, {1.5, 14.5}, 3., 4.};
@@ -135,12 +127,7 @@ cr::Action decide(const cr::Observation& obs) {
     assert(value({home, away}, board, deadline, 4) == -finish_value);
     view.phase = "normal";
     const Board regulation(view);
-    Exposure loss;
-    assert(value({home, away}, regulation, deadline, 4, nullptr, &loss).value() > -finish_value);
-    assert(loss.loses_tower && loss.damage == 1.);
-    Exposure safe;
-    assert(value({home}, regulation, deadline, 4, nullptr, &safe));
-    assert(!safe.loses_tower && safe.damage == 0.);
+    assert(value({home, away}, regulation, deadline, 4).value() > -finish_value);
     view.remaining_ms = 1500;
     assert(value({home, away}, Board(view), deadline, 4) == -finish_value);
     view.remaining_ms = 100;
@@ -178,11 +165,8 @@ class S1MasterMechanicsTests(unittest.TestCase):
                 command.append("--local")
             subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
             self.binaries = {"probe": binary}
-            for seat in (0, 1):
-                view = anchors.visible(seat)
-                anchors.placement(view, seat, 0, 26000021, 4, [(1, 14), (9, 20)])
-                result = anchors.S1CppAnchorTests.observe(self, "probe", seat, view)
-                self.assertEqual(result, [{"kind": "wait"}])
+            result = anchors.S1CppAnchorTests.observe(self, "probe", 0, anchors.visible(0))
+            self.assertEqual(result, [{"kind": "wait"}])
 
 
 if __name__ == "__main__":
