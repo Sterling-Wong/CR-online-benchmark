@@ -494,12 +494,7 @@ inline double future_cost(const Board& board, const Candidate& candidate) {
     const double immediate = current - candidate.cost + .35 * board.obs.elixir_multiplier.value_or(1.);
     const double exposure = std::max(0., 3.5 - immediate) *
                             std::min(2.1, .24 * other_danger + (hp < 1300 ? .6 : 0.));
-    // Surviving units already earn material in value(). Price the elixir
-    // spent on them against waiting, including the next response window.
-    const double reserve = board.late ? 3. : 4.;
-    const double shortage = std::max(0., reserve - immediate) - std::max(0., reserve - current);
-    return 1.18 * (saved - future) + .85 * shortage + exposure +
-           std::max(0., 3.4 - future) * (.52 + .28 * other_danger);
+    return .60 * (saved - future) + exposure + std::max(0., 3.4 - future) * (.52 + .28 * other_danger);
 }
 
 // Reserve a short response window when a revealed fast threat can end overtime.

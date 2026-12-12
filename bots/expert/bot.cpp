@@ -438,12 +438,6 @@ cr::Action decide(const cr::Observation &obs) {
             }
             value += 1.25 * std::clamp(merit, -12.0, 12.0);
         }
-        // A tower or an existing defender may already cover this contact.
-        // Require a larger marginal gain to spend the last few elixir.
-        if (answers_threat && !finish && nearest > 6.) {
-            const double shortage = std::max(0., 4. - response_elixir);
-            value -= 3. + 1.55 * shortage + .55 * cost;
-        }
         if (value > best) {
             best = value;
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
