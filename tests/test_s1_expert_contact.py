@@ -94,20 +94,30 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
                 self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
-    def test_only_defer_a_light_attack_under_existing_cover(self):
+    def test_read_the_pull_before_supporting_a_runner(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
         for seat in (0, 1):
-            source = visible(seat, elixir=5.)
+            source = visible(seat, elixir=4.)
             source.update(tick=155, phase="normal", events=[])
-            source["entities"] = [unit(seat, False, 32, "Knight", 3500, 11200, 800)]
-            placement(source, seat, 1, 26000011, 4, [(3, 9)])
-            self.assertEqual(self.observe(seat, source)["kind"], "play_card")
-            source["entities"].append(unit(seat, True, 41, "Knight", 3500, 9400, 1900))
+            source["entities"] = [unit(seat, True, 17, "HogRider", 1850, 15100, 2600)]
+            placement(source, seat, 1, 26000030, 1, [(3, 14)])
+            second = copy.deepcopy(source)
+            second["tick"] += 5
+            self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, source, second), [
+                {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 14)]},
+                {"kind": "wait"},
+            ])
+            building = unit(seat, False, 42, "Cannon", 7500, 21500, 1200)
+            building["entity_kind"] = "building"
+            source["entities"].append(building)
             self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            ghost = copy.deepcopy(source)
-            ghost["entities"][0]["name"] = "Ghost"
-            self.assertEqual(self.observe(seat, ghost)["kind"], "play_card")
-            source["phase"] = "overtime"
-            self.assertEqual(self.observe(seat, source)["kind"], "play_card")
+            placement(source, seat, 2, 28000014, 3, [(7, 21), (5, 23)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 2, "target_grid": [5, grid_y(seat, 23)],
+            })
+            source["action_mask"]["reasons"]["effective_elixir"] = 3.
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
 
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):

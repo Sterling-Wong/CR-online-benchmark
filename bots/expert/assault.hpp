@@ -133,6 +133,83 @@ struct Wave {
     }
 };
 
+// Re-open a short decision window as the runner reaches the river.
+// Commit once: break a visible pull, otherwise offer cheap escort.
+struct Relay {
+    int last = -100;
+
+    std::optional<cr::Action> follow(const cr::Observation& obs) {
+        if (obs.tick - last < 80)
+            return std::nullopt;
+        const cr::Entity* runner = nullptr;
+        for (const auto& u : obs.entities) {
+            if (!u.position || u.entity_kind != "character")
+                continue;
+            int y = obs.own_y((*u.position)[1]);
+            if (u.owner != obs.owner) {
+                if (y < 15500)
+                    return std::nullopt;
+            } else if ((u.name == HogRider.stats.unit || u.name == RoyalHogs.stats.unit) &&
+                       y >= 14000 && y < 18000 && u.hitpoints.value_or(0) > 600) {
+                runner = &u;
+            }
+        }
+        if (!runner)
+            return std::nullopt;
+        const bool right = (*runner->position)[0] > 9000;
+        const int bridge = right ? 14 : 3;
+        const cr::Entity* pull = nullptr;
+        for (const auto& u : obs.entities) {
+            if (!u.position || u.owner == obs.owner || u.entity_kind != "building")
+                continue;
+            const auto& p = *u.position;
+            if (obs.own_y(p[1]) < 24500 && std::abs(p[0] - (bridge * 1000 + 500)) <= 6200)
+                pull = &u;
+        }
+        std::optional<cr::Action> choice;
+        int best = 0;
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            const auto& p = obs.placements[slot];
+            if (!p || !obs.hand_slots[slot])
+                continue;
+            const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+            const auto* card = find(id);
+            if (!card || obs.effective_elixir.value_or(0.) < p->effective_cost.value_or(card->base_cost) + 1.)
+                continue;
+            if (pull) {
+                if (id != Earthquake.id)
+                    continue;
+                const auto point = *pull->position;
+                const double radius = card->stats.spell_radius.value_or(3500);
+                for (auto cell : obs.legal_cells(slot)) {
+                    const double x = cell[0] * 1000 + 500, y = cell[1] * 1000 + 500;
+                    if (std::hypot(x - point[0], y - point[1]) > radius)
+                        continue;
+                    for (const auto& t : obs.towers) {
+                        if (t.owner == obs.owner || !t.active.value_or(false) ||
+                            !t.position || t.tower_kind == "king" || ((*t.position)[0] > 9000) != right)
+                            continue;
+                        if (std::hypot(x - (*t.position)[0], y - (*t.position)[1]) <= radius) {
+                            last = obs.tick;
+                            return cr::play(slot, cell[0], cell[1]);
+                        }
+                    }
+                }
+            } else {
+                const int priority = id == IceSpirits.id ? 3 : id == ElectroSpirit.id ? 2 :
+                                     id == Skeletons.id ? 1 : 0;
+                if (priority > best && obs.is_legal_cell(slot, bridge, obs.own_row(14))) {
+                    choice = cr::play(slot, bridge, obs.own_row(14));
+                    best = priority;
+                }
+            }
+        }
+        if (choice)
+            last = obs.tick;
+        return choice;
+    }
+};
+
 struct Plan {
     int tick = -1, gap = 0, lead_slot = -1, support_slot = -1;
     cr::Id support_id = 0;
