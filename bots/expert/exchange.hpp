@@ -377,6 +377,85 @@ struct Continuations {
     }
 };
 
+// An unaffordable card is still visible. Estimate the option of waiting
+// for its price, without turning a hypothetical position into an action.
+// Recheck the real mask, queue, form and available funds on each new view.
+template <class Budget>
+bool bank_for_answer(const cr::Observation& o, const Field& f, const Result& idle, double best, double enemy,
+                     const Budget& budget, std::chrono::steady_clock::time_point deadline) {
+    const double bank = o.effective_elixir.value_or(0.);
+    const double rate = o.elixir_multiplier.value_or(1.) / 2.8;
+    if (rate <= 0. || idle.loss[1] < 250. || idle.won > 0)
+        return false;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto& p = o.placements[slot];
+        if (!p || !p->effective_cost || *p->effective_cost <= bank)
+            continue;
+        const double cost = *p->effective_cost;
+        const double delay = .25 * std::ceil(4. * (cost - bank) / rate);
+        if (delay > 2. || delay + 1.25 >= idle.end)
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        const auto* c = find(id);
+        if (!c || id == Mirror.id || id == Miner.id || id == GoblinDrill.id || id == ElixirCollector.id)
+            continue;
+        const auto* variant = find_stats(id, p->form_code.value_or(0));
+        const auto& s = variant ? *variant : c->stats;
+        bool building = c->kind == Kind::building, spell = c->kind == Kind::spell;
+        if (spell && (expert::damage(id, s) <= 0. || id == Lightning.id))
+            continue;
+        if (!building && s.buildings_only.value_or(false))
+            continue;
+        std::vector<Point> tested;
+        for (const auto& foe : f) {
+            if (foe.own || foe.building || foe.p.y > 19. ||
+                (foe.air && !building && !s.targets_air.value_or(false)))
+                continue;
+            double inner = foe.p.x < 9. ? 1. : -1.;
+            const double y = std::clamp(foe.p.y - foe.speed * (delay + 1.), 5., 13.);
+            const bool ranged = s.range.value_or(0) >= 3500;
+            std::array<Point, 2> options;
+            if (building)
+                options = {Point{9. - 1.5 * inner, 10.5},
+                           Point{foe.p.x + 2. * inner, std::clamp(y, 9., 12.)}};
+            else if (spell)
+                options = {Point{foe.p.x, y - (expert::rolling(id) ? 3. : 0.)}, Point{foe.p.x, foe.p.y}};
+            else
+                options = {Point{foe.p.x + inner * (ranged ? 2. : .5), y - (ranged ? 3. : 1.)},
+                           Point{9. - 1.5 * inner, 10.5}};
+            for (auto q : options) {
+                if (std::chrono::steady_clock::now() >= deadline)
+                    return false;
+                q.x = std::floor(std::clamp(q.x, 1., 16.)) + .5;
+                q.y = std::floor(std::clamp(q.y, 2., 14.)) + .5;
+                if (tested.size() >= 6 ||
+                    std::ranges::any_of(tested, [&](Point a) { return a.gap2(q) < .1; }))
+                    continue;
+                if (!spell && std::ranges::any_of(f, [&](const Piece& a) {
+                        return a.building && a.p.gap2(q) < (building ? 9. : 2.25);
+                    }))
+                    continue;
+                tested.push_back(q);
+                const auto after = [&](double at) {
+                    auto g = f;
+                    if (!spell)
+                        deploy(g, *c, s, q, cost, true, at);
+                    return project(g, o, 40, spell ? Cast{c, q, at} : Cast{});
+                };
+                auto eval = [&](const Result& r) { return utility(r, enemy) - budget(cost) - 80. * delay; };
+                auto next = after(delay);
+                if (next.won < 0 || next.loss[1] + 180. > idle.loss[1] || eval(next) <= best)
+                    continue;
+                // Require a margin for an extra observation of latency.
+                auto late = after(delay + .25);
+                if (late.won >= 0 && .5 * (eval(next) + eval(late)) > best + 60.)
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+
 template <class Memory>
 std::optional<cr::Action> respond(const cr::Observation& o, const History& history, const Memory& m) {
     using Clock = std::chrono::steady_clock;
@@ -535,6 +614,9 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                 }
             }
     }
-    return later > best ? cr::wait() : chosen;
+    if (later > best || (std::get_if<cr::Play>(&chosen) &&
+                         bank_for_answer(o, f, idle, best, m.enemy_elixir, budget, deadline)))
+        return cr::wait();
+    return chosen;
 }
 } // namespace contact

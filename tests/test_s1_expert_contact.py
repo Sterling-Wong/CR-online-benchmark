@@ -38,6 +38,64 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_defer_for_visible_unaffordable_answer_only_with_time_to_spare(self):
+        cells = [(x, y) for x in (1, 3, 4, 5, 6, 7, 8, 9, 12, 14, 16)
+                 for y in (4, 6, 7, 8, 9, 10, 11, 12, 13, 14)]
+        for seat in (0, 1):
+            for cash, height, slot in ((3.4, 14300, 0), (3.85, 14300, None),
+                                       (3.85, 12500, 0), (4., 14300, 1)):
+                with self.subTest(seat=seat, elixir=cash, height=height):
+                    view = visible(seat, elixir=cash)
+                    view.update(tick=1865, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=86750, elapsed_ms=93250)
+                    view["entities"] = [unit(seat, False, 30, "HogRider", 3500, height, 2711)]
+                    placement(view, seat, 0, 26000000, 3, cells)
+                    placement(view, seat, 1, 26000018, 4, cells if cash >= 4. else [])
+                    view["action_mask"]["hand_slots"][1] = cash >= 4.
+                    action = self.observe(seat, view)
+                    if slot is None:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], slot)
+
+    def test_escort_uses_observed_progress_and_releases_the_hand_on_attack(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        cells = [(x, y) for x in (3, 14) for y in range(3, 15)]
+        for seat in (0, 1):
+            for mode in ("ready", "stalled", "low", "other_lane", "masked"):
+                with self.subTest(seat=seat, mode=mode):
+                    first = visible(seat, elixir=9.75)
+                    first.update(tick=745, phase="normal", events=[])
+                    first["time"].update(elixir_multiplier=1, remaining_ms=142750, elapsed_ms=37250)
+                    placement(first, seat, 0, 26000003, 5, cells)
+                    placement(first, seat, 1, 26000014, 4, cells)
+                    start = copy.deepcopy(first)
+                    start["tick"] = 765
+                    start["time"].update(remaining_ms=141750, elapsed_ms=38250)
+                    start["action_mask"]["reasons"]["effective_elixir"] = 5.1
+                    start["action_mask"]["hand_slots"][0] = False
+                    x = 14 if seat else 3
+                    start["entities"] = [unit(seat, True, 35, "Giant", x * 1000 + 500, 10500, 3100)]
+                    now = copy.deepcopy(start)
+                    now["tick"] = 885
+                    now["time"].update(remaining_ms=135750, elapsed_ms=44250)
+                    now["action_mask"]["reasons"]["effective_elixir"] = 6.25 if mode == "low" else 7.25
+                    now["action_mask"]["hand_slots"][1] = mode != "masked"
+                    height = 10900 if mode == "stalled" else 14500
+                    now["entities"] = [unit(seat, True, 35, "Giant", x * 1000 + 500, height, 3100)]
+                    if mode == "other_lane":
+                        now["entities"].append(unit(seat, False, 29, "HogRider", 17500 - x * 1000, 12500, 2400))
+                    a, b, c = S1CppAnchorTests.observe(self, "expert", seat, first, start, now)
+                    self.assertEqual(a["hand_slot"], 0)
+                    self.assertEqual(a["target_grid"], [x, grid_y(seat, 10)])
+                    self.assertEqual(b, {"kind": "wait"})
+                    if mode in ("ready", "other_lane"):
+                        self.assertEqual(c["hand_slot"], 1)
+                        self.assertEqual(c["target_grid"][0], x if mode == "ready" else 17 - x)
+                    else:
+                        self.assertEqual(c, {"kind": "wait"})
+
     def test_overtime_checks_whether_the_other_side_can_still_pull(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}

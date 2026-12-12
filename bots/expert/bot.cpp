@@ -4,7 +4,7 @@
 #include "forecast.hpp"
 #include "spells.hpp"
 #include "assault.hpp"
-#include "exchange.hpp"
+#include "formation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -140,6 +140,7 @@ assault::Plan plan;
 assault::Wave wave;
 assault::Charge charge;
 contact::History history;
+formation::Rendezvous assembly;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -309,7 +310,7 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; charge = {}; history = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; charge = {}; history = {}; assembly = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
@@ -380,6 +381,8 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (assembly.lead && (finish || ability || threat || !assault::safe(obs, assembly.col > 9)))
+        assembly.cancel();
     if (rush && !finish && !ability && !immediate)
         if (auto block = charge.block(obs, *rush))
             return *block;
@@ -402,9 +405,13 @@ cr::Action decide(const cr::Observation &obs) {
             attack->effective_elixir = std::max(0., elixir - cover.cost);
         }
         const auto& available = attack ? *attack : obs;
+        if (auto next = assembly.follow(available, memory.enemy_elixir))
+            return *next;
         if (auto order = wave.join(available, memory.enemy_elixir))
             return *order;
         if (auto order = rotation.begin(available, (*target->position)[0] > 9000, memory.enemy_elixir))
+            return *order;
+        if (auto order = assembly.start(available, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *order;
         if (auto order = plan.start(available, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *order;
