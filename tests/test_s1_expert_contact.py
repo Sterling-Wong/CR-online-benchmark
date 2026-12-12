@@ -260,6 +260,30 @@ class ExpertContactTests(unittest.TestCase):
                 play = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
                 self.assertEqual(action, {"kind": "wait"} if mode == "ready" else play, mode)
 
+    def test_price_the_square_that_intercepts_a_tower_attack(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=3., enemy_left_hp=2284)
+            source.update(tick=450, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=157500, elapsed_ms=22500)
+            for tower in source["towers"]:
+                if tower["owner"] == seat and tower["position"][0] == 14500:
+                    tower["hitpoints"] = 2284
+            placement(source, seat, 0, 26000002, 2, [(13, 8), (3, 14)])
+            source["entities"] = [
+                unit(seat, True, 31, "MegaKnight", 3250, 23750, 2415),
+                unit(seat, False, 32, "MegaKnight", 14750, 8250, 3612),
+                unit(seat, True, 33, "LittlePrince", 14730, 18230, 143),
+                *[unit(seat, False, 34 + j, "Minion", x, 27000, 368)
+                  for j, x in enumerate((3480, 2530, 4390))],
+            ]
+            # With contact already made the tower cannot be screened by
+            # this square. Farther out it is possible to intercept the attacker.
+            for y, (col, row) in ((8250, (3, 14)), (9750, (13, 8))):
+                source["entities"][1]["position"][1] = 32000 - y if seat else y
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, row)],
+                })
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

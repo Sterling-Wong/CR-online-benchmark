@@ -580,7 +580,8 @@ cr::Action decide(const cr::Observation &obs) {
             id != GoblinDrill.id) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
-                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
+                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle,
+                                                      answers_threat && immediate);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);

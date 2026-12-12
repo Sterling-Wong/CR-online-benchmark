@@ -168,7 +168,7 @@ inline double value(Field field, int steps) {
     return score;
 }
 inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
-                       bool building, int steps, double idle) {
+                       bool building, int steps, double idle, bool defending = false) {
     Field field = snapshot;
     const int count = std::clamp(s.count.value_or(1), 1, 5);
     const double health = 4.1 * s.base_hitpoints.value_or(175);
@@ -181,6 +181,18 @@ inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double 
             actor.damage_per_second = 435.;
         field.push_back(actor);
     }
-    return value(std::move(field), steps) - idle - cost * 2.12;
+    // A defensive card may also be offered at either bridge. Charge the
+    // chosen square for damage that gets through during the first exchange.
+    // Keep the full horizon to price a counterattack on the other side.
+    double exposed = 0.;
+    if (defending) {
+        const int early = std::min(6, steps);
+        advance(field, early);
+        steps -= early;
+        for (std::size_t i = 0; i < snapshot.size(); ++i)
+            if (snapshot[i].tower && snapshot[i].friendly)
+                exposed += snapshot[i].health - std::max(0., field[i].health);
+    }
+    return value(std::move(field), steps) - idle - cost * 2.12 - std::clamp(exposed / 150., 0., 7.);
 }
 } // namespace combat
