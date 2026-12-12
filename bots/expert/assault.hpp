@@ -193,33 +193,21 @@ struct Plan {
                 const bool remote = second == Graveyard.id || second == GoblinBarrel.id;
                 const bool rush = b->stats->buildings_only.value_or(false);
                 const bool swarm = b->stats->count.value_or(1) >= 3;
-                const bool shooter = !remote && !rush && !swarm && !miner &&
-                    b->stats->range.value_or(0) >= 4000 &&
-                    b->stats->ranked_damage.value_or(0) >= 120 && a->cost <= 4. &&
-                    a->stats->ranked_hitpoints.value_or(0) >= 1800;
-                if (!(remote || rush || swarm || shooter || second == Assassin.id || second == Ghost.id))
+                if (!(remote || rush || swarm || second == Assassin.id || second == Ghost.id))
                     continue;
                 if (second == IceGolemite.id || (a->stats->buildings_only.value_or(false) && rush &&
                     first != IceGolemite.id) || (miner && remote))
                     continue;
                 const int bx = col(second == Graveyard.id || second == HogRider.id ? 1 : 3);
-                const int by = obs.own_row(remote ? 25 : shooter ? 13 : 14);
+                const int by = obs.own_row(remote ? 25 : 14);
                 if (!obs.is_legal_cell(j, bx, by))
                     continue;
                 // Synchronize at the approach to the tower. Remote attackers
                 // skip the walk, while a fast runner may overtake its cover.
                 const double front = miner ? 2. : 2. + 230. / a->stats->move_speed.value_or(60);
-                // The front starts taking tower fire around row 18. A shooter
-                // should reach firing distance while the front is still alive.
-                const double rear = shooter ? 2. + 50. * std::max(1., 10.5 - b->stats->range.value() / 1000.)
-                                                        / b->stats->move_speed.value_or(60)
-                                  : remote ? 2. : 2. + 230. / b->stats->move_speed.value_or(60);
-                if (shooter && rear > front + 2.5)
-                    continue;
+                const double rear = remote ? 2. : 2. + 230. / b->stats->move_speed.value_or(60);
                 const int delay = std::clamp(int(std::round(4. * (front - rear + .7))), 1, 9) * 5;
                 double grade = (remote ? 5. : rush ? 4. : swarm ? 2. : 3.) - .25 * (a->cost + b->cost);
-                if (shooter)
-                    grade += .65 + (a->stats->buildings_only.value_or(false) ? .7 : 0.);
                 if (first == RageBarbarian.id && second == Balloon.id)
                     grade += 3.;
                 if (miner || first == IceGolemite.id)
