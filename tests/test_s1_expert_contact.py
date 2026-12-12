@@ -125,23 +125,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 0, "target_grid": [4, grid_y(seat, 2)],
                 })
 
-    def test_fireball_leads_a_moving_unit_using_only_previous_positions(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests
-        self.binaries = {"expert": self.binary}
-        for seat in (0, 1):
-            first = visible(seat, elixir=8.)
-            first["tick"] = 4915
-            first["entities"] = [unit(seat, False, 70, "Wizard", 3500, 19600, 500)]
-            second = copy.deepcopy(first)
-            second["tick"] += 5
-            second["entities"] = [unit(seat, False, 70, "Wizard", 3500, 19000, 500)]
-            placement(second, seat, 0, 28000000, 4, [(3, 19), (3, 15)])
-            actions = S1CppAnchorTests.observe(self, "expert", seat, first, second)
-            self.assertEqual(actions[-1], {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 15)],
-            })
-            self.assertEqual(self.observe(seat, second)["target_grid"], [3, grid_y(seat, 19)])
-
     def test_fireball_prefers_damage_to_both_support_and_tower(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

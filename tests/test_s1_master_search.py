@@ -22,6 +22,20 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
+    Ledger known;
+    known.upper = 4.;
+    known.seen[Knight.id] = ++known.plays;
+    known.seen[Cannon.id] = ++known.plays;
+    known.seen[Pekka.id] = ++known.plays;
+    assert(beam::reply_set(known).size() == 1);
+    known.plays += 4;
+    const auto responses = beam::reply_set(known);
+    assert(responses.size() == 5 && responses[0].card == nullptr);
+    assert(responses[1].card->id == Knight.id && responses[3].card->id == Knight.id);
+    assert(responses[2].card->id == Cannon.id && responses[4].card->id == Cannon.id);
+    assert(lane(responses[1].point) != lane(responses[3].point));
+    known.upper = 2.;
+    assert(beam::reply_set(known).size() == 1);
     const Board board(obs);
     const Position defense{3.5, 9.5};
     const Candidate first{cr::play(0, 3, 9), &Knight, &Knight.stats, defense, 5., 3.};

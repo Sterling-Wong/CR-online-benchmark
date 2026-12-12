@@ -6,42 +6,6 @@
 namespace expert {
 using namespace cr::cards;
 
-// Track only visible samples, keyed by both owner and entity ID. Skip
-// velocity extrapolation across stealth, lane switches, jumps and deaths.
-struct Motion {
-    struct Track {
-        int tick;
-        cr::Point position;
-        double vx, vy;
-    };
-    std::map<std::pair<int, cr::Id>, Track> tracks;
-
-    void update(const cr::Observation& obs) {
-        decltype(tracks) next;
-        for (const auto& e : obs.entities) {
-            if (!e.position || e.owner == obs.owner || e.entity_kind != "character")
-                continue;
-            const auto key = std::pair{e.owner, e.entity_id};
-            auto& t = next[key];
-            t = {obs.tick, *e.position, 0., 0.};
-            const auto old = tracks.find(key);
-            if (old == tracks.end())
-                continue;
-            const auto& past = old->second;
-            const double dt = (obs.tick - past.tick) / 20.;
-            if (dt <= 0. || dt > .5)
-                continue;
-            const double dx = (t.position[0] - past.position[0]) / (1000. * dt);
-            const double dy = (obs.own_y(t.position[1]) - obs.own_y(past.position[1])) / (1000. * dt);
-            if (std::hypot(dx, dy) <= 3.6) {
-                t.vx = dx;
-                t.vy = dy;
-            }
-        }
-        tracks.swap(next);
-    }
-};
-
 struct SpellCast {
     cr::Cell cell;
     double value;
@@ -77,7 +41,7 @@ inline bool contact(cr::Id id, double x, double y, const SpellTarget& target, do
 }
 
 inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot, const Card& card,
-                                          const Stats& stats, double cost, const Motion& motion) {
+                                          const Stats& stats, double cost) {
     if (card.kind != Kind::spell || damage(card.id, stats) <= 0.)
         return std::nullopt;
     const double direct = damage(card.id, stats);
@@ -107,35 +71,9 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
         const double health = *enemy.hitpoints + enemy.shield.value_or(0);
         const bool rushing = profile && profile->buildings_only.value_or(false) &&
                              profile->move_speed.value_or(0) >= 90 && enemy.entity_kind == "character";
-        double tx = x, ty = y;
-        const auto track = motion.tracks.find({enemy.owner, enemy.entity_id});
-        if (track != motion.tracks.end()) {
-            const double time = card.id == Rocket.id ? 2.25 :
-                                (card.id == Fireball.id || card.id == Arrows.id ? 1.55 : 1.2);
-            const auto& v = track->second;
-            // The unit will stop to attack. Limit the lead near a friendly
-            // defender or a tower and avoid projecting through the back line.
-            double limit = time;
-            const double speed = std::hypot(v.vx, v.vy);
-            const double reach = profile ? .001 * profile->range.value_or(1000) : 1.;
-            auto contact_time = [&](const cr::Entity& e, double radius) {
-                if (!e.position || e.owner != obs.owner || speed < .3)
-                    return;
-                const double dx = (*e.position)[0] * .001 - x, dy = own_y((*e.position)[1]) - y;
-                if (dx * v.vx + dy * v.vy <= 0.)
-                    return;
-                limit = std::min(limit, std::max(0., (std::hypot(dx, dy) - reach - radius) / speed));
-            };
-            for (const auto& t : obs.towers)
-                if (t.active.value_or(false))
-                    contact_time(t, 1.5);
-            for (const auto& e : obs.entities)
-                if (e.entity_kind == "building" || (e.entity_kind == "character" && !rushing))
-                    contact_time(e, .4);
-            tx += v.vx * limit;
-            ty += v.vy * limit;
-        }
-        units.push_back({tx, ty, health, value, rushing && ty < 13.5, enemy.entity_kind == "building",
+        const double lead = card.id == BarbLog.id && rushing && y > 8.
+            ? std::min(1.05, profile->move_speed.value_or(0) * .008) : 0.;
+        units.push_back({x, y - lead, health, value, rushing && y - lead < 13.5, enemy.entity_kind == "building",
                          false, true, false});
     }
     for (const auto& tower : obs.towers) {
