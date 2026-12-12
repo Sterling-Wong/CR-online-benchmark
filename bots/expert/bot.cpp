@@ -124,32 +124,6 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
-// A fresh attack across the river needs time to connect. Bring the
-// response window forward only on an empty lane with no counterpush.
-bool exposed(const cr::Observation& obs, const cr::Entity& incoming, double ahead) {
-    const auto* stats = combat::profile(incoming.name).stats;
-    if (!stats || !stats->targets_ground.value_or(true) || incoming.hitpoints.value_or(0) < 650)
-        return false;
-    const int x = (*incoming.position)[0];
-    const double range = stats->range.value_or(1250) / 1000.;
-    const double speed = std::max(.5, stats->move_speed.value_or(60) / 50.);
-    const double contact = (ahead - 8. - range) / speed;
-    if (contact > 3.5)
-        return false;
-    for (const auto& e : obs.entities) {
-        if (e.owner != obs.owner || !e.position ||
-            (e.entity_kind != "character" && e.entity_kind != "building"))
-            continue;
-        const double y = depth(obs.owner, (*e.position)[1]);
-        const int across = (*e.position)[0];
-        if (y >= 7. && y <= 18. && std::abs(x - across) <= 5100)
-            return false;
-        if (e.entity_kind == "character" && y > 12. && (x > 9000) != (across > 9000))
-            return false;
-    }
-    return true;
-}
-
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
@@ -328,12 +302,9 @@ cr::Action decide(const cr::Observation &obs) {
     const auto *target = choose_tower(obs, right, pushing);
     if (!target)
         return cr::wait();
-    auto [threat, nearest] = nearest_threat(obs, 17.5);
-    const bool uncovered = threat && nearest >= 12. && exposed(obs, *threat, nearest);
-    if (!uncovered && nearest >= (pressured ? 15.1 : 12.))
-        threat = nullptr;
+    const auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
     const auto ability = choose_ability(obs, target);
-    const bool immediate = nearest < 12. || uncovered;
+    const bool immediate = nearest < 12.;
     const bool finish = std::ranges::any_of(obs.placements, [&](const auto &placement) {
         if (!placement || placement->effective_cost.value_or(0.) > elixir)
             return false;
@@ -517,8 +488,6 @@ cr::Action decide(const cr::Observation &obs) {
             }
         }
         const double response_elixir = elixir - cost + .6 * obs.elixir_multiplier.value_or(1.);
-        if (uncovered && !answers_threat && value < 90.)
-            continue;
         if (immediate && cost >= 4. && response_elixir < 3. && !answers_threat)
             continue;
         const auto cells = obs.legal_cells(slot);
@@ -543,8 +512,6 @@ cr::Action decide(const cr::Observation &obs) {
                 for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
                                                    std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
                     cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
-                    if (uncovered && (spot[0] > 9.) != ((*threat->position)[0] > 9000))
-                        continue;
                     if (q == *cell || !obs.is_legal_cell(slot, q[0], q[1]))
                         continue;
                     auto v = evaluate(q) - .8;

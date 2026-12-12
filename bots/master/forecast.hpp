@@ -394,13 +394,35 @@ inline void deploy(Field& field, const Stats& stats, cr::Id id, Position point, 
     const int count = std::clamp(stats.count.value_or(1), 1, 6);
     const double health = stats.ranked_hitpoints.value_or(650);
     const bool recruits = id == RoyalRecruits.id;
-    const double width = recruits ? 14. : (id == RoyalHogs.id ? 3.5 : .66 * (count - 1));
+    // Keep the wide pairs apart and the three-body formations pointed
+    // towards the opponent. This changes first contact and splash coverage.
+    double width = recruits ? 14. : (id == RoyalHogs.id ? 3.5 : .66 * (count - 1));
+    if (count == 2) {
+        if (id == SkeletonDragons.id)
+            width = 3.;
+        else if (id == AngryBarbarians.id)
+            width = 1.4;
+        else if (id == Wallbreakers.id)
+            width = 1.5;
+        else if (id == Archer.id)
+            width = 1.;
+    }
+    const bool triangle = count == 3 && (id == Skeletons.id || id == Minions.id ||
+                                       id == SpearGoblins.id || id == MiniSparkys.id);
     for (int index = 0; index < count; ++index) {
-        const double offset = count == 1 ? 0. : width * (index / double(count - 1) - .5);
-        const Position start{std::clamp((recruits ? 9. : point.x) + offset, .5, 17.5), point.y};
+        double offset = count == 1 ? 0. : width * (index / double(count - 1) - .5);
+        double y = point.y;
+        if (triangle) {
+            const double half = id == MiniSparkys.id ? 1. : id == SpearGoblins.id ? .8 : .5;
+            offset = index == 0 ? 0. : (index == 1 ? -half : half);
+            y += (own ? 1. : -1.) * half * (index == 0 ? 1.15 : -.58);
+        }
+        const Position start{std::clamp((recruits ? 9. : point.x) + offset, .5, 17.5),
+                             std::clamp(y, .5, 31.5)};
+        const double stagger = id == Skeletons.id ? 0. : .1 * index;
         auto fighter = piece(&stats, start, health, health, cost / count, own, building,
-                             delay + .1 * index);
-        fighter.arrival = arrival + .1 * index;
+                             delay + stagger);
+        fighter.arrival = arrival + stagger;
         if (id == ZapMachine.id)
             fighter.damage = 410.;
         if (id == InfernoTower.id || id == InfernoDragon.id)

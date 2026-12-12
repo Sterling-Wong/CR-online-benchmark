@@ -94,6 +94,17 @@ cr::Action decide(const cr::Observation& obs) {
     assert(body.health == 1145. && body.delay == 3.5);
     assert(!can_hit(tower, body, 2.4) && can_hit(tower, body, 2.5));
 
+    for (const bool own : {true, false}) {
+        Field group;
+        deploy(group, Skeletons.stats, Skeletons.id, {3.5, 11.5}, 1., own, false, 2., 1.);
+        assert(group.size() == 3 && group[0].arrival == group[2].arrival);
+        assert((group[0].point.y > group[1].point.y) == own);
+        assert(group[1].point.x == 3. && group[2].point.x == 4.);
+        group.clear();
+        deploy(group, SkeletonDragons.stats, SkeletonDragons.id, {3.5, 11.5}, 4., own, false, 2., 1.);
+        assert(group.size() == 2 && group[1].point.x - group[0].point.x == 3.);
+    }
+
     Field recruits;
     deploy(recruits, RoyalRecruits.stats, RoyalRecruits.id, {7.5, 13.5}, 7., true, false,
            deployment_time(RoyalRecruits.id), queue_seconds);
