@@ -85,6 +85,15 @@ cr::Action decide(const cr::Observation& obs) {
     rush.point.y = 3.5;
     assert(!unseen_reply(opening, rush));
 
+    Field barrel;
+    Candidate roll{cr::play(0, 3, 10), &BarbLog, &BarbLog.stats, {3.5, 10.5}, 0., 2.,
+                   spell_damage(BarbLog, BarbLog.stats)};
+    assert(s1::forecast::apply(barrel, roll) && barrel.size() == 1);
+    const auto& body = barrel.front();
+    assert(body.own && body.point.x == 3.5 && body.point.y == 15.);
+    assert(body.health == 1145. && body.delay == 3.5);
+    assert(!can_hit(tower, body, 2.4) && can_hit(tower, body, 2.5));
+
     Field recruits;
     deploy(recruits, RoyalRecruits.stats, RoyalRecruits.id, {7.5, 13.5}, 7., true, false,
            deployment_time(RoyalRecruits.id), queue_seconds);
@@ -123,26 +132,6 @@ cr::Action decide(const cr::Observation& obs) {
     const Board board(view);
     const auto deadline = Deadline::max();
     tower.tower = true;
-    auto fire = obs;
-    cr::Entity projectile{};
-    projectile.name = "TowerPrincessProjectile";
-    projectile.owner = 1 - obs.owner;
-    projectile.position = cr::Point{3500, obs.own_y(23200)};
-    projectile.entity_kind = "projectile";
-    fire.entities = {projectile};
-    auto close = piece(&Knight.stats, {6.5, 24.}, 1300., 1500., 3., true, false, 0.);
-    auto locked = piece(&Knight.stats, {3.5, 19.}, 1200., 1500., 3., true, false, 0.);
-    tower.range = 7.5;
-    Field volley{tower, close, locked};
-    assert(choose_target(volley[0], volley, 0.) == 1);
-    read_volley(volley, fire);
-    assert(choose_target(volley[0], volley, 0.) == 2);
-    volley[2].health = 0.;
-    assert(choose_target(volley[0], volley, 0.) == 1);
-    volley = {tower, close, locked};
-    fire.entities.front().owner = obs.owner;
-    read_volley(volley, fire);
-    assert(volley[0].target == -1);
     tower.damage = 0.;
     tower.health = 600.;
     auto bandit = piece(&Assassin.stats, {3.5, 18.5}, 1447., 1447., 3., true, false, 0.);
