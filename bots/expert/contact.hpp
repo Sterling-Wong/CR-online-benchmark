@@ -73,7 +73,7 @@ struct Piece {
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
     int destination = -1;
-    double flight = 0.;
+    double flight = 0., tower_damage = 0., spell_damage = 0.;
     int target = -1, strikes = 0, beam = 0;
     bool in_range = false;
     double reach(const Piece& b) const { return range + (b.tower ? 1.5 : b.building ? .85 : .4); }
@@ -506,6 +506,8 @@ struct Cast {
 };
 
 struct Result {
+    Point objective{};
+    double priority = 0., progress[2]{};
     double loss[2]{}, first[2]{99., 99.}, survivors[2]{}, pressure[2]{};
     int destroyed[2]{};
     double low[2]{1e4, 1e4}, nearest[2]{1e4, 1e4};
@@ -789,6 +791,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         pos[i].y += scale * (cast.p.y - a.p.y);
                     }
                     if (time >= 1.5 && !hits[i]) {
+                        if (a.tower)
+                            a.spell_damage += 40.;
                         strike(i, a.tower ? 40. : 134.);
                         ++hits[i];
                     }
@@ -809,6 +813,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                                      {a.p.x, a.p.y, a.hp, 0, false, a.building, a.tower, true, a.king},
                                      radius))
                     continue;
+                if (a.tower)
+                    a.spell_damage += double(cast.card->ranked_crown_damage) / waves;
                 strike(i, (a.tower ? cast.card->ranked_crown_damage
                                    : expert::damage(id, s) * (a.building && id == Earthquake.id ? 3.5 : 1.)) /
                               waves);
@@ -849,6 +855,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 const int side = a.own;
                 const double lost = std::min(a.hp, damage[i]);
                 out.loss[side] += lost;
+                a.tower_damage += lost;
+                // Credit damage on the closest crown at face value. Other
+                // lanes earn full credit once they catch up in the race.
+                double gap = std::max(0., a.hp - .5 * lost - out.low[side]);
+                double share = std::min(1., gap / 3000.);
+                out.progress[side] += lost * (1. - (a.king ? .65 : .35) * share);
                 if (until <= 4.)
                     out.early[side] += lost;
                 out.first[side] = std::min(out.first[side], until);
@@ -912,6 +924,14 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     }
     for (auto& a : f) {
         if (a.tower) {
+            // A guard can interrupt troops, not damage from a direct cast.
+            if (!a.own && a.tower_damage > a.spell_damage + .01) {
+                double score = a.tower_damage - a.spell_damage + (a.hp <= 0. ? 5000. : 0.);
+                if (score > out.priority) {
+                    out.priority = score;
+                    out.objective = a.p;
+                }
+            }
             out.nearest[a.own] = std::min(out.nearest[a.own], std::max(0., a.hp));
             if (a.hp <= 0.)
                 ++out.destroyed[a.own];

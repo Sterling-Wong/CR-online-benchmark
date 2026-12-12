@@ -38,6 +38,44 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_overtime_checks_whether_the_other_side_can_still_pull(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            for available in (True, False):
+                with self.subTest(seat=seat, cannon_ready=available):
+                    view = visible(seat, elixir=5., enemy_left_hp=500)
+                    view.update(tick=4500, phase="overtime", events=[])
+                    view["time"].update(elixir_multiplier=2, remaining_ms=75000, elapsed_ms=225000)
+                    for tower in view["towers"]:
+                        if tower["owner"] == seat and tower["tower_kind"] == "princess_right":
+                            tower["hitpoints"] = 600
+                    old = copy.deepcopy(view)
+                    old["tick"] -= 200
+                    old["action_mask"]["reasons"]["effective_elixir"] = 0.
+                    cards = [27000000, 26000010, 26000030, 28000008, 28000011]
+                    if not available:
+                        cards = cards[1:] + cards[:1]
+                    for i, card in enumerate(cards):
+                        old["events"].append(dict(
+                            owner=1 - seat, event_type="action_executed", card_id=card,
+                            tick=old["tick"] - 100 + i * 20, data={"native_event_id": str(i)},
+                        ))
+                    view["events"] = old["events"]
+                    view["entities"] = [
+                        unit(seat, True, 30, "HogRider", 3500, 16000, 2400),
+                        unit(seat, False, 31, "HogRider", 14500, 14000, 2410),
+                    ]
+                    placement(view, seat, 0, 27000000, 3, [(10, 10), (9, 9), (12, 10)])
+                    placement(view, seat, 2, 26000014, 4, [(5, 8), (3, 14), (14, 14), (12, 8)])
+                    placement(view, seat, 3, 28000000, 4, [(3, 23), (3, 24), (3, 25)])
+                    action = S1CppAnchorTests.observe(self, "expert", seat, old, view)[-1]
+                    if available:
+                        self.assertEqual(action["hand_slot"], 0)
+                        self.assertGreater(action["target_grid"][0], 8)
+                    else:
+                        self.assertEqual(action, {"kind": "wait"})
+
     def test_tower_projectile_bearing_changes_which_runner_needs_help(self):
         cells = [(x, y) for x in range(1, 10) for y in range(5, 15)]
         for seat in (0, 1):

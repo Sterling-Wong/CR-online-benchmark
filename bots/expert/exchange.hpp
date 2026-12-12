@@ -26,14 +26,12 @@ struct Order {
 // A response is a hypothesis, never added to the observed card history.
 // Prefer a known affordable pull against building seekers. Otherwise use
 // the best available attacker or a generic guard while cards remain unseen.
-template <class Memory> const Card* reply(const Memory& m, const Order& move) {
-    const bool air = move.stats->flying.value_or(false);
-    const bool rush = move.stats->buildings_only.value_or(false);
+template <class Memory> const Card* response_to(const Memory& m, bool air, bool rush, double bank) {
     const Card* best = nullptr;
     double score = 0.;
     for (auto [id, last] : m.last_seen) {
         const auto* c = find(id);
-        if (!c || m.enemy_plays - last < 4 || c->base_cost > m.enemy_elixir + .6 || c->kind == Kind::spell ||
+        if (!c || m.enemy_plays - last < 4 || c->base_cost > bank || c->kind == Kind::spell ||
             c->id == GoblinDrill.id || c->id == Miner.id || c->stats.buildings_only.value_or(false))
             continue;
         bool pull = rush && c->kind == Kind::building;
@@ -48,7 +46,7 @@ template <class Memory> const Card* reply(const Memory& m, const Order& move) {
             score = priority;
         }
     }
-    if (!best && m.last_seen.size() < 8 && m.enemy_elixir >= 3.)
+    if (!best && m.last_seen.size() < 8 && bank >= 3.)
         return air ? &Minions : &Knight;
     return best;
 }
@@ -186,23 +184,102 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
     return choices;
 }
 
-// Use tower HP as the exchange unit. Uncommitted elixir buys a future
-// defense, so measure surviving troops after the same horizon as waiting.
-inline double utility(const Result& r, double enemy_budget) {
-    if (r.won)
-        return r.won * (30000. - 400. * r.end);
-    // Damage on the weakest surviving tower closes the next crown race.
-    // Once it falls, count the crown independently of earlier damage.
-    const auto progress = [&](int side) {
-        return std::min(2200., r.low[side]) - std::min(2200., r.nearest[side]);
-    };
+// Infer one possible response from the wave that is dealing damage, even
+// if it reached the tower before our newest order. No predicted defender
+// is recorded as an observed play.
+struct Intercept {
+    const Card* card;
+    Point p;
+    double delay;
+    void add(Field& f) const { deploy(f, *card, card->stats, p, card->base_cost, false, delay); }
+};
+
+template <class Memory>
+std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory& m, double refill) {
+    if (r.priority < 240.)
+        return std::nullopt;
+    const Piece* lead = nullptr;
+    double priority = 0.;
+    for (const auto& a : f) {
+        if (!a.own || a.tower || a.damage <= 0. || a.hp <= 0. || a.p.y < 9.)
+            continue;
+        double gap = std::max(0., std::sqrt(a.p.gap2(r.objective)) - 1.5 - a.range);
+        if (!a.speed && gap > 0.)
+            continue;
+        const double time = a.ready + gap / std::max(.1, a.speed);
+        if (time > r.end + .8)
+            continue;
+        const double value =
+            (a.damage / a.period + std::min(500., a.hp * .15)) * (a.structures ? 1.4 : 1.) / (1. + .6 * time);
+        if (value > priority) {
+            priority = value;
+            lead = &a;
+        }
+    }
+    if (!lead)
+        return std::nullopt;
+    const double horizon = std::min(2.75, r.end - 1.5);
+    if (horizon < .25)
+        return std::nullopt;
+    const auto* guard = response_to(m, lead->air, lead->structures, m.enemy_elixir + horizon * refill);
+    if (!guard)
+        return std::nullopt;
+    const double delay = std::max(.5, (guard->base_cost - m.enemy_elixir) / refill);
+    if (delay + 1. >= r.end)
+        return std::nullopt;
+    const bool left = lead->p.x < 9.;
+    Point p{std::clamp(lead->p.x, 1.5, 16.5), std::clamp(lead->p.y + 2., 18.5, 23.5)};
+    // A building seeker runs past a melee guard. Let the guard meet
+    // the runner on its path to the tower instead of chasing from the river.
+    if (lead->structures) {
+        p.y = std::clamp(std::max(lead->p.y + 1., r.objective.y - 4.), 18.5, 24.5);
+        const double u = std::clamp((p.y - lead->p.y) / std::max(.5, r.objective.y - lead->p.y), 0., 1.);
+        p.x = std::floor(lead->p.x + (r.objective.x - lead->p.x) * u) + .5;
+    }
+    if (guard->kind == Kind::building)
+        p = {left ? 7.5 : 10.5, 21.5};
+    else if (guard->stats.range.value_or(0) >= 3500) {
+        p.x = std::clamp(p.x + (left ? 2. : -2.), 1.5, 16.5);
+        p.y = std::min(24.5, p.y + 2.5);
+    }
+    return Intercept{guard, p, delay};
+}
+
+// A win that depends on several uninterrupted seconds is still a race.
+// Price non-decisive damage by how close it gets us to the next crown.
+inline double utility(const Result& r, double enemy_budget, bool challenged = false) {
+    if (r.won) {
+        const double time = std::max(0., r.end - 2.);
+        return r.won * (30000. - 400. * r.end) / (1. + .07 * time * time);
+    }
+    auto progress = [&](int side) { return std::min(2200., r.low[side]) - std::min(2200., r.nearest[side]); };
     double focus = .48 * (progress(0) - progress(1));
     double crowns = 1800. * (r.destroyed[0] - r.destroyed[1]);
-    // Later predictions assume no further plays and are less reliable.
-    double confidence = std::clamp(1. - enemy_budget * .065, .42, 1.);
-    return focus + crowns + r.early[0] + confidence * (r.loss[0] - r.early[0]) - r.early[1] -
-           .78 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
+    // The response branch already accounts for interception. Do not
+    // charge a second full discount for the same possible intervention.
+    double confidence = challenged ? 1. : std::clamp(1. - enemy_budget * .065, .42, 1.);
+    return focus + crowns + r.progress[0] - (1. - confidence) * (r.loss[0] - r.early[0]) - r.progress[1] +
+           .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]);
+}
+
+template <class Memory>
+double contest(const cr::Observation& o, const Memory& m, const Field& line, int horizon, Cast cast,
+               const Result& r) {
+    const double prior = utility(r, m.enemy_elixir);
+    auto guard = intercept(line, r, m, o.elixir_multiplier.value_or(1.) / 2.8);
+    if (!guard)
+        return prior;
+    auto defended = line;
+    guard->add(defended);
+    auto stopped = project(defended, o, horizon, cast);
+    const double challenge = utility(stopped, m.enemy_elixir, true) + guard->card->base_cost * 200.;
+    // An opponent can decline to pay. Compare against waiting on the
+    // very same terms, including when a previous wave threatens lethal.
+    // The forecast covers only one defender. A missed interception
+    // cannot make a speculative attack more certain than the prior.
+    const double open = utility(r, m.enemy_elixir, true);
+    return std::min(prior, open + .65 * std::min(0., challenge - open));
 }
 
 // A surviving wave may already be forcing a response. Price the marginal
@@ -242,7 +319,9 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
         double gain = value(played) - value(idle);
         if (gain <= 0. && !played.won && !idle.won)
             continue;
-        if (const auto* guard = reply(m, move)) {
+        if (const auto* guard =
+                response_to(m, move.stats->flying.value_or(false), move.stats->buildings_only.value_or(false),
+                            m.enemy_elixir + .6)) {
             bool pull = guard->kind == Kind::building;
             const double x = move.p.x < 9 ? 3.5 : 14.5;
             Point q{pull ? (x < 9 ? 7.5 : 10.5) : x, pull ? 21.5 : 20.5};
@@ -346,7 +425,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
         return std::nullopt;
     constexpr int horizon = 40;
     const auto idle = project(f, o, horizon);
-    double best = utility(idle, m.enemy_elixir);
+    double best = contest(o, m, f, horizon, {}, idle);
     cr::Action chosen = cr::wait();
     const double refill = o.elixir_multiplier.value_or(1.) / 2.8;
     auto budget = [&](double cost) {
@@ -388,18 +467,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
         auto played = project(line, o, horizon, cast);
         const bool far = move.forward() && !support && played.loss[1] >= idle.loss[1] &&
                          played.survivors[0] >= idle.survivors[0] - .1;
-        double value = utility(played, m.enemy_elixir);
-        if (move.forward() && (played.loss[0] > idle.loss[0] || far)) {
-            if (auto guard = reply(m, move)) {
-                bool building = guard->kind == Kind::building;
-                Point q{move.p.x < 9 ? (building ? 7.5 : 4.5) : (building ? 10.5 : 13.5),
-                        building ? 21.5 : 20.5};
-                deploy(line, *guard, guard->stats, q, guard->base_cost, false, 1.5);
-                auto stopped = project(line, o, horizon);
-                const double answer = utility(stopped, m.enemy_elixir) + guard->base_cost * 200.;
-                value += .65 * std::min(0., answer - value);
-            }
-        }
+        double value = contest(o, m, line, horizon, cast, played);
         value -= budget(move.cost);
         if (far && idle.loss[1] > 0. && !played.won)
             value -= .45 * std::min(2000., idle.loss[1]);
@@ -410,7 +478,8 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
             cast.start = .5;
             auto after = project(delayed, o, horizon, cast);
             if (after.loss[1] <= played.loss[1] + 50. && !after.won && !played.won)
-                later = std::max(later, utility(after, m.enemy_elixir) - budget(move.cost) + 65.);
+                later =
+                    std::max(later, contest(o, m, delayed, horizon, cast, after) - budget(move.cost) + 65.);
         }
         continuations.offer(move, value, played.loss[1]);
         if (value > best) {
@@ -446,17 +515,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                 auto result = project(line, o, horizon, cast);
                 if (result.won < 0 || (b.forward() && result.loss[1] > first.loss + 50.))
                     continue;
-                double value = utility(result, m.enemy_elixir) - budget(cost);
-                if (b.forward() && result.loss[0] > idle.loss[0]) {
-                    if (auto guard = reply(m, b)) {
-                        const bool pull = guard->kind == Kind::building;
-                        Point q{b.p.x < 9 ? (pull ? 7.5 : 4.5) : (pull ? 10.5 : 13.5), pull ? 21.5 : 20.5};
-                        deploy(line, *guard, guard->stats, q, guard->base_cost, false, delay + .75);
-                        auto response = project(line, o, horizon, cast);
-                        value += .75 * std::min(0., utility(response, m.enemy_elixir) +
-                                                        guard->base_cost * 195. - budget(cost) - value);
-                    }
-                }
+                double value = contest(o, m, line, horizon, cast, result) - budget(cost);
                 // A late follow-up might have to respond to another lane.
                 value -= 100. * delay + .2 * std::clamp(single - first.value, 0., 1800.);
                 if (value <= best)
