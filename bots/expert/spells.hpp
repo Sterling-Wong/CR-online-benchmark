@@ -40,6 +40,33 @@ inline bool contact(cr::Id id, double x, double y, const SpellTarget& target, do
     return side * side + forward * forward <= reach * reach;
 }
 
+// Estimate incremental tower and troop value after the command delay. Only
+// screen instant damage and the Log here. Spawns and zones outlive the hit.
+inline bool saves_material(const combat::Field &field, double idle, const Card &card,
+                           const Stats &stats, double x, double y, double cost) {
+    if (y > 14.5 || (card.id != Log.id && card.id != Zap.id && card.id != Snowball.id &&
+                     card.id != Arrows.id && card.id != Fireball.id))
+        return true;
+    // Preserve point-blank swarm defense. A snapshot cannot see upcoming spawns.
+    if (std::ranges::count_if(field, [](const auto &u) {
+            return !u.friendly && !u.building && u.y < 8. && u.health > 0;
+        }) >= 3)
+        return true;
+    auto after = field;
+    combat::advance(after, 2);
+    const double radius = stats.spell_radius.value_or(2000) / 1000.;
+    for (auto &u : after) {
+        if (u.friendly || u.health <= 0 || u.tower || (u.flying && !stats.targets_air.value_or(false)))
+            continue;
+        if (!contact(card.id, x, y, {u.x, u.y, u.health, u.value, false, u.building, false, true, false}, radius))
+            continue;
+        u.health -= damage(card.id, stats);
+        if (!u.building && card.id == Log.id)
+            u.y += .8;
+    }
+    return combat::value(std::move(after), 14) - idle >= cost;
+}
+
 inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot, const Card& card,
                                           const Stats& stats, double cost) {
     if (card.kind != Kind::spell || damage(card.id, stats) <= 0.)

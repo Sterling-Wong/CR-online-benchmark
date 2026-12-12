@@ -218,6 +218,20 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
+    def test_save_log_if_the_tower_can_finish_the_runner_before_cast(self):
+        for seat in (0, 1):
+            col = 14 if seat else 3
+            source = visible(seat, elixir=2.)
+            source.update(tick=240, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=168000, elapsed_ms=12000)
+            placement(source, seat, 0, 28000011, 2, [(col, 6)])
+            for hp in (120, 780):
+                runner = unit(seat, False, 45, "HogRider", 1000 * col + 500, 10800, hp)
+                runner["max_hitpoints"] = 2711
+                source["entities"] = [runner]
+                expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
+                self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

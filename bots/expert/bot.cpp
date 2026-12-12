@@ -373,7 +373,9 @@ cr::Action decide(const cr::Observation &obs) {
                    id != cr::cards::Graveyard.id) {
             if (const auto spell = expert::spell_cast(obs, slot, *card, stats, cost)) {
                 const double gain = spell->value >= 90. ? spell->value : 7. + 4. * spell->value;
-                if (gain > best) {
+                if (gain > best && (gain >= 90. || !search ||
+                    expert::saves_material(field, idle, *card, stats, spell->cell[0] + .5,
+                                           obs.own_row(spell->cell[1]) + .5, cost))) {
                     best = gain;
                     action = cr::play(slot, spell->cell[0], spell->cell[1]);
                 }
