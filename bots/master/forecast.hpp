@@ -208,6 +208,12 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
     std::vector<double> damage(field.size());
     std::vector<bool> struck(cast ? field.size() : 0);
     std::vector<Position> next_positions(field.size());
+    const auto& obs = board.obs;
+    const auto enemy = std::ranges::find(obs.players, 1 - obs.owner, &cr::Player::owner);
+    const int margin = enemy == obs.players.end() ? 0 : obs.own_player().crowns - enemy->crowns;
+    int lead = margin;
+    bool sudden = obs.phase == "overtime";
+    const int remaining_ms = obs.remaining_ms.value_or(180000);
     double time = 0.;
     for (int step = 0; step < steps; ++step, time += interval) {
         if (Clock::now() >= deadline)
@@ -269,7 +275,9 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
                 actor.damage = 187.;
             if (fell && actor.king)
                 crowns_lost[actor.own] = 3;
-            else if (fell && board.obs.phase == "overtime")
+            else if (fell && !sudden)
+                lead += actor.own ? -1 : 1;
+            else if (fell)
                 crowns_lost[actor.own] = std::min(3, crowns_lost[actor.own] + 1);
             actor.health -= damage[i];
         }
@@ -278,14 +286,29 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
                 return 0.;
             return crowns_lost[0] > crowns_lost[1] ? finish_value : -finish_value;
         }
+        // Resolve the last interval of regulation before considering a
+        // later attack. A tied exchange moves the forecast into sudden death.
+        if ((step + 1) * int(interval * 1000.) >= remaining_ms) {
+            if (!sudden) {
+                if (lead)
+                    return lead > 0 ? finish_value : -finish_value;
+                sudden = true;
+            } else if (obs.phase == "overtime") {
+                std::array<double, 2> lowest{1e9, 1e9};
+                for (const auto& unit : field)
+                    if (unit.tower && unit.health > 0.)
+                        lowest[unit.own] = std::min(lowest[unit.own], unit.health);
+                if (lowest[0] == lowest[1])
+                    return 0.;
+                return lowest[1] > lowest[0] ? finish_value : -finish_value;
+            }
+        }
         for (auto& actor : field)
             if (actor.king && wake[actor.own])
                 actor.damage = 187.;
     }
     double score = 0.;
-    const auto& obs = board.obs;
-    const auto enemy = std::ranges::find(obs.players, 1 - obs.owner, &cr::Player::owner);
-    const bool ahead = enemy != obs.players.end() && obs.own_player().crowns > enemy->crowns;
+    const bool ahead = margin > 0;
     const bool king_under_pressure = std::ranges::any_of(obs.towers, [&](const cr::Tower& tower) {
         return tower.owner == obs.owner && tower.tower_kind == "king" && tower.hitpoints.value_or(7728) < 1500;
     });

@@ -88,7 +88,7 @@ inline Field observe(const cr::Observation &o) {
 }
 // Each interval moves pieces toward actor legal opposing target, then applies
 // simultaneous damage. Ground units cross the river through actor bridge.
-inline double value(Field field, int steps, double *home_loss = nullptr) {
+inline double value(Field field, int steps) {
     const double interval = .7;
     std::vector<double> damage(field.size());
     for (int step = 0; step < steps; ++step) {
@@ -143,12 +143,8 @@ inline double value(Field field, int steps, double *home_loss = nullptr) {
                 actor.y += dy / d * move;
             }
         }
-        for (std::size_t index = 0; index < field.size(); ++index) {
-            const auto &unit = field[index];
-            if (home_loss && unit.tower && unit.friendly && unit.health > 0.)
-                *home_loss += std::min(unit.health, damage[index]);
+        for (std::size_t index = 0; index < field.size(); ++index)
             field[index].health -= damage[index];
-        }
     }
     double score = 0;
     for (const auto &actor : field) {

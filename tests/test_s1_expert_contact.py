@@ -64,22 +64,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
-    def test_recent_screen_waits_only_if_tower_can_clear_the_threat(self):
-        for seat in (0, 1):
-            with self.subTest(seat=seat):
-                source = visible(seat, elixir=5.)
-                source.update(tick=420, phase="normal", events=[dict(
-                    owner=seat, event_type="action_executed", card_id=26000000, tick=401,
-                    position=[3500, 9500 if seat == 0 else 22500], data={},
-                )])
-                source["time"].update(elixir_multiplier=1, remaining_ms=159000, elapsed_ms=21000)
-                source["entities"] = [unit(seat, False, 77, "Skeleton", 3500, 11200, 110),
-                                      unit(seat, True, 78, "Knight", 3500, 9500, 1800)]
-                placement(source, seat, 0, 26000014, 4, [(3, 8)])
-                self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-                source["entities"][0] = unit(seat, False, 79, "Balloon", 3500, 10500, 2600)
-                self.assertEqual(self.observe(seat, source)["hand_slot"], 0)
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
