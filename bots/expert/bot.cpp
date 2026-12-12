@@ -236,6 +236,100 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
     return choice;
 }
 
+// Route a high-damage melee push to a screen and a damage dealer.
+// Evaluate the time bought by each body against the incoming blow.
+// This phase uses tower cover rather than the value of a free bridge run.
+std::optional<cr::Action> screen(const cr::Observation &obs, double elixir) {
+    using namespace cr::cards;
+    const Stats *target = nullptr;
+    double x = 0., y = 0., hp = 0., worst = 0.;
+    for (const auto &unit : obs.entities) {
+        if (unit.owner == obs.owner || !unit.position || unit.entity_kind != "character")
+            continue;
+        const auto *s = find_by_unit(unit.name);
+        if (!s || s->flying.value_or(false) || s->buildings_only.value_or(false) ||
+            s->ranked_damage.value_or(0) < 500)
+            continue;
+        const double front = depth(obs.owner, (*unit.position)[1]);
+        const double life = unit.hitpoints.value_or(unit.max_hitpoints.value_or(0));
+        if (front > 17.5 || life < 350)
+            continue;
+        const double urgency = (20. - front) * std::min(life, 2200.) * s->ranked_damage.value();
+        if (urgency > worst) {
+            worst = urgency;
+            x = (*unit.position)[0] / 1000.;
+            y = front;
+            hp = life;
+            target = s;
+        }
+    }
+    if (!target)
+        return std::nullopt;
+    const bool blast = target->splash.value_or(false);
+    const int blow = *target->ranked_damage;
+    const double cadence = target->hit_speed_ms.value_or(1300) / 1000.;
+    double bodies = 0., dps = 150.;
+    for (const auto &unit : obs.entities) {
+        if (unit.owner != obs.owner || !unit.position ||
+            (unit.entity_kind != "character" && unit.entity_kind != "building"))
+            continue;
+        const auto *s = find_by_unit(unit.name);
+        if (!s || s->buildings_only.value_or(false))
+            continue;
+        const double dx = (*unit.position)[0] / 1000. - x;
+        const double dy = depth(obs.owner, (*unit.position)[1]) - y;
+        const double dist = std::hypot(dx, dy);
+        if (dy > 2. || dist > std::max(5.2, s->range.value_or(0) / 1000. + 2.5))
+            continue;
+        if (dist < 5.2 && !s->flying.value_or(false))
+            bodies += std::ceil(double(unit.hitpoints.value_or(300) + unit.shield.value_or(0)) / blow);
+        dps += 1000. * s->ranked_damage.value_or(0) / std::max(500, s->hit_speed_ms.value_or(1200));
+    }
+    if (blast)
+        bodies = std::min(bodies, 1.);
+    if (bodies && (1. + bodies * cadence) * dps >= hp)
+        return std::nullopt;
+    double best = 0.;
+    std::optional<cr::Action> answer;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto &p = obs.placements[slot];
+        if (!p || !obs.hand_slots[slot])
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        const auto *card = find(id);
+        if (!card || card->kind == Kind::spell || id == GoblinDrill.id)
+            continue;
+        const auto &s = card->stats;
+        const double cost = p->effective_cost.value_or(card->base_cost);
+        if (cost > elixir || (s.buildings_only.value_or(false) && cost > 2.))
+            continue;
+        const bool flying = s.flying.value_or(false);
+        const bool ranged = s.range.value_or(0) >= 3500;
+        const bool building = card->kind == Kind::building;
+        const int count = std::clamp(s.count.value_or(1), 1, 6);
+        const double rate = 1000. * s.ranked_damage.value_or(0) / std::max(500, s.hit_speed_ms.value_or(1200));
+        const double hits = flying ? 0. : std::ceil(double(s.ranked_hitpoints.value_or(200)) / blow);
+        const double life = (bodies + hits * (blast ? 1 : count)) * cadence;
+        const double force = dps + rate * (blast && !flying ? 1 : count);
+        double score = std::min(hp, force * (1. + life)) / 340. + std::min(3., life) -
+                       cost * .72 + (flying && blast ? 2. : 0.);
+        if (id == ElectroWizard.id && blast)
+            score += 3.;
+        const bool pull = !bodies && !flying && y > 11. && !blast && cost <= 4.;
+        const double col = building ? 8. : pull ? (y > 14. ? 8. : 7.) : ranged ? 5. : 3.;
+        const double row = building ? 9. : pull ? (y > 14. ? 14. : 10.) :
+                           std::clamp(y - (ranged ? 5. : 2.5), 4., 13.);
+        for (auto cell : obs.legal_cells(slot)) {
+            const double dist = std::hypot(cell[0] - (x < 9. ? col : 17. - col), obs.own_row(cell[1]) - row);
+            if (dist <= 3. && score - .6 * dist > best) {
+                answer = cr::play(slot, cell[0], cell[1]);
+                best = score - .6 * dist;
+            }
+        }
+    }
+    return answer;
+}
+
 } // namespace
 
 void init(int /*seat*/) { memory = {}; }
@@ -299,6 +393,10 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability) {
+        if (auto defense = screen(obs, elixir))
+            return *defense;
+    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
         (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
