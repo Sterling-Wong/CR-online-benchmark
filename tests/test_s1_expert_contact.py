@@ -38,53 +38,6 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
-    def test_spawned_attack_layers_and_single_use_attackers(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests
-        with tempfile.TemporaryDirectory() as folder:
-            package = Path(folder) / "probe"
-            package.mkdir()
-            shutil.copyfile(ROOT / "bots/expert/forecast.hpp", package / "forecast.hpp")
-            (package / "bot.cpp").write_text(r'''
-#include "forecast.hpp"
-#include <cassert>
-
-void init(int) {}
-cr::Action decide(const cr::Observation& obs) {
-    using namespace cr::cards;
-    for (auto card : {IceSpirits, FireSpirits, ElectroSpirit, Heal, Wallbreakers}) {
-        auto attacker = combat::piece(&card.stats, 3., 6., 300., 300., 1., true, false);
-        auto target = combat::piece(nullptr, 3., 6., 2000., 2000., 0., false, true);
-        target.damage_per_second = 0.;
-        combat::Field field{attacker, target};
-        combat::advance(field, 5);
-        assert(field.front().health <= 0.);
-        assert(field.back().health == 2000. - card.stats.ranked_damage.value());
-    }
-    const auto bodies = combat::observe(obs);
-    const auto& pup = bodies.back();
-    assert(pup.flying && pup.air && pup.ground && pup.range == 1.6);
-    for (int offset : {2, 3}) {
-        const auto& rider = bodies[bodies.size() - offset];
-        assert(!rider.flying && rider.air && rider.ground && rider.range == 5.);
-    }
-    return cr::wait();
-}
-''')
-            binary = Path(folder) / "bot"
-            command = [sys.executable, "workspace/cpp/build.py", str(package), "--output", str(binary)]
-            if not DOCKER:
-                command.append("--local")
-            subprocess.run(command, cwd=ROOT, check=True, timeout=60, capture_output=True)
-            self.binaries = {"probe": binary}
-            for seat in (0, 1):
-                frame = visible(seat)
-                frame["entities"] = [
-                    unit(seat, False, 20 + i, name, 3500, 12000 + i * 500, 200)
-                    for i, name in enumerate(("SpearGoblinGiant", "SpearGoblinGiant_EV1", "LavaPups"))
-                ]
-                actions = S1CppAnchorTests.observe(self, "probe", seat, frame)
-                self.assertEqual(actions, [{"kind": "wait"}])
-
     def test_reserve_and_recheck_the_second_slot_before_joining_a_miner(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}
@@ -278,6 +231,29 @@ cr::Action decide(const cr::Observation& obs) {
                 source["entities"] = [runner]
                 expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
                 self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
+
+    def test_new_public_spend_reopens_the_quiet_interval_only_once(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            frame = visible(seat, elixir=8.)
+            frame.update(tick=125, phase="normal", events=[])
+            frame["time"].update(elixir_multiplier=1, remaining_ms=173750, elapsed_ms=6250)
+            col = 14 if seat else 3
+            placement(frame, seat, 0, 26000000, 3, [(col, 14)])
+            event = dict(owner=1 - seat, event_type="action_executed", card_id=26000003,
+                         tick=125, data={"native_event_id": "crforge.enemy.7"})
+            cheap = copy.deepcopy(frame)
+            cheap["events"] = [dict(event, card_id=26000013)]
+            self.assertEqual(self.observe(seat, cheap), {"kind": "wait"})
+            frame["events"] = [event]
+            repeated = copy.deepcopy(frame)
+            repeated["tick"] += 5
+            repeated["events"].append(dict(event, event_type="card_revealed"))
+            self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, frame, repeated), [
+                {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]},
+                {"kind": "wait"},
+            ])
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):

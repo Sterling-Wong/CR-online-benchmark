@@ -28,7 +28,8 @@ struct Strategy {
         const auto it = last_seen.find(id);
         return it != last_seen.end() && enemy_plays - it->second < 4;
     }
-    void update(const cr::Observation &observation) {
+    bool update(const cr::Observation &observation) {
+        bool spent = false;
         int elapsed = observation.tick - tick;
         tick = observation.tick;
         enemy_elixir =
@@ -62,6 +63,7 @@ struct Strategy {
                 if (!visible.is_null())
                     cost = visible.number();
                 enemy_elixir = std::max(0., enemy_elixir - cost);
+                spent |= cost >= 3.;
             }
             if (e.position && (new_play || e.event_type == "action_position_revealed") &&
                 c->kind == cr::cards::Kind::troop && *e.card_id != cr::cards::Miner.id &&
@@ -76,6 +78,7 @@ struct Strategy {
                     ++rear_plays;
             }
         }
+        return spent;
     }
 } memory;
 
@@ -255,7 +258,7 @@ void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
-    memory.update(obs);
+    const bool fresh_spend = memory.update(obs);
     wave.update(obs);
     if (auto next = rotation.follow(obs))
         return *next;
@@ -334,11 +337,14 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto play = pressure(obs, *target, elixir, escort_ready))
             return *play;
     }
-    if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
-        return cr::wait();
-    if (!immediate && !finish && !pressured && !threat && !ability &&
-        obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20) != 0)
-        return cr::wait();
+    // The two quiet intervals can align only once every three seconds.
+    // Reconsider the same legal options when a new public payment lands.
+    if (!immediate && !finish && !ability && !fresh_spend) {
+        const int interval = pressured ? 10 : threat ? 15 :
+                             obs.elixir_multiplier.value_or(1) > 1 ? 30 : 60;
+        if (obs.tick % interval != 0)
+            return cr::wait();
+    }
     // Compare the proposed play with waiting for the same short horizon.
     // On crowded boards use the static rules to bound decision time.
     const auto field = combat::observe(obs);
