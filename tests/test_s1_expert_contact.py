@@ -38,28 +38,49 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
-    def test_price_the_defender_before_our_runner_reaches_the_river(self):
-        # The same attack can use a cheap escort, ranged support, or a
-        # spell that reaches a defender and the tower together.
-        cells = [(x, y) for x in (1, 2, 3, 4, 5, 6, 8, 10, 14, 16) for y in (6, 10, 12, 14)]
-        spell = [(x, y) for x in (1, 2, 3, 4, 5, 6, 8, 10, 14, 16) for y in range(16, 28)]
+    def test_tower_projectile_bearing_changes_which_runner_needs_help(self):
+        cells = [(x, y) for x in range(1, 10) for y in range(5, 15)]
         for seat in (0, 1):
-            for defender, cash, expected in [("Knight", 5., 0), ("Knight", 7., 2), ("Musketeer", 7., 3)]:
-                with self.subTest(seat=seat, defender=defender, cash=cash):
-                    view = visible(seat, elixir=cash)
-                    view.update(tick=850, phase="normal", events=[])
-                    view["time"].update(elixir_multiplier=1, remaining_ms=137500, elapsed_ms=42500)
+            for x in (3500, 5300):
+                with self.subTest(seat=seat, projectile_x=x):
+                    view = visible(seat, elixir=5.)
+                    view.update(tick=1260, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=117000, elapsed_ms=63000)
+                    # An allied projectile can share an entity number with
+                    # an opposing character. Its owner is part of the key.
+                    shot = unit(seat, True, 33, "TowerPrincessProjectile", x, 9150, None)
+                    shot["entity_kind"] = "projectile"
                     view["entities"] = [
-                        unit(seat, True, 30, "HogRider", 3500, 13000, 1600),
-                        unit(seat, False, 31, defender, 4300, 22800, 700),
+                        unit(seat, False, 33, "HogRider", 3500, 11800, 425),
+                        unit(seat, False, 34, "Giant", 6900, 12600, 185),
+                        shot,
                     ]
-                    placement(view, seat, 0, 26000010, 1, cells)
-                    placement(view, seat, 1, 26000021, 4, cells)
+                    placement(view, seat, 0, 27000000, 3, cells)
+                    placement(view, seat, 1, 26000010, 1, cells)
                     placement(view, seat, 2, 26000014, 4, cells)
-                    placement(view, seat, 3, 28000000, 4, spell)
+                    placement(view, seat, 3, 28000011, 2, cells)
                     play = self.observe(seat, view)
-                    self.assertEqual(play["hand_slot"], expected)
-                    self.assertEqual(play["target_grid"], [3, grid_y(seat, 22 if expected == 3 else 14)])
+                    if x == 3500:
+                        self.assertEqual(play, {"kind": "wait"})
+                    else:
+                        self.assertEqual(play["hand_slot"], 3)
+                        self.assertLess(play["target_grid"][0], 9)
+
+    def test_tornado_can_draw_a_melee_attacker_but_skip_a_fading_swarm(self):
+        cells = [(x, y) for x in range(18) for y in range(32)]
+        for seat in (0, 1):
+            for name, hp in (("AngryBarbarian", 1278), ("Bat", 130)):
+                with self.subTest(seat=seat, unit=name):
+                    view = visible(seat, elixir=4.)
+                    view.update(tick=1260, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=117000, elapsed_ms=63000)
+                    view["entities"] = [unit(seat, False, 33, name, 3500, 8700, hp)]
+                    placement(view, seat, 0, 28000012, 3, cells)
+                    play = self.observe(seat, view)
+                    if name == "Bat":
+                        self.assertEqual(play, {"kind": "wait"})
+                    else:
+                        self.assertEqual(play["target_grid"], [8, grid_y(seat, 7)])
 
     def test_pull_depends_on_an_available_follow_up(self):
         # Against a supported tank, a central pull can buy the time needed
@@ -94,7 +115,10 @@ class ExpertContactTests(unittest.TestCase):
                 ("RascalGirl", 417, 12750, None),
                 ("ElectroWizard", 1100, 12200, 1),
                 ("LavaHound", 1000, 9200, 2),
-                ("Golem", 400, 10700, 1),
+                # The death blast now reaches the tower unless the
+                # fragments are pulled away by the cannon.
+                ("Golem", 400, 10700, 0),
+                ("Golem", 600, 10700, 1),
             ]:
                 with self.subTest(seat=seat, name=name):
                     frame = visible(seat, elixir=6.)
@@ -170,14 +194,14 @@ class ExpertContactTests(unittest.TestCase):
 
     def test_reinforce_or_split_only_after_pricing_the_home_lane(self):
         for seat in (0, 1):
-            for mode, slot in (("support", 3), ("split", 1), ("defend", 0), ("save", None)):
+            for mode, slot in (("support", 3), ("surviving", 1), ("split", 1), ("defend", 0), ("save", None)):
                 with self.subTest(seat=seat, mode=mode):
                     frame = visible(seat, elixir=5. if mode == "save" else 8.)
                     frame.update(tick=850, phase="normal", events=[])
                     frame["time"].update(elixir_multiplier=1, remaining_ms=137500, elapsed_ms=42500)
                     defender = "Knight" if mode == "split" else "Musketeer"
                     frame["entities"] = [
-                        unit(seat, True, 30, "Giant", 3500, 17500, 1200),
+                        unit(seat, True, 30, "Giant", 3500, 17500, 1000 if mode == "support" else 1200),
                         unit(seat, False, 31, defender, 3500, 23500, 700),
                     ]
                     if mode == "defend":

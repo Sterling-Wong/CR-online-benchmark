@@ -21,6 +21,7 @@ struct History {
         int owner;
         cr::Id id;
         Point p;
+        bool projectile = false;
     };
     int tick = -1;
     std::vector<Track> tracks;
@@ -28,7 +29,7 @@ struct History {
         if (tick < 0 || now <= tick || now - tick > 20)
             return -1.;
         for (const auto& t : tracks)
-            if (e.owner == t.owner && e.entity_id == t.id)
+            if (!t.projectile && e.owner == t.owner && e.entity_id == t.id)
                 return std::sqrt(p.gap2(t.p)) * 20. / (now - tick);
         return -1.;
     }
@@ -38,7 +39,7 @@ struct History {
         if (tick < 0 || tick + 5 != now)
             return false;
         for (const auto& t : tracks)
-            if (e.owner == t.owner && e.entity_id == t.id)
+            if (!t.projectile && e.owner == t.owner && e.entity_id == t.id)
                 return t.p.y - p.y > .12 && p.gap2(t.p) < 1.;
         return false;
     }
@@ -46,9 +47,12 @@ struct History {
         tick = o.tick;
         tracks.clear();
         for (const auto& e : o.entities)
-            if (e.position && e.entity_kind == "character")
-                tracks.push_back(
-                    {e.owner, e.entity_id, {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001}});
+            if (e.position && (e.entity_kind == "character" || e.name == "TowerPrincessProjectile" ||
+                               e.name == "KingProjectile"))
+                tracks.push_back({e.owner,
+                                  e.entity_id,
+                                  {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001},
+                                  e.entity_kind != "character"});
     }
 };
 
@@ -65,10 +69,13 @@ struct Piece {
     bool rider = false, split = false, zap = false;
     double windup = -1.;
     Spawn spawn = Spawn::none;
+    bool frost = false, ice = false, reflect = false;
+    double chilled = 0., line = 0., blast = 0.;
+    int chain = 0;
+    int destination = -1;
+    double flight = 0.;
     int target = -1, strikes = 0, beam = 0;
     bool in_range = false;
-    Point velocity{};
-    Point after(double t) const { return {p.x + velocity.x * t, p.y + velocity.y * t}; }
     double reach(const Piece& b) const { return range + (b.tower ? 1.5 : b.building ? .85 : .4); }
     bool accepts(const Piece& b, double now) const {
         return own != b.own && b.hp > 0 && now >= b.arrival && (!structures || b.building) &&
@@ -108,8 +115,23 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.windup = .7;
         if (name.starts_with("MiniZapMachine"))
             a.windup = .8;
+        a.frost = name.starts_with("IceWizard");
+        a.ice = name.starts_with("IceSpirits");
+        a.reflect = name.starts_with("ElectroGiant");
+        if (name.starts_with("IceGolemite"))
+            a.blast = 134.;
+        if (name == "Golem" || name.starts_with("Golem_EV"))
+            a.blast = 360.;
+        if (name.starts_with("ElectroSpirit"))
+            a.chain = 9;
+        if (name.starts_with("ElectroDragon"))
+            a.chain = 3;
+        if (name.starts_with("Bowler"))
+            a.line = 7.;
+        if (name.starts_with("EliteArcher"))
+            a.line = 11.;
         a.split = name.starts_with("ElectroWizard");
-        a.zap = a.split || name.starts_with("MiniZapMachine") || name.starts_with("ElectroDragon");
+        a.zap = a.split || a.chain || name.starts_with("MiniZapMachine");
         a.burst = name.starts_with("Wallbreaker") || name.ends_with("Spirit") || name.ends_with("Spirits");
         if (name.starts_with("Prince") && !name.starts_with("Princess"))
             a.charge = 2.5;
@@ -163,6 +185,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
 // same tile, second and level-16 damage units as the public card table.
 inline void secondary(Piece& a, std::string_view name) {
     if (name.starts_with("Golemite")) {
+        a.blast = 159.;
         a.structures = true;
         a.windup = 1.;
         a.range = .25;
@@ -302,6 +325,64 @@ inline void release(Field& f, const Piece dead, double now) {
     }
 }
 
+// Infer a projectile's destination from its visible bearing. At the first
+// sighting the firing tower stands in for the previous projectile point.
+inline void track_shots(const cr::Observation& o, const History& prev, Field& f) {
+    for (const auto& e : o.entities) {
+        const bool king = e.name == "KingProjectile";
+        if (!e.position || (!king && e.name != "TowerPrincessProjectile"))
+            continue;
+        const Point shot{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+        Piece* tower = nullptr;
+        double distance = 100.;
+        for (auto& t : f) {
+            if (!t.tower || t.king != king || t.own != (e.owner == o.owner))
+                continue;
+            double d = t.p.gap2(shot);
+            if (d < distance) {
+                tower = &t;
+                distance = d;
+            }
+        }
+        if (!tower)
+            continue;
+        Point origin = tower->p;
+        if (prev.tick + 5 == o.tick)
+            for (const auto& t : prev.tracks)
+                if (t.owner == e.owner && t.id == e.entity_id && t.projectile)
+                    origin = t.p;
+        const double length = std::sqrt(origin.gap2(shot));
+        if (length < .25)
+            continue;
+        const double dx = (shot.x - origin.x) / length, dy = (shot.y - origin.y) / length;
+        double error = 2.4;
+        int target = -1;
+        for (int i = 0; i < int(f.size()); ++i) {
+            const auto& u = f[i];
+            if (u.tower || u.own == tower->own || u.p.gap2(tower->p) > 100.)
+                continue;
+            const double x = u.p.x - shot.x, y = u.p.y - shot.y;
+            const double along = x * dx + y * dy;
+            double score = std::abs(y * dx - x * dy) + .12 * std::abs(along) + 2.5 * std::max(0., -along);
+            if (score < error) {
+                error = score;
+                target = i;
+            }
+        }
+        if (target < 0)
+            continue;
+        const double speed = king ? 20. : 12.;
+        // Only the princess tower benefits from extrapolating the lock.
+        if (!king) {
+            tower->target = target;
+            tower->in_range = true;
+        }
+        tower->next = std::max(0., tower->period - std::sqrt(distance) / speed);
+        tower->flight = std::sqrt(shot.gap2(f[target].p)) / speed;
+        tower->destination = target;
+    }
+}
+
 inline Field observe(const cr::Observation& o, const History& prev) {
     Field f;
     f.reserve(o.entities.size() + 12);
@@ -366,12 +447,6 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
-        if (prev.tick + 5 == o.tick && prev.tick >= 0)
-            for (const auto& t : prev.tracks)
-                if (e.owner == t.owner && e.entity_id == t.id && p.gap2(t.p) < 1.) {
-                    a.velocity = {(p.x - t.p.x) * 4., (p.y - t.p.y) * 4.};
-                    break;
-                }
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
         secondary(a, e.name);
@@ -391,6 +466,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
         f.push_back(a);
     }
+    track_shots(o, prev, f);
     return f;
 }
 
@@ -495,14 +571,29 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     for (const auto& a : f)
         if (a.tower)
             out.low[a.own] = std::min(out.low[a.own], a.hp);
+    // A target already in range may be in the middle of an attack
+    // cycle. With no visible projectile, use the midpoint of the time
+    // left after removing flight from the cycle.
+    for (auto& tower : f) {
+        if (!tower.tower || !tower.damage || tower.destination >= 0)
+            continue;
+        const int target = choose(tower, f, 0.);
+        if (target < 0)
+            continue;
+        tower.target = target;
+        tower.in_range = true;
+        double flight = std::sqrt(tower.p.gap2(f[target].p)) / (tower.king ? 20. : 12.);
+        tower.next = .5 * std::max(0., tower.period - flight);
+    }
     std::vector<double> damage(f.size());
     std::vector<Point> pos(f.size());
     std::vector<int> hits(f.size());
-    std::vector<unsigned char> stun(f.size()), snare(f.size());
+    std::vector<unsigned char> stun(f.size()), snare(f.size()), cold(f.size());
     for (int step = 0; step < steps; ++step) {
         const double now = step * dt, until = now + dt;
         std::fill(damage.begin(), damage.end(), 0.);
         std::fill(stun.begin(), stun.end(), 0);
+        std::fill(cold.begin(), cold.end(), 0);
         std::fill(snare.begin(), snare.end(), 0);
         // Only the shield-breaking hit loses its excess damage. Subsequent
         // strikes in this interval can still reach the body.
@@ -513,6 +604,11 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         for (int i = 0; i < int(f.size()); ++i) {
             Piece& a = f[i];
             pos[i] = a.p;
+            if (a.destination >= 0 && until >= a.flight) {
+                if (f[a.destination].hp > 0.)
+                    strike(a.destination, 173.);
+                a.destination = -1;
+            }
             if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed))
                 continue;
             // Mounted attackers share position and health with the carrier.
@@ -538,6 +634,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         snare[pick] = 1;
                 }
             }
+            if (a.chilled > now && a.next > now)
+                a.next += dt * .3;
             const int j = choose(a, f, now);
             if (j != a.target) {
                 a.in_range = false;
@@ -569,8 +667,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         goal = {a.p.x < 9 ? 3.5 : 14.5, a.p.y < 16 ? 16.7 : 15.3};
                         d = std::sqrt(a.p.gap2(goal));
                     }
-                    double move =
-                        std::min(d, dt * a.speed * (charged ? 2. : 1.) * (a.slowed > now ? .4 : 1.));
+                    double move = std::min(d, dt * a.speed * (charged ? 2. : 1.) *
+                                                  (a.slowed > now    ? .4
+                                                   : a.chilled > now ? .7
+                                                                     : 1.));
                     double v = move / std::max(.01, d);
                     pos[i] = {a.p.x + (goal.x - a.p.x) * v, a.p.y + (goal.y - a.p.y) * v};
                     a.run += move;
@@ -588,9 +688,43 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 constexpr double beam[][3] = {{}, {57, 192, 674}, {69, 253, 1353}, {69, 327, 654}};
                 hit = beam[a.beam][std::min(2, a.strikes++ / 5)];
             }
+            if (a.tower) {
+                // If a target walks away the shot is still in flight.
+                a.destination = j;
+                a.flight = now + std::sqrt(d2) / (a.king ? 20. : 12.);
+                continue;
+            }
+            if (b.reflect && d2 <= 6.25) {
+                strike(i, 306.);
+                stun[i] = 1;
+            }
+            if (a.frost || a.ice)
+                cold[j] = std::max<int>(cold[j], a.ice ? 2 : 1);
             strike(j, hit * (a.miner && b.tower ? .2 : 1.));
             if (a.zap) {
                 stun[j] = 1;
+                if (a.chain) {
+                    std::array<int, 9> arc{j};
+                    for (int n = 1; n < a.chain; ++n) {
+                        int next = -1;
+                        double distance = a.chain == 3 ? 16. : 9.;
+                        for (int t = 0; t < int(f.size()); ++t) {
+                            if (!a.accepts(f[t], now) ||
+                                std::find(arc.begin(), arc.begin() + n, t) != arc.begin() + n)
+                                continue;
+                            double d = f[t].p.gap2(f[arc[n - 1]].p);
+                            if (d <= distance) {
+                                distance = d;
+                                next = t;
+                            }
+                        }
+                        if (next < 0)
+                            break;
+                        arc[n] = next;
+                        strike(next, hit);
+                        stun[next] = 1;
+                    }
+                }
                 if (a.split) {
                     int other = j;
                     double nearest = 1e6;
@@ -610,10 +744,25 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.run = 0.;
             if (a.burst)
                 damage[i] += a.hp;
-            if (a.splash)
+            if (a.line > 0. && d2 > .01) {
+                const double dx = (b.p.x - a.p.x) / std::sqrt(d2), dy = (b.p.y - a.p.y) / std::sqrt(d2);
+                for (int k = 0; k < int(f.size()); ++k) {
+                    if (k == j || !a.accepts(f[k], now))
+                        continue;
+                    double x = f[k].p.x - a.p.x, y = f[k].p.y - a.p.y;
+                    double along = x * dx + y * dy;
+                    double pad = f[k].tower ? 1.25 : .4;
+                    if (along >= 0. && along <= a.line + pad &&
+                        std::abs(y * dx - x * dy) < (a.line == 7. ? 1. : .25) + pad)
+                        strike(k, hit);
+                }
+            } else if (a.splash)
                 for (int k = 0; k < int(f.size()); ++k)
-                    if (k != j && a.accepts(f[k], now) && b.p.gap2(f[k].p) < 2.25)
-                        strike(k, .85 * hit);
+                    if (k != j && a.accepts(f[k], now) && b.p.gap2(f[k].p) < 2.25) {
+                        strike(k, hit);
+                        if (a.frost || a.ice)
+                            cold[k] = std::max<int>(cold[k], a.ice ? 2 : 1);
+                    }
         }
         if (cast.card) {
             const auto id = cast.card->id;
@@ -624,6 +773,27 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 Piece& a = f[i];
                 if (a.own || a.hp <= 0. || now < a.arrival || (a.air && !s.targets_air.value_or(false)))
                     continue;
+                // One second of pull and one damage pulse. Towers and
+                // buildings can take the pulse but never move. Reduce the
+                // displacement for heavy bodies and cap it at the center.
+                if (id == Tornado.id) {
+                    const double time = until - cast.start;
+                    if (time <= 1. || time > 2. ||
+                        cast.p.gap2(a.p) > std::pow(radius + (a.tower ? 1.5 : .35), 2))
+                        continue;
+                    if (!a.building) {
+                        double d = std::sqrt(cast.p.gap2(a.p));
+                        double speed = a.full > 4000. ? 2.6 : a.full > 2200. ? 4. : 5.;
+                        double scale = std::min(1., speed * dt / std::max(.01, d));
+                        pos[i].x += scale * (cast.p.x - a.p.x);
+                        pos[i].y += scale * (cast.p.y - a.p.y);
+                    }
+                    if (time >= 1.5 && !hits[i]) {
+                        strike(i, a.tower ? 40. : 134.);
+                        ++hits[i];
+                    }
+                    continue;
+                }
                 double at = cast.start + 1.25;
                 if (id == Fireball.id || id == Rocket.id || id == Snowball.id || id == Arrows.id)
                     at = cast.start + 1. + distance / (id == Rocket.id ? 7. : id == Fireball.id ? 12. : 16.);
@@ -652,6 +822,22 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
         }
+        // Resolve a death explosion before the surviving bodies advance.
+        for (size_t index = 0; index < f.size(); ++index) {
+            const auto& a = f[index];
+            if (!a.blast || a.hp <= 0. || damage[index] < a.hp)
+                continue;
+            for (int k = 0; k < int(f.size()); ++k) {
+                const auto& b = f[k];
+                if (b.own == a.own || b.hp <= 0. || b.arrival > now)
+                    continue;
+                if (a.p.gap2(b.p) > (b.tower ? 10.56 : 4.))
+                    continue;
+                strike(k, a.blast);
+                if (a.blast == 134.)
+                    cold[k] = std::max<int>(cold[k], 1);
+            }
+        }
         int fell[2]{};
         const int present = int(f.size());
         for (int i = 0; i < present; ++i) {
@@ -675,6 +861,13 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                             k.damage = 173.;
                 }
             }
+            if (cold[i] == 1)
+                a.chilled = until + 2.5;
+            if (cold[i] == 2) {
+                a.ready = std::max(a.ready, until + 1.1);
+                a.next = std::max(now, a.next) + 1.1;
+                a.strikes = 0;
+            }
             if (stun[i] && !a.tower) {
                 a.ready = std::max(a.ready, until + .4);
                 a.strikes = 0;
@@ -692,6 +885,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             hits.resize(f.size());
             stun.resize(f.size());
             snare.resize(f.size());
+            cold.resize(f.size());
             pos.resize(f.size());
         }
         out.end = until;
