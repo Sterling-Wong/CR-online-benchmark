@@ -38,6 +38,39 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_price_a_bridge_push_against_a_possible_returning_runner(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            for mode in ("ready", "spent", "funded"):
+                with self.subTest(seat=seat, mode=mode):
+                    first = visible(seat, elixir=.1)
+                    first.update(tick=180, phase="normal", events=[])
+                    first["time"].update(elixir_multiplier=1, remaining_ms=171000, elapsed_ms=9000)
+                    cards = [26000021, 26000010, 26000030, 28000008, 28000011]
+                    if mode == "spent":
+                        cards = cards[1:] + cards[:1]
+                    for index, card in enumerate(cards):
+                        first["events"].append(dict(
+                            owner=1 - seat, event_type="action_executed", card_id=card,
+                            tick=45 + 25 * index, data={"native_event_id": f"foe.{index}"},
+                        ))
+                    view = copy.deepcopy(first)
+                    view["tick"] = 600
+                    view["time"].update(remaining_ms=150000, elapsed_ms=30000)
+                    view["action_mask"]["reasons"]["effective_elixir"] = 7.5 if mode == "funded" else 6.5
+                    hand = [26000003, 26000021, 26000014, 26000018]
+                    view["players"][seat]["deck"] = hand + [26000010, 26000030, 28000000, 28000011]
+                    for slot, card in enumerate(hand):
+                        placement(view, seat, slot, card, 5 if slot == 0 else 4,
+                                  [(x, y) for x in (1, 3, 14, 16) for y in (8, 11, 14)])
+                    action = S1CppAnchorTests.observe(self, "expert", seat, first, view)[-1]
+                    if mode == "ready":
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], 1)
+                        self.assertEqual(action["target_grid"][1], grid_y(seat, 14))
+
     def test_precontact_uses_same_advancing_body_and_can_delay_a_pull(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}
