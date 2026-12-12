@@ -61,14 +61,14 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
         const double x = (*enemy.position)[0] / 1000., y = own_y((*enemy.position)[1]);
         if (card.id == Poison.id && y < 11. && enemy.name == "Graveyard_rework")
             graveyards.emplace_back(x, y);
-        if (combat::visible_health(enemy) <= 0 ||
+        if (!enemy.hitpoints || *enemy.hitpoints <= 0 ||
             (enemy.entity_kind != "character" && enemy.entity_kind != "building"))
             continue;
         const bool flying = airborne(enemy.name);
         if (flying && !stats.targets_air.value_or(false))
             continue;
         auto [profile, value] = combat::profile(enemy.name);
-        const double health = combat::visible_health(enemy) + enemy.shield.value_or(0);
+        const double health = *enemy.hitpoints + enemy.shield.value_or(0);
         const bool rushing = profile && profile->buildings_only.value_or(false) &&
                              profile->move_speed.value_or(0) >= 90 && enemy.entity_kind == "character";
         const double lead = card.id == BarbLog.id && rushing && y > 8.

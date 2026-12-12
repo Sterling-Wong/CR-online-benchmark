@@ -47,7 +47,8 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
                                         std::max(500, s->hit_speed_ms.value_or(1200));
         u.range = s->range.value_or(1250) / 1000.;
         u.min_range = s->minimum_range.value_or(0) / 1000.;
-        u.speed = std::clamp(s->move_speed.value_or(60) / 60., .4, 2.3);
+        // Speed is expressed in arena units per 50 ms tick.
+        u.speed = std::clamp(s->move_speed.value_or(60) / 50., .4, 3.);
         u.flying = s->flying.value_or(false);
         u.air = s->targets_air.value_or(false);
         u.ground = s->targets_ground.value_or(true);
@@ -57,11 +58,6 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
     if (building)
         u.speed = 0;
     return u;
-}
-// A visible hero can be moving and attacking before current HP is
-// reported. Use its public upper bound until the first actual reading.
-inline int visible_health(const cr::Entity &e) {
-    return e.hitpoints.value_or(e.max_hitpoints.value_or(0));
 }
 inline Field observe(const cr::Observation &o) {
     auto forward = [&](int y) { return o.owner == 0 ? y / 1000. : 32. - y / 1000.; };
@@ -82,11 +78,11 @@ inline Field observe(const cr::Observation &o) {
                              true, king});
         }
     for (const auto &e : o.entities)
-        if (e.position && visible_health(e) > 0 && (e.entity_kind == "character" || e.entity_kind == "building")) {
+        if (e.position && e.hitpoints && (e.entity_kind == "character" || e.entity_kind == "building")) {
             auto [s, v] = profile(e.name);
             field.push_back(piece(s, (*e.position)[0] / 1000., forward((*e.position)[1]),
-                                  visible_health(e) + e.shield.value_or(0),
-                                  e.max_hitpoints.value_or(visible_health(e)) + e.shield.value_or(0), v,
+                                  *e.hitpoints + e.shield.value_or(0),
+                                  e.max_hitpoints.value_or(*e.hitpoints) + e.shield.value_or(0), v,
                                   e.owner == o.owner, e.entity_kind == "building"));
         }
     return field;

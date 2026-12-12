@@ -95,20 +95,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 0, "target_grid": [4, grid_y(seat, 2)],
                 })
 
-    def test_spell_can_see_visible_unit_with_pending_health(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=8.)
-            source["tick"] = 4920
-            enemy = unit(seat, False, 70, "EliteArcherHero", 14500, 23500, 846)
-            enemy["hitpoints"] = None
-            source["entities"] = [enemy, unit(seat, False, 71, "Musketeer", 15500, 23500, 1153)]
-            placement(source, seat, 0, 28000000, 4, [(14, 21), (14, 24)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 24)],
-            })
-            enemy["hitpoints"] = 0
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-
     def test_fireball_prefers_damage_to_both_support_and_tower(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
