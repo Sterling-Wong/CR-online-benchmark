@@ -28,7 +28,7 @@
 
 ---
 
-## 一、开场确认 3 件事（只问缺失项）
+## 一、开场确认（只问缺失项）
 
 结合当前对话与工作目录判断以下信息，用户已给出的直接沿用：
 
@@ -36,6 +36,9 @@
 2. **目标赛季**：`S1`（固定 24 套卡组）｜ `S2`（全卡自组决斗）｜ `全部开放`（当前 S1 + S2，每季独立打包、验证并提交独立 PR；登录名、作品标识和赛道完全一致时，两季正式成绩自动汇总进双科总榜 `0.5 × S1 + 0.5 × S2`）？
 3. **参赛赛道**（从零起步且未指定时问）：手写 C++20（`code`）｜ 训练 CPU ONNX 模型（`model`）？
    - **若选择 `model`（ONNX）赛道**：必须进一步向用户确认**训练使用本机还是云端主机（若使用云端主机，请用户提供连接方式及可用硬件信息）**，再开展环境自检与训练。
+4. **投稿身份**：建包前确认 GitHub 登录名、作品标识，以及是否更新目标赛季的已有作品。可从用户已给出的信息、原 PR 或已有目录核对。更新时沿用原投稿目录，直接在其中修改。
+
+按实际工作填写 `written_by`：人类独立完成策略与实现用 `human`，AI 独立完成用 `ai`，人和 AI 都参与策略设计或实现用 `human+ai`。AI 参与时填写实际模型版本（含思考档位，未知时如实注明）和工具。已有作品也按此次实际开发情况核对署名，保留原来源记录。
 
 ---
 
@@ -61,9 +64,10 @@
 完成目标路径后，统一进入第四节「本地验收」与第五节「公开投稿（PR）」。
 
 ### 路径 1：从零开发手写 C++20（`code`）
-1. **一键建包并静态预检**（以 S1 `alice__first` 为例，参加 S2 把 `s1` 换为 `s2`）：
+1. **一键建包并静态预检**（以下为 AI 独立开发示例，替换登录名、作品标识、模型与工具，参加 S2 把 `s1` 换为 `s2`）：
    ```bash
-   python workspace/scaffold.py s1 code alice__first
+   python workspace/scaffold.py s1 code alice__first \
+     --written-by ai --model '实际模型版本与思考档位' --tool '实际工具名称'
    ```
    `scaffold.py` 会自动创建合规目录、`bot.cpp`、`meta.json`（S2 同步附带示例 `deck.json`）并通过静态预检。
 2. **阅读接口**：查看 [workspace/cpp/cr_arena.hpp](workspace/cpp/cr_arena.hpp) 与 [GAME_AND_PROTOCOL.md](docs/reference/GAME_AND_PROTOCOL.md)。
@@ -77,7 +81,8 @@
 1. **确认训练主机、检查环境并建包**：先向用户确认是在**本机**还是**云端主机**训练（云端须先获取连接方式），再在目标主机上执行：
    ```bash
    python workspace/doctor.py --training
-   python workspace/scaffold.py s1 model alice__model     # S2 换 s2
+   python workspace/scaffold.py s1 model alice__model \
+     --written-by ai --model '实际模型版本与思考档位' --tool '实际工具名称'
    ```
    如需安装训练依赖，参考 [workspace/templates/onnx/README.md](workspace/templates/onnx/README.md)。
 2. **跑通最小端到端训练与导出示例**（见 [train_example.py](workspace/templates/onnx/train_example.py)，输出须为尚不存在的新目录）：
@@ -108,25 +113,21 @@
   - `model`：`1 CPU / 768 MiB / 48 进程`，启动 `30 s`、单步 `2 s`（建议中位 `< 50 ms`）、整局 `75 s`；包体 `≤ 256 文件 / 100 MiB`，禁带 `requirements.txt` 与 Git LFS 指针。
   - 双赛道通用：单局前 `14` 次单步超时降级为 `wait()`，第 `15` 次判 `timeout_limit` 负。
 - **可选耗时记录**：如果希望自行记录开发里程碑与快照，可在动手前运行 `python workspace/timer.py start "$pkg"`，收尾运行 `finish`（产物均在 `.runtime/timer/`，勿提交进投稿包）。
-- **提交前必跑验收命令**（无 Docker 且仅测试自己写的可信代码时可加 `--local`，并在汇报中如实注明）：
+- **填写元数据并冻结作品包**：补齐 `meta.json`（`track`、`name`、`entrypoint`、`method`、`code_source`、`weights_source`、`license`、`written_by`、`model`、`tool`、`based_on`、`description`）及可选 `NOTES.md`（≤ 64 KiB）。按 [社区投稿与运营规则](docs/community/GOVERNANCE.md) 如实声明复用来源及版本，保留所需 `LICENSE` / `NOTICE`，清理令牌、隐私和本机绝对路径。S2 同一作者每条赛道限 1 个在榜作品，更新沿用原目录。核对后固定所有拟投稿文件。
+- **对冻结包验收**：下例以 `alice__first` 为例。无 Docker 且只运行自己编写的可信代码时，可仅在 smoke 和 challenge 两行加 `--local`，并在汇报中注明。静态预检省略该参数。
   ```bash
-  pkg=submissions/<s1或s2>/<GitHub登录名>__<作品标识>
-  python workspace/check.py "$pkg" --author <GitHub登录名>                      # 1. 静态预检（目录、包体、meta.json、S2 阵容）
-  python workspace/check.py "$pkg" --author <GitHub登录名> --smoke              # 2. 四局对称体检（对 mid）
-  python workspace/challenge.py "$pkg" --fast --workers 2                       # 3. 本地测强与诊断（去掉 --fast 跑标准档）
+  pkg=submissions/s1/alice__first
+  python workspace/check.py "$pkg" --author alice
+  python workspace/check.py "$pkg" --author alice --smoke
+  python workspace/challenge.py "$pkg" --fast --workers 2  # 去掉 --fast 跑推荐的标准档
   ```
-  检查 `summary.md` 中的胜负、故障、超时、延迟分位数、满费溢出占比、技能闲置步数与最弱 3 套卡组负局回放（用 `python workspace/inspect_replay.py <回放路径>` 查看），修复问题后重跑。
+  按顺序运行，前一步通过后再继续。检查 `summary.md` 中的胜负、故障、超时、延迟分位数、满费溢出、技能闲置与弱势卡组回放。任何包内文件有改动，都要重新冻结并重跑静态预检、smoke 和 challenge，再提交该版本。
 
 ---
 
 ## 五、公开投稿（Pull Request）与社区合规
 
-1. **核对 `meta.json` 与来源许可**：
-   - 确认所有必填字段完整（`track`、`name`、`entrypoint`、`method`、`code_source`、`weights_source`、`license`、`written_by`［仅取 `human`/`ai`/`human+ai`］、`model`、`tool`、`based_on`、`description`；可选 `NOTES.md ≤ 64 KiB`）。
-   - 改编官方模板、公开代码或第三方权重时，按 [社区投稿与运营规则](docs/community/GOVERNANCE.md) 如实声明来源、版本与改动，保留必要 `LICENSE` / `NOTICE`。
-   - 核对 S2 限额：普通作者在 S2 每条赛道最多保留 1 个在榜作品（更新原目录即可替换旧版）。
-2. **隐私与安全检查**：确认待提交文件不含任何密钥、令牌、本机绝对路径或隐私信息；不要代用户发表未获同意的评论或 Issue。
-3. **先汇报、获明确同意后再推送 PR**：
+1. **先汇报、获明确同意后再推送 PR**：
    - 向用户完整展示：改动文件清单、`meta.json`、可选的 `deck.json`/`decks.json`、许可证、本地体检结果、`summary.md` 证据，以及按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 起草的 PR 标题与正文。
    - 获得用户明确同意后，仅提交这一个投稿目录，推送至用户的 Fork，向 `Sterling-Wong/CR-online-benchmark` 的 `main` 发起 PR（使用 `gh` 时用 `--body-file` 指向仓库外正文文件；若无 `gh`，给出创建 PR 链接、标题与正文供用户一键提交）。
-4. **回报与后续**：贴出 PR 地址，并说明 PR 打开后会先运行静态预检，维护者审核当前 commit 并打上 `benchmark-approved` 标签后自动触发云端隔离评测；评测结束后可按 commit 查询状态、回执与公开回放。
+2. **回报与后续**：贴出 PR 地址，并说明 PR 打开后会先运行静态预检，维护者审核当前 commit 并打上 `benchmark-approved` 标签后自动触发云端隔离评测；评测结束后可按 commit 查询状态、回执与公开回放。评论与 Issue 也须经用户同意后发表。

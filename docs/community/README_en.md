@@ -31,16 +31,18 @@ python workspace/cpp/build.py submissions/s1/alice__first --output /tmp/bot
 python workspace/play.py --bot-a submissions/s1/alice__first --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1 --summary --no-publish
 python workspace/arena.py submissions/s1/alice__first --opponent mid strong ppo --pairs 4 --workers 2
 
-# 4. Symmetric 4-game smoke test & local benchmark estimate
+# 4. After filling out metadata and freezing the package, run static preflight, smoke, then challenge
+python workspace/check.py submissions/s1/alice__first --author alice
 python workspace/check.py submissions/s1/alice__first --author alice --smoke
-python workspace/challenge.py submissions/s1/alice__first --fast --workers 2   # omit --fast for full 144/120-game schedule
+python workspace/challenge.py submissions/s1/alice__first --fast --workers 2   # omit --fast for the 144/120-game standard tier
 
 # 5. Inspect loss replays and specific board frames in terminal
-python workspace/inspect_replay.py <path/to/replay.json.gz> [--all-events | --tick 1800 | --window 1500:1850]
+python workspace/inspect_replay.py "$replay_path" --window 1500:1850  # set replay_path to an actual replay file first
 ```
 
 - **ONNX training**: Install `engine/requirements.txt`, `requirements-bot.lock`, and `onnx==1.18.0`; run `python workspace/templates/onnx/train_example.py --workers 2 --output .runtime/scratch/onnx-example` (then copy trained `bot.py` and `.onnx` into your scaffolded submission directory), and use `PublicEnv` / `VectorPublicEnv` in [workspace/training.py](../../workspace/training.py).
 - **S2 custom decks**: Pass `--season s2 --deck-a 0 --deck-b p02` (or `0..4` for lineup slots) to `play.py`.
+- **Local execution**: `check.py` accepts `--local` only with `--smoke`. `challenge.py` also accepts `--local` for your own trusted code.
 - **Workspace hygiene**: Keep strategy development inside this repository workspace without reading unrelated external files; do not modify referee, engine, SDK, official bots, or season configs.
 
 ---
@@ -59,7 +61,7 @@ python workspace/inspect_replay.py <path/to/replay.json.gz> [--all-events | --ti
 ## 4. Submitting a Pull Request
 
 1. Place your package in `submissions/<s1|s2>/<GitHub-login>__<bot-slug>/` and fill out all required `meta.json` fields (`written_by` in `human`/`ai`/`human+ai`, plus accurate `code_source`, `weights_source`, `license`, and `based_on`). Optional UTF-8 `NOTES.md` is capped at `64 KiB`. In S2, ordinary authors keep at most one active entry per track (update the same directory to replace it).
-2. Show the user the diff, `meta.json`, smoke test, and `challenge.py` `summary.md` evidence for explicit approval before pushing and opening a PR touching only your single submission directory.
+2. After any package change, freeze it again and rerun static preflight, smoke, and challenge in order. Show the user the diff, `meta.json`, smoke test, and `challenge.py` `summary.md` evidence for explicit approval before pushing and opening a PR touching only your single submission directory.
 3. Approved PR heads run `144` (S1) or `120` (S2) qualification games; merged versions reuse those receipts and complete `600` (S1) or `300` (S2) games for the official joint Bradley–Terry leaderboard.
 
 ---

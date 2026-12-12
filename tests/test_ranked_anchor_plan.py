@@ -126,6 +126,7 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
         self.assertTrue({r["schedule_id"] for r in s1_fast}.issubset({r["schedule_id"] for r in s1_pr}))
 
         # S2 fast: 20 games = 10 gauntlet + 10 duel, covering all 8 anchors and all 5 challenger lineup slots equally.
+        self.assertEqual(Counter(r["category"] for r in s2_pr), {"gauntlet": 80, "duel": 40})
         self.assertEqual(len(s2_fast), 20)
         self.assertEqual(Counter(r["category"] for r in s2_fast), {"gauntlet": 10, "duel": 10})
         self.assertEqual(len({r["opponent"] for r in s2_fast}), 8)

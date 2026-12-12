@@ -3,6 +3,8 @@ from functools import lru_cache
 import gzip
 import hashlib
 import json
+import re
+import zlib
 
 from workspace.sdk.cr_benchmark import COLS, ROWS
 
@@ -136,18 +138,58 @@ class Replay:
         return dict(schema=SCHEMA, sha256=hashlib.sha256(compressed).hexdigest())
 
 
+def _decode_timeline(raw):
+    try:
+        data = json.loads(gzip.decompress(raw))
+    except (OSError, EOFError, ValueError, zlib.error) as exc:
+        raise ValueError("无法解压或解析回放 JSON") from exc
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
+        raise ValueError(f"需要 {SCHEMA} 回放")
+    result, frames = data.get("result"), data.get("frames")
+    if (not isinstance(result, dict) or type(result.get("tick")) is not int or result["tick"] <= 0
+            or not isinstance(frames, list) or not frames
+            or any(not isinstance(frame, dict) or type(frame.get("tick")) is not int for frame in frames)
+            or frames[0]["tick"] != 0 or frames[-1]["tick"] != result["tick"]
+            or result.get("crowns") is None or frames[-1].get("crowns") != result["crowns"]
+            or any(a["tick"] >= b["tick"] for a, b in zip(frames, frames[1:]))):
+        raise ValueError("回放帧序或终局无效")
+    return data
+
+
+def read_public_replay(source):
+    """Validate a standalone spectator replay copied without its match receipt."""
+    data = _decode_timeline(source.read_bytes())
+    result = data["result"]
+    winner = result.get("winner")
+    if (not isinstance(data.get("match_id"), str) or not re.fullmatch(r"[0-9a-f]{64}", data["match_id"])
+            or data.get("board") != dict(cols=COLS, rows=ROWS, units_per_cell=1000)
+            or not isinstance(data.get("events"), list) or "winner" not in result
+            or (winner is not None and (type(winner) is not int or winner not in (0, 1)))
+            or result.get("finish") != "terminal"):
+        raise ValueError("回放对局标识、棋盘、事件或终局无效")
+    for frame in data["frames"]:
+        crowns = frame.get("crowns")
+        if (not isinstance(crowns, list) or len(crowns) != 2
+                or any(type(n) is not int or not 0 <= n <= 3 for n in crowns)
+                or type(frame.get("elapsed_ms")) is not int or frame["elapsed_ms"] < 0
+                or not isinstance(frame.get("towers"), list) or not isinstance(frame.get("entities"), list)):
+            raise ValueError("回放帧缺少有效的时间、皇冠、塔或单位列表")
+    for event in data["events"]:
+        if (not isinstance(event, dict) or type(event.get("tick")) is not int
+                or not 0 <= event["tick"] <= result["tick"] or event.get("owner") not in (0, 1)
+                or event.get("kind") not in (*PLAY_EVENTS.values(), "ability") or "card_id" not in event):
+            raise ValueError("回放事件缺少有效的时间、席位、类型或卡牌")
+    return data
+
+
 def replay_bytes(source, receipt):
     raw = source.read_bytes()
     info = receipt["replay"]
     if info["schema"] != SCHEMA or info["sha256"] != hashlib.sha256(raw).hexdigest():
         raise ValueError(f"replay checksum mismatch: {source}")
-    data = json.loads(gzip.decompress(raw))
+    data = _decode_timeline(raw)
     result = pick(receipt["result"], ("winner", "tick", "crowns", "finish"))
-    frames = data["frames"]
-    if (data["schema"] != SCHEMA or data["match_id"] != receipt["match_id"]
-            or data["result"] != result or not frames or frames[0]["tick"] != 0
-            or frames[-1]["tick"] != result["tick"] or frames[-1]["crowns"] != result["crowns"]
-            or any(a["tick"] >= b["tick"] for a, b in zip(frames, frames[1:]))):
+    if data.get("match_id") != receipt["match_id"] or data["result"] != result:
         raise ValueError(f"replay identity or terminal result mismatch: {source}")
     return raw
 

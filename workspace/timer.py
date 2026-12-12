@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+from math import ceil, isfinite
 from pathlib import Path
 import re
 import shlex
@@ -12,11 +13,12 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from referee import packages
-from referee.records import RUNTIME, atomic, write
+from referee import packages, replay
+from referee.records import RUNTIME, atomic, lock, write
 
 SCHEMA = "cr.timer.v1"
 DEFAULT_BUDGET_MINUTES = {"code": 180, "model": 480}
+CODE_EARLY_FINISH_SECONDS = 120 * 60
 SNAPSHOT_MAX_BYTES = 256 * 1024
 SNAPSHOT_EXTENSIONS = {
     ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx",
@@ -158,11 +160,16 @@ def _save_snapshot(session_dir, package_path, step_index, previous_sha):
     return f"snapshots/step-{step_index:03d}" if copied else None
 
 
-def compute_timing(state, now=None):
-    current = time.time() if now is None else float(now)
+def _active_seconds(state, current):
     active = float(state["active_seconds"])
     if state["status"] == "running" and state.get("segment_started_epoch") is not None:
         active += max(0.0, current - float(state["segment_started_epoch"]))
+    return active
+
+
+def compute_timing(state, now=None):
+    current = time.time() if now is None else float(now)
+    active = _active_seconds(state, current)
     end_epoch = state["finished_epoch"] if state.get("finished_epoch") is not None else current
     wall = max(0.0, float(end_epoch) - float(state["started_epoch"]))
     paused = max(0.0, wall - active)
@@ -186,9 +193,9 @@ def phase_hint(state, timing):
         return "计时已暂停；恢复开发时请运行 timer.py resume。"
     rem = timing["remaining_seconds"]
     if timing["overtime_seconds"] > 0 or rem <= 0:
-        return "已到评测时限！请立即停止功能开发，完成最终体检并运行 timer.py finish。"
+        return "已到评测时限！请立即停止功能开发，冻结作品包并依次完成最终 smoke、challenge 与 timer.py finish。"
     if rem <= 15 * 60:
-        return "最后 15 分钟：停止架构改动，专注 check.py --smoke、最终 challenge.py 与 meta.json 核对。"
+        return "最后 15 分钟：完成元数据并冻结作品包，依次运行 check.py --smoke 与最终 challenge.py。"
     if rem <= 30 * 60:
         return "最后 30 分钟：收敛方案，优先修最弱卡组或高收益问题，留足收尾体检时间。"
     return "正常开发与迭代阶段：建议每完成一轮大改后运行 challenge.py --fast 并定期 check 余时。"
@@ -258,7 +265,7 @@ def _append_event(state, session_dir, kind, *, root, now, note="", metrics=None,
     return event, timing
 
 
-def start_session(package, *, budget_minutes=None, track=None, force=False, participant=False,
+def start_session(package, *, budget_minutes=None, track=None, force=False, participant=False, min_finish_minutes=None,
                   root=None, runtime=None, now=None):
     base_root = root or ROOT
     current = time.time() if now is None else float(now)
@@ -268,8 +275,12 @@ def start_session(package, *, budget_minutes=None, track=None, force=False, part
     if inferred_track not in DEFAULT_BUDGET_MINUTES:
         raise ValueError(f"unsupported track: {inferred_track}")
     minutes = DEFAULT_BUDGET_MINUTES[inferred_track] if budget_minutes is None else budget_minutes
-    if minutes <= 0:
+    if not isfinite(minutes * 60) or round(minutes * 60) <= 0:
         raise ValueError("--budget must be positive")
+    if min_finish_minutes is not None and (
+        not participant or not isfinite(min_finish_minutes) or not 0 <= min_finish_minutes <= minutes
+    ):
+        raise ValueError("--min-finish 仅用于 --participant，且须在 0 到 --budget 分钟之间")
     sid = _session_id(rel)
     sdir = _timer_root(runtime) / sid
     spath = _state_path(sdir)
@@ -301,6 +312,8 @@ def start_session(package, *, budget_minutes=None, track=None, force=False, part
     }
     if participant:
         state["participant"] = True
+    if min_finish_minutes is not None:
+        state["min_finish_seconds"] = round(min_finish_minutes * 60)
     _append_event(state, sdir, "start", root=base_root, now=current, note=f"开始标准限时评测（预算 {minutes:g} 分钟）",
                   snapshot=info["exists"])
     write(spath, state)
@@ -325,8 +338,7 @@ def pause_session(package=None, *, reason="", root=None, runtime=None, now=None)
     _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
     if state["status"] != "running":
         raise ValueError(f"当前会话状态为 {state['status']}，无法暂停")
-    timing = compute_timing(state, current)
-    state["active_seconds"] = timing["active_seconds"]
+    state["active_seconds"] = _active_seconds(state, current)
     state["segment_started_epoch"] = None
     state["status"] = "paused"
     state["active_pause"] = {"started_at": _utc_iso(current), "started_epoch": current, "reason": reason.strip()}
@@ -434,7 +446,7 @@ def _render_conditions_draft(state, timing, pkg_info):
     return "\n".join(lines) + "\n"
 
 
-def _participant_package_sha256(session_dir, package_path, season):
+def _check_participant_materials(session_dir, package_path):
     material_names = ("DEVLOG.md", "POSTMORTEM.md")
     issues = []
 
@@ -444,9 +456,21 @@ def _participant_package_sha256(session_dir, package_path, season):
     for name in material_names:
         if not nonempty(session_dir / name):
             issues.append(f"记录目录里缺少非空 {name}")
-    replays = [path for path in (session_dir / "highlights").glob("*.json.gz") if nonempty(path)]
+    replays = sorted((session_dir / "highlights").glob("*.json.gz"))
     if not 2 <= len(replays) <= 3:
-        issues.append(f"highlights/ 需要 2–3 个非空 .json.gz 回放，当前 {len(replays)} 个")
+        issues.append(f"highlights/ 需要 2–3 个 .json.gz 回放，当前 {len(replays)} 个")
+    seen = set()
+    for path in replays:
+        try:
+            if not path.is_file():
+                raise ValueError("需要回放文件")
+            match_id = replay.read_public_replay(path)["match_id"]
+        except (OSError, ValueError) as exc:
+            issues.append(f"highlights/{path.name} 无效（{exc}），请重新复制原始回放")
+            continue
+        if match_id in seen:
+            issues.append(f"highlights/{path.name} 与另一份回放属于同一局，请换一局")
+        seen.add(match_id)
     reserved = (*material_names, "highlights")
     misplaced = sorted(path.relative_to(package_path).as_posix()
                        for path in package_path.rglob("*") if path.name in reserved)
@@ -454,19 +478,53 @@ def _participant_package_sha256(session_dir, package_path, season):
         issues.append("作品包内有横评素材，请移至记录目录：" + "、".join(misplaced))
     if issues:
         raise ValueError("横评素材检查未通过：" + "；".join(issues))
-    return packages.inspect(packages.directory(package_path), require_profile=True, season=season)["sha256"]
+
+
+def _check_participant_acceptance(state, pkg_path, current):
+    try:
+        season, _ = packages.check_submission_path(state["package"])
+        meta = packages.inspect(packages.directory(pkg_path), require_profile=True, season=season)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"作品包预检失败，请修正后重跑最终 smoke 和 challenge：{exc}") from exc
+    minimum = state.get("min_finish_seconds")
+    if minimum is None and meta["track"] == "code":
+        minimum = min(CODE_EARLY_FINISH_SECONDS, state["budget_seconds"])
+    if minimum is not None and (remaining := minimum - _active_seconds(state, current)) > 0:
+        raise ValueError(f"有效用时未满 {minimum / 60:g} 分钟，还需 {ceil(remaining)} 秒；"
+                         "请用 timer.py status 查表，暂停时先运行 timer.py resume")
+
+    sha = meta["sha256"]
+    smoke = next((event for event in reversed(state["events"]) if event["kind"] == "smoke"), {})
+    if (smoke.get("referee_package_sha256") != sha or smoke.get("metrics", {}).get("passed") is not True):
+        raise ValueError("当前封箱版本缺少通过的最终 smoke。请冻结作品包并运行 "
+                         "python workspace/check.py <作品目录> --smoke，再运行 challenge.py")
+    challenge = _latest_challenge(state) or {}
+    metrics = challenge.get("metrics", {})
+    if (challenge.get("referee_package_sha256") != sha or metrics.get("faults") != 0
+            or not metrics.get("matches") or challenge["index"] <= smoke["index"]
+            or challenge.get("started_epoch", 0) < smoke.get("completed_epoch", current)):
+        raise ValueError("当前封箱版本缺少在通过 smoke 之后完成的无本方故障 challenge。"
+                         "请保持作品包不变并运行 python workspace/challenge.py <作品目录>")
+    return sha
 
 
 def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
     base_root = root or ROOT
     current = time.time() if now is None else float(now)
-    _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
+    _, sdir, _ = _resolve_session(package, root=base_root, runtime=runtime)
+    with lock(sdir):
+        return _finish(sdir, note, base_root, current)
+
+
+def _finish(sdir, note, base_root, current):
+    state = _read_json(_state_path(sdir))
     if state["status"] == "finished":
         raise ValueError("当前计时会话已经结束")
     _, pkg_path = _normalize_package(state["package"], base_root)
     referee_sha = None
     if state.get("participant"):
-        referee_sha = _participant_package_sha256(sdir, pkg_path, state["season"])
+        _check_participant_materials(sdir, pkg_path)
+        referee_sha = _check_participant_acceptance(state, pkg_path, current)
     if state["status"] == "paused" and state.get("active_pause"):
         pause_info = state["active_pause"]
         duration = max(0.0, current - float(pause_info.get("started_epoch", current)))
@@ -477,8 +535,7 @@ def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
             "reason": pause_info.get("reason", ""),
         })
         state["active_pause"] = None
-    timing = compute_timing(state, current)
-    state["active_seconds"] = timing["active_seconds"]
+    state["active_seconds"] = _active_seconds(state, current)
     state["segment_started_epoch"] = None
     state["status"] = "finished"
     state["finished_at"] = _utc_iso(current)
@@ -488,7 +545,6 @@ def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
     pkg_info = _package_info(pkg_path)
     if referee_sha is not None:
         pkg_info["referee_package_sha256"] = referee_sha
-    write(_state_path(sdir), state)
     timeline = {
         "schema": SCHEMA,
         "session_id": state["session_id"],
@@ -509,10 +565,12 @@ def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
     conditions_path = sdir / "conditions-draft.md"
     write(timeline_path, timeline)
     atomic(conditions_path, _render_conditions_draft(state, final_timing, pkg_info).encode("utf-8"))
+    write(_state_path(sdir), state)
     return state, sdir, final_timing, timeline_path, conditions_path
 
 
-def record_hook(package, kind, *, note="", metrics=None, snapshot=True, root=None, runtime=None, now=None):
+def record_hook(package, kind, *, note="", metrics=None, snapshot=True, root=None, runtime=None, now=None,
+                referee_package_sha256=None, started_epoch=None):
     """Append an automatic checkpoint if a running timer session exists for package."""
     base_root = root or ROOT
     current = time.time() if now is None else float(now)
@@ -523,13 +581,20 @@ def record_hook(package, kind, *, note="", metrics=None, snapshot=True, root=Non
         spath = _state_path(sdir)
         if not spath.is_file():
             return None
-        state = _read_json(spath)
-        if state.get("status") != "running":
-            return None
-        event, timing = _append_event(
-            state, sdir, kind, root=base_root, now=current, note=note, metrics=metrics, snapshot=snapshot
-        )
-        write(spath, state)
+        with lock(sdir):
+            state = _read_json(spath)
+            if state.get("status") != "running":
+                return None
+            if (state.get("participant") and started_epoch is not None
+                    and started_epoch < state["segment_started_epoch"]):
+                return None
+            event, timing = _append_event(
+                state, sdir, kind, root=base_root, now=current, note=note, metrics=metrics, snapshot=snapshot
+            )
+            if referee_package_sha256 is not None and started_epoch is not None:
+                event.update(referee_package_sha256=referee_package_sha256,
+                             started_epoch=started_epoch, completed_epoch=current)
+            write(spath, state)
     except (OSError, ValueError, KeyError):
         return None
     suffix = f"，快照 {event['snapshot']}" if event.get("snapshot") else ""
@@ -561,6 +626,7 @@ def main(argv=None):
     p_start.add_argument("--budget", type=float, help="评测时长预算（分钟；默认 code=180，model=480）")
     p_start.add_argument("--track", choices=("code", "model"), help="显式指定赛道（默认读取 meta.json 或按 code）")
     p_start.add_argument("--participant", action="store_true", help="启用专用横评告警与封箱校验")
+    p_start.add_argument("--min-finish", type=float, metavar="分钟", help="仅横评：主办方指定的提前交卷最低有效用时")
     p_start.add_argument("--force", action="store_true", help="覆盖已有同名计时会话")
 
     for name in ("status", "check"):
@@ -590,7 +656,8 @@ def main(argv=None):
     try:
         if args.command == "start":
             state, sdir = start_session(args.package, budget_minutes=args.budget, track=args.track,
-                                        force=args.force, participant=args.participant)
+                                        force=args.force, participant=args.participant,
+                                        min_finish_minutes=args.min_finish)
             timing = compute_timing(state)
             _print_status(state, timing, phase_hint(state, timing))
             print(f"记录目录：{sdir}")

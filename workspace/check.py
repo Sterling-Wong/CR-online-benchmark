@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import sys
 from pathlib import Path
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -72,6 +73,7 @@ def main(argv=None):
 
     if args.local and not args.smoke:
         parser.error("--local requires --smoke")
+    started_epoch = time.time()
     try:
         files, metadata = submission_files(args.package, args.author)
     except ValueError as error:
@@ -90,7 +92,9 @@ def main(argv=None):
         receipts = evaluate_many(jobs, local=args.local, season=season)
     except (ValueError, OSError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
-    failed = False
+    failed = len(receipts) != len(rows) or any(r["status"] != "completed" for r in receipts)
+    if len(receipts) != len(rows):
+        print(f"体检回执不完整：需要 {len(rows)} 局，收到 {len(receipts)} 局，请重跑 smoke。", file=sys.stderr)
     tallies = Counter()
     for receipt in receipts:
         line, score = _smoke_line(receipt)
@@ -98,7 +102,6 @@ def main(argv=None):
         if score is not None:
             tallies[score] += 1
         if receipt["status"] == "bot_fault":
-            failed = True
             for line in fault_diagnostics(receipt, RUNTIME):
                 print(line, file=sys.stderr)
     if tallies:
@@ -108,6 +111,7 @@ def main(argv=None):
         "smoke",
         note=f"{len(receipts)} 局对称体检" + ("存在故障" if failed else "通过"),
         metrics={"passed": not failed, "matches": len(receipts)},
+        referee_package_sha256=metadata["sha256"], started_epoch=started_epoch,
         root=ROOT,
     )
     if notice:

@@ -22,12 +22,14 @@
 |赛季|目录|玩法|赛程|线上入口|
 |-|-|-|-|-|
 |**S1 固定卡组榜**|[`seasons/s1-preview/`](seasons/s1-preview/)|统一发 24 套主流卡组（覆盖 106 张基础卡与 5 位冠军），不拼组牌，纯拼操作、落点、算费与技能时机|PR 资格赛 **144 局**（对称换牌换边）；合并后自动复用回执，补跑至 **600 局**（覆盖全部 276 组跨卡组对阵）|[S1 门户](https://sterling-wong.github.io/CR-online-benchmark/?board=s1)|
-|**S2 决斗榜**|[`seasons/s2-deckbuild/`](seasons/s2-deckbuild/)|全卡、全形态（觉醒/英雄/冠军）与 4 种塔兵全开放；可提交 **5 套决斗阵容**（40 卡不重复，或指定 1 张招牌卡）或 **1 套单卡组绝活**，只换边不换牌|PR 资格赛 **120 局**（60 局 S1 流派 + 60 局 S2 守门员）；合并后补跑 180 局社区决斗共 **300 局**|[S2 门户](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/?board=s2)|
+|**S2 决斗榜**|[`seasons/s2-deckbuild/`](seasons/s2-deckbuild/)|全卡、全形态（觉醒/英雄/冠军）与 4 种塔兵全开放；可提交 **5 套决斗阵容**（40 卡不重复，或指定 1 张招牌卡）或 **1 套单卡组绝活**，只换边不换牌|PR 资格赛 **120 局**（固定 60 局 S1 流派，另有 6 组，每组 10 局对一位 S2 守门员，缺位由 S1 流派补足）；合并后复用资格赛并补跑 180 局，累计 **300 局**|[S2 门户](https://sterling-wong.github.io/CR-online-benchmark/s2-deckbuild/?board=s2)|
 |**S3 超级选卡榜**（待开发）|—|赛前给出 36 张公开候选卡，双方轮流禁选组出 8 张牌后即兴开打|待定|待开发|
 |**S4 20 胜挑战**（待开发）|—|经典 3 败出局高压闯关，按胜场阶梯匹配更强对手，赢满 20 场封神|待定|待开发|
 |**S5 双人联赛与战队赛**（待开发）|—|2v2 双人协同对弈，或多人/多模型组队打 KOF 战队赛|待定|待开发|
 
 > 除常规天梯外，S2 每月还会拉榜首 12 强打一次全循环决斗赛（660 局），S1 赛季末可触发前 8 强全循环决赛（4,032 局）。
+
+S2 本地 `challenge.py` 标准档用练习种子对官方陪练。目前 4 位已定标决斗守门员对应 **80 局 S1 流派 + 40 局 S2 决斗**。线上资格赛绑定提交 commit，使用线上种子并可选在榜作品。合并补赛后以完整赛程更新正式榜。
 
 ---
 
@@ -151,7 +153,8 @@ python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 ```bash
 # 1. 一键初始化合规作品目录并静态预检（S2 换 s2，模型赛道换 model）
 python workspace/scaffold.py s1 code alice__first
-# 编辑 submissions/s1/alice__first/bot.cpp 与 meta.json（可选加 ≤ 64 KiB 的 NOTES.md）
+# 开发完成后填写 meta.json（可选加 ≤ 64 KiB 的 NOTES.md），冻结作品包
+python workspace/check.py submissions/s1/alice__first --author alice
 
 # 2. 本地 4 局对称体检（和 mid 对打，检查编译、协议与稳定性）
 python workspace/check.py submissions/s1/alice__first --author alice --smoke
@@ -163,7 +166,8 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 4. **发起 PR**：将作品目录推送到自己 Fork 的仓库，向本仓库 `main` 提交 PR 并贴入 `summary.md`。
 
 > - 模型赛道起步参考 [ONNX 模板说明](workspace/templates/onnx/README.md)，跑 `python workspace/templates/onnx/train_example.py --workers 2 --output submissions/s1/alice__model` 即可生成可运行起步包。
-> - 本机无 Docker 时，调试自己写的可信代码可加 `--local` 直跑；S1 卡牌速查见 [CARDS.md](seasons/s1-preview/CARDS.md)。
+> - 本机无 Docker 时，可为可信代码的 `check.py --smoke` 或 `challenge.py` 加 `--local`。静态预检须省略 `--local`。冻结后如有包内改动，重新执行预检、smoke 和 challenge 再发 PR。
+> - S1 卡牌速查见 [CARDS.md](seasons/s1-preview/CARDS.md)。
 > - 提交后 GitHub 会先跑格式预检；维护者审核并打上 `benchmark-approved` 标签后云端自动并行评测，合并即更新正式榜与网页门户。
 
 ### 投稿规则与数量限制

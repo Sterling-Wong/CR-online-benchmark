@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from referee import packages
+from referee import packages, replay
 from referee.deckbuild import S1
 from workspace import challenge, check, timer
 
@@ -36,6 +36,33 @@ class TimerTests(unittest.TestCase):
             "tool": "TestCLI",
             "license": "Apache-2.0",
         }), encoding="utf-8")
+
+    def _record_acceptance(self, kind, *, sha=None, start=120, end=130, passed=True):
+        metrics = {"passed": passed, "matches": 4} if kind == "smoke" else {
+            "mode": "pr", "matches": 144, "faults": 0 if passed else 1,
+        }
+        return timer.record_hook(self.package, kind, metrics=metrics, root=self.root, runtime=self.runtime,
+                                 referee_package_sha256=sha or self._referee_sha(), started_epoch=start, now=end)
+
+    def _referee_sha(self):
+        return packages.inspect(packages.directory(self.package), require_profile=True, season=S1)["sha256"]
+
+    def _highlight(self, path, match, *, winner=0):
+        crowns = [1, 0] if winner == 0 else [0, 1] if winner == 1 else [0, 0]
+        data = {"schema": replay.SCHEMA, "match_id": f"{match:064x}", "events": [],
+                "board": {"cols": 18, "rows": 32, "units_per_cell": 1000},
+                "result": {"winner": winner, "tick": 5, "crowns": crowns, "finish": "terminal"},
+                "frames": [{"tick": tick, "elapsed_ms": tick * 50, "crowns": count, "entities": [], "towers": []}
+                           for tick, count in ((0, [0, 0]), (5, crowns))]}
+        path.write_bytes(compress(json.dumps(data).encode()))
+
+    def _write_materials(self, session):
+        (session / "DEVLOG.md").write_text("开发记录", encoding="utf-8")
+        (session / "POSTMORTEM.md").write_text("复盘", encoding="utf-8")
+        highlights = session / "highlights"
+        highlights.mkdir()
+        for match in (1, 2):
+            self._highlight(highlights / f"win-{match}.json.gz", match)
 
     def test_full_lifecycle_pause_hooks_and_finish_exports(self):
         # Start before package directory even exists
@@ -171,7 +198,7 @@ class TimerTests(unittest.TestCase):
     def test_participant_finish_checks_materials_and_exports_referee_digest(self):
         copytree(ROOT / "submissions/_example/s1/code", self.package)
         started, session = timer.start_session(
-            self.package, participant=True, root=self.root, runtime=self.runtime, now=100.0,
+            self.package, participant=True, budget_minutes=1, root=self.root, runtime=self.runtime, now=100.0,
         )
 
         def finish():
@@ -186,11 +213,17 @@ class TimerTests(unittest.TestCase):
         (session / "POSTMORTEM.md").write_text("复盘", encoding="utf-8")
         highlights = session / "highlights"
         highlights.mkdir()
-        (highlights / "win.json.gz").write_bytes(compress(b"{}"))
+        self._highlight(highlights / "win.json.gz", 1)
         (highlights / "loss.json.gz").touch()
-        with self.assertRaisesRegex(ValueError, "highlights"):
+        with self.assertRaisesRegex(ValueError, "loss.json.gz.*无效"):
             finish()
         (highlights / "loss.json.gz").write_bytes(compress(b"{}"))
+        with self.assertRaisesRegex(ValueError, "loss.json.gz.*无效"):
+            finish()
+        self._highlight(highlights / "loss.json.gz", 1)
+        with self.assertRaisesRegex(ValueError, "同一局"):
+            finish()
+        self._highlight(highlights / "loss.json.gz", 2)
 
         for name, reported in (("DEVLOG.md", "DEVLOG.md"), ("notes/POSTMORTEM.md", "POSTMORTEM.md"),
                                ("highlights/replay.json.gz", "highlights")):
@@ -208,12 +241,92 @@ class TimerTests(unittest.TestCase):
         self.assertEqual(timer._resolve_session(self.package, root=self.root, runtime=self.runtime)[2], started)
         self.assertFalse((session / "timeline.json").exists())
 
+        self._record_acceptance("smoke")
+        self._record_acceptance("challenge_pr", start=135, end=150)
         _, _, _, timeline_path, conditions_path = finish()
         timeline = json.loads(timeline_path.read_text(encoding="utf-8"))
         expected = packages.inspect(packages.directory(self.package), require_profile=True, season=S1)["sha256"]
         self.assertEqual(timeline["referee_package_sha256"], expected)
         self.assertEqual(timeline["final_package_sha256"], started["events"][0]["package_sha256"])
         self.assertIn(expected, conditions_path.read_text(encoding="utf-8"))
+
+    def test_participant_finish_checks_digest_order_and_latest_attempt(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        _, session = timer.start_session(self.package, participant=True, budget_minutes=1,
+                                         root=self.root, runtime=self.runtime, now=100)
+        self._write_materials(session)
+
+        def reject(reason):
+            state = (session / "state.json").read_bytes()
+            with self.assertRaisesRegex(ValueError, reason):
+                timer.finish_session(self.package, root=self.root, runtime=self.runtime, now=300)
+            self.assertEqual((session / "state.json").read_bytes(), state)
+            self.assertFalse((session / "timeline.json").exists())
+
+        reject("最终 smoke")
+        old_sha = self._referee_sha()
+        (self.package / "NOTES.md").write_text("metadata changed", encoding="utf-8")
+        self._record_acceptance("smoke", sha=old_sha)
+        reject("最终 smoke")
+        self._record_acceptance("smoke", start=131, end=140)
+        self._record_acceptance("challenge_pr", start=135, end=150)
+        reject("challenge")
+        self._record_acceptance("challenge_pr", sha=old_sha, start=151, end=160)
+        reject("challenge")
+        self._record_acceptance("challenge_pr", start=161, end=170, passed=False)
+        reject("challenge")
+        self._record_acceptance("challenge_pr", start=171, end=180)
+        self._record_acceptance("smoke", start=181, end=190, passed=False)
+        reject("最终 smoke")
+        self._record_acceptance("smoke", start=191, end=200)
+        self._record_acceptance("challenge_fast", start=201, end=210)
+        state, *_ = timer.finish_session(self.package, root=self.root, runtime=self.runtime, now=300)
+        self.assertEqual(state["status"], "finished")
+
+    def test_acceptance_hooks_keep_digest_of_package_loaded_for_the_run(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        settings = {"root": self.root, "runtime": self.runtime}
+        timer.start_session(self.package, participant=True, **settings)
+        receipts = [{"status": "completed", "match_id": f"m{i}"} for i in range(4)]
+        notes = self.package / "NOTES.md"
+        with (patch.object(check, "ROOT", self.root), patch.object(challenge, "ROOT", self.root),
+              patch.object(timer, "RUNTIME", self.runtime), patch.object(check, "anchor_opponent", return_value=({}, {})),
+              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
+            for module, runner, flags, result in (
+                (check, "evaluate_many", ["--smoke"], receipts),
+                (challenge, "challenge", ["--output", str(self.runtime / "practice")], (receipts, "")),
+            ):
+                with self.subTest(module=module.__name__):
+                    tested_sha = self._referee_sha()
+
+                    def edit_during_run(*args, **kwargs):
+                        notes.write_text(module.__name__, encoding="utf-8")
+                        return result
+
+                    with patch.object(module, runner, side_effect=edit_during_run):
+                        self.assertEqual(module.main([str(self.package), *flags]), 0)
+                    _, _, state = timer._resolve_session(self.package, **settings)
+                    self.assertEqual(state["events"][-1]["referee_package_sha256"], tested_sha)
+                    self.assertNotEqual(self._referee_sha(), tested_sha)
+
+    def test_participant_early_finish_counts_active_time_and_uses_custom_budget(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        settings = {"root": self.root, "runtime": self.runtime}
+        for budget, override, minimum in ((180, None, 120), (60, None, 60), (60, 15, 15)):
+            with self.subTest(budget=budget, override=override):
+                _, session = timer.start_session(self.package, participant=True, budget_minutes=budget,
+                                                 min_finish_minutes=override, force=True, now=100, **settings)
+                if not (session / "highlights").exists():
+                    self._write_materials(session)
+                self._record_acceptance("smoke")
+                self._record_acceptance("challenge_pr", start=140, end=150)
+                timer.pause_session(self.package, now=200, **settings)
+                timer.resume_session(self.package, now=500, **settings)
+                deadline = 100 + 300 + minimum * 60
+                with self.assertRaisesRegex(ValueError, f"有效用时未满 {minimum} 分钟"):
+                    timer.finish_session(self.package, now=deadline - 0.01, **settings)
+                _, _, timing, *_ = timer.finish_session(self.package, now=deadline, **settings)
+                self.assertEqual(timing["active_seconds"], minimum * 60)
 
     def test_participant_pause_notice_is_printed_before_smoke_and_challenge(self):
         copytree(ROOT / "submissions/_example/s1/code", self.package)
@@ -232,7 +345,7 @@ class TimerTests(unittest.TestCase):
                                         root=self.root, runtime=self.runtime, now=100.0)
                     timer.pause_session(self.package, root=self.root, runtime=self.runtime, now=110.0)
                 for module, runner, args, result in (
-                    (check, "evaluate_many", ["--smoke"], []),
+                    (check, "evaluate_many", ["--smoke"], [{"status": "completed", "match_id": "m"}] * 4),
                     (challenge, "challenge", ["--output", str(self.runtime / "practice")], ([], "")),
                 ):
                     with self.subTest(participant=participant, command=runner):

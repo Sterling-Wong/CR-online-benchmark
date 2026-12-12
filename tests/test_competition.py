@@ -69,6 +69,25 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(opponents, schedule.s2_neighbors(standings, 150, COMMIT, salt=SALT, exclude=("15",)))
         self.assertEqual(schedule.s1_neighbors(standings, 150)[:3], ["15", "14", "16"])
 
+    def test_s2_qualification_backfills_each_missing_duel_gate(self):
+        for local in (False, True):
+            for available in (0, 4, 6):
+                with self.subTest(local=local, available=available):
+                    duel_gates = [f"duel-{i}" for i in range(available)]
+                    rows = schedule.s2_schedule(DECKS, GATES, COMMIT, salt=SALT,
+                                                local=local, duel_gates=duel_gates)
+                    duel = [row for row in rows if row["category"] == "duel"]
+                    self.assertEqual(len(rows), 120)
+                    self.assertEqual(Counter(row["opponent"] for row in duel), dict.fromkeys(duel_gates, 10))
+                    gauntlet = [row for row in rows if row["category"] == "gauntlet"]
+                    self.assertEqual(len(gauntlet), 120 - 10 * available)
+                    self.assertEqual({r["deck_ids"][1 - r["challenger_seat"]] for r in gauntlet}, set(DECKS))
+                    for first, second in zip(rows[::2], rows[1::2], strict=True):
+                        self.assertEqual(first["seed"], second["seed"])
+                        self.assertEqual(first["deck_ids"], second["deck_ids"][::-1])
+                        self.assertEqual((first["challenger_seat"], second["challenger_seat"]), (0, 1))
+                        self.assertEqual(10001 <= first["seed"] <= 61000, local)
+
 
 class RatingTests(unittest.TestCase):
     def test_scale_anchor_uncertainty_and_disconnected_games(self):

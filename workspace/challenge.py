@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -257,6 +258,7 @@ def main(argv=None):
     group.add_argument("--full", action="store_true", help=f"run 600 S1 or 300 S2 games, recording one replay every {FULL_REPLAY_INTERVAL} games")
     args = parser.parse_args(argv)
     mode = "fast" if args.fast else "full" if args.full else "pr"
+    started_epoch = time.time()
     try:
         files, metadata = submission_files(args.package, args.author)
         warn_if_participant_paused(args.package, root=ROOT)
@@ -280,6 +282,7 @@ def main(argv=None):
         f"challenge_{mode}",
         note=f"本地 {mode} 测强（{len(receipts)} 局）",
         metrics={"mode": mode, "matches": len(receipts), "bt_estimate": bt_estimate, "faults": faults},
+        referee_package_sha256=metadata["sha256"], started_epoch=started_epoch,
         root=ROOT,
     )
     if notice:
