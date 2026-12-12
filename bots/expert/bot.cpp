@@ -232,6 +232,9 @@ cr::Action decide(const cr::Observation &obs) {
     const auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
     const auto ability = choose_ability(obs, target);
     const bool immediate = nearest < 12.;
+    // Reassess while a healthy, unescorted ally can still screen a follow-up.
+    const bool combine = !threat && frontliner && !escort && frontliner->hitpoints.value_or(0) >= 850 &&
+                         depth(obs.owner, (*frontliner->position)[1]) <= 21. && elixir >= 1.;
     const bool finish = std::ranges::any_of(obs.placements, [&](const auto &placement) {
         if (!placement || placement->effective_cost.value_or(0.) > elixir)
             return false;
@@ -241,9 +244,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
+    if (!combine && !immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
-    if (!immediate && !finish && !pressured && !threat && !ability &&
+    if (!combine && !immediate && !finish && !pressured && !threat && !ability &&
         obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20) != 0)
         return cr::wait();
     // Compare the proposed play with waiting for the same short horizon.
@@ -402,6 +405,13 @@ cr::Action decide(const cr::Observation &obs) {
                 value = 7.5;
             }
         }
+        const bool reinforce = combine && card->kind == Kind::troop && id != Miner.id &&
+                               cost <= 4. && (cost <= 2. || elixir - cost >= 1.5 || memory.enemy_elixir < 3.);
+        if (reinforce) {
+            x = (*frontliner->position)[0] < 9000 ? 3.5 : 14.5;
+            y = std::clamp(depth(obs.owner, (*frontliner->position)[1]) - 1., 10.5, 14.5);
+            value = std::max(value, 5.5 - .45 * cost);
+        }
         const double response_elixir = elixir - cost + .6 * obs.elixir_multiplier.value_or(1.);
         if (immediate && cost >= 4. && response_elixir < 3. && !answers_threat)
             continue;
@@ -423,19 +433,9 @@ cr::Action decide(const cr::Observation &obs) {
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
-            if (troop) {
-                // A defensive bid earns its priority for intercepting this unit.
-                // Compare local screens and an inside pull, not unrelated bridge rushes.
-                const double lane_x = threat ? (*threat->position)[0] / 1000. : tower_x;
-                const double inward = lane_x < 9. ? 1. : -1.;
-                const double back = std::max(2.5, nearest - (stats.range.value_or(0) >= 3500 ? 4. : 1.5));
-                const auto spots = answers_threat
-                    ? std::array{std::array{lane_x, back},
-                                 std::array{lane_x + 2. * inward, back},
-                                 std::array{lane_x + 3. * inward, std::clamp(nearest - 1., 5.5, 11.5)}}
-                    : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
-                                 std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}};
-                for (const auto &spot : spots) {
+            if (troop && !reinforce) {
+                for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
+                                                   std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
                     cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
                     if (q == *cell || !obs.is_legal_cell(slot, q[0], q[1]))
                         continue;

@@ -109,6 +109,8 @@ struct Lane {
     double danger = 0.;
     double support = 0.;
     double defense = 0.;
+    double screen = 0.;
+    double escort = 0.;
     double attack = 0.;
 };
 
@@ -161,6 +163,16 @@ struct Board {
             if (unit.entity->owner == obs.owner) {
                 if (p.y > 10.5)
                     side.support += unit.material * (p.y > 15 ? 1. : .55);
+                // Only a live body near the bridge can cover the next deployment.
+                if (unit.entity->entity_kind == "character" && p.y >= 10. && p.y <= 22.) {
+                    const bool tank = unit.health >= 1000. &&
+                        (!unit.stats || unit.stats->range.value_or(0) < 3500 ||
+                         unit.stats->buildings_only.value_or(false));
+                    if (tank)
+                        side.screen += unit.health / 1300.;
+                    else
+                        side.escort += unit.material;
+                }
                 if (p.y < 15.5 && unit.entity->entity_kind == "character")
                     side.defense += unit.material;
                 continue;
@@ -390,6 +402,20 @@ inline double attack_value(const Board& board, const Ledger& ledger, const Card&
         value += std::min(1.7, push.support * .3);
         if (stats.range.value_or(0) > 3500)
             value += .65;
+    }
+    // Price a paired advance by role. A defender reaching the river can
+    // become the screen, or a cheap front line can protect surviving support.
+    if (risk < 1.6 && card.kind == Kind::troop && !remote(card.id) && p.y >= 12.) {
+        const bool shield = stats.ranked_hitpoints.value_or(0) >= 1300 &&
+                            (stats.range.value_or(0) < 3500 || win_condition);
+        const bool follow = push.screen >= .8 && push.escort < 1.6 && !shield && cost <= 4.;
+        const bool lead = push.escort >= 1.1 && push.screen < .8 && shield && cost <= 5.;
+        if (follow || lead) {
+            const double cover = std::clamp((5. - ledger.upper) * .5, 0., 1.5);
+            const double combo = 3.4 + cover + (win_condition ? 1. : 0.) - .32 * cost -
+                                 1.25 * std::max(0., 2. - own_recovery) - risk;
+            value = std::max(value, combo);
+        }
     }
     if (elixir > 9.4)
         value += (elixir - 9.4) * 4.;
