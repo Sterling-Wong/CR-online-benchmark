@@ -1,225 +1,364 @@
 #pragma once
-#include "cards.hpp"
-#include "forecast.hpp"
-#include "cr_arena.hpp"
-#include <algorithm>
-#include <cmath>
-#include <optional>
 
-namespace assault {
+#include "cards.hpp"
+#include "cr_arena.hpp"
+#include "forecast.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <optional>
+#include <vector>
+
+namespace initiative {
 using namespace cr::cards;
 
-struct Choice {
-    int slot;
+enum class Role { cycle, shield, support, runner, heavy, remote, siege };
+struct CardPlay {
     const Card* card;
     const Stats* stats;
     double cost;
+    int slot;
+    int form;
+    cr::Id visible_id;
+    Role role;
 };
 
-inline std::optional<Choice> option(const cr::Observation& obs, int slot) {
-    const auto& p = obs.placements[slot];
-    if (!p || !obs.hand_slots[slot])
-        return std::nullopt;
-    const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
-    const auto* card = find(id);
-    if (!card || (card->kind != Kind::troop && id != Graveyard.id && id != GoblinBarrel.id))
-        return std::nullopt;
-    const auto* form = find_stats(id, p->form_code.value_or(0));
-    const double cost = p->effective_cost.value_or(card->base_cost);
-    if (cost > obs.effective_elixir.value_or(0.))
-        return std::nullopt;
-    return Choice{slot, card, form ? form : &card->stats, cost};
-}
-
-inline bool safe(const cr::Observation& obs, bool right) {
-    for (const auto& unit : obs.entities) {
-        if (!unit.position || unit.owner == obs.owner)
-            continue;
-        const int y = obs.own_y((*unit.position)[1]);
-        if (unit.entity_kind == "character" && y < 17500)
-            return false;
-        if (unit.entity_kind == "building" && y < 23500 &&
-            std::abs((*unit.position)[0] - (right ? 14500 : 3500)) < 6500)
-            return false;
+inline Role role(const Card& card, const Stats& stats) {
+    const auto id = card.id;
+    if (id == Miner.id || id == Graveyard.id || id == GoblinBarrel.id || id == GoblinDrill.id)
+        return Role::remote;
+    if (id == Xbow.id || id == Mortar.id)
+        return Role::siege;
+    if (id != IceGolemite.id && stats.buildings_only.value_or(false)) {
+        return stats.ranked_hitpoints.value_or(0) >= 4300 && stats.range.value_or(0) < 3500
+                   ? Role::heavy : Role::runner;
     }
-    return true;
+    if (stats.ranked_hitpoints.value_or(0) >= 1350 && stats.range.value_or(0) < 3000)
+        return Role::shield;
+    if (card.base_cost <= 2 && stats.ranked_hitpoints.value_or(0) < 1000)
+        return Role::cycle;
+    return Role::support;
 }
 
-// Track the advance of an existing wave, including troops left over from
-// defense. Build a new commitment only after the last visible contact ends.
-struct Wave {
-    struct Track { cr::Id id; int y; };
-    std::vector<Track> prior;
-    int last = -1, committed = -100;
-    std::array<const cr::Entity*, 2> lead{};
+inline std::optional<CardPlay> hand(const cr::Observation& obs, int slot) {
+    if (!obs.hand_slots[slot] || !obs.placements[slot])
+        return std::nullopt;
+    const auto& p = *obs.placements[slot];
+    const auto* card = find(p.effective_card_id.value_or(p.visible_card_id.value_or(0)));
+    if (!card)
+        return std::nullopt;
+    const int form = p.form_code.value_or(0);
+    const auto* stats = find_stats(card->id, form);
+    if (!stats)
+        stats = &card->stats;
+    const auto type = role(*card, *stats);
+    if (card->kind != Kind::troop && type != Role::remote && type != Role::siege)
+        return std::nullopt;
+    return CardPlay{card, stats, p.effective_cost.value_or(card->base_cost), slot, form,
+                    p.visible_card_id.value_or(card->id), type};
+}
+
+inline bool front_role(Role r) { return r == Role::heavy || r == Role::shield; }
+
+struct Intel {
+    double elixir;
+    int plays;
+    const std::map<cr::Id, int>& seen;
+
+    double answer(const CardPlay& play, double arrival, double income) const {
+        double risk = .27; // The rest of the enemy hand is unobserved.
+        for (const auto& [id, played] : seen) {
+            const auto* card = find(id);
+            if (!card || card->base_cost > elixir + std::min(3., arrival * income))
+                continue;
+            const auto& s = card->stats;
+            const bool fragile_remote = play.card->id == GoblinBarrel.id || play.card->id == Graveyard.id;
+            const bool air = play.stats->flying.value_or(false);
+            const bool structure = card->kind == Kind::building && id != ElixirCollector.id;
+            const bool splash = s.splash.value_or(false) &&
+                                (s.targets_ground.value_or(true) || card->kind == Kind::spell);
+            const bool hitter = s.ranked_damage.value_or(0) >= 500 && !s.buildings_only.value_or(false);
+            double match = 0.;
+            if (fragile_remote && (splash || id == Log.id || id == BarbLog.id))
+                match = .9;
+            else if (play.role == Role::heavy || play.role == Role::runner || play.role == Role::siege) {
+                if (structure)
+                    match = .9;
+                if (air && s.targets_air.value_or(false) && (hitter || s.range.value_or(0) >= 3500))
+                    match = .9;
+                if (!air && hitter && card->kind == Kind::troop)
+                    match = .62;
+            }
+            // A reply several plays away is less likely to meet a short attack.
+            const double ready = plays - played >= 4 ? 1. : std::min(.8, (plays - played) * .15 + arrival * .045);
+            risk = std::max(risk, match * ready);
+        }
+        return risk;
+    }
+};
+
+struct UnitTrack { cr::Id id; int y; };
+struct Lane {
+    const cr::Tower* tower = nullptr;
+    const cr::Entity* lead = nullptr;
+    double defense = 0., threat = 0., guard = 0.;
+    bool pull = false;
+};
+
+struct FollowUp {
+    int lead_slot, start, due;
+    cr::Id lead_id, visible_lead_id, card_id;
+    int form, slot, side;
+    cr::Cell cell;
+    bool executed = false;
+};
+
+struct Offense {
+    std::vector<UnitTrack> previous;
+    std::array<Lane, 2> lanes{};
+    std::optional<FollowUp> next;
+    int last_tick = -1;
+    int last_attack = -100;
+    int last_side = -1;
+    std::array<int, 2> joined_at{-100, -100};
 
     void update(const cr::Observation& obs) {
-        lead = {};
-        std::vector<Track> current;
+        lanes = {};
+        for (const auto& t : obs.towers)
+            if (t.owner != obs.owner && t.position && t.tower_kind != "king" && t.active.value_or(false))
+                lanes[(*t.position)[0] > 9000].tower = &t;
+        std::vector<UnitTrack> current;
         for (const auto& e : obs.entities) {
-            if (e.owner != obs.owner || !e.position || e.entity_kind != "character")
+            if (!e.position || (e.entity_kind != "character" && e.entity_kind != "building"))
                 continue;
-            const int y = obs.own_y((*e.position)[1]);
-            if (y < 8000 || y > 18000 || e.hitpoints.value_or(0) < 550)
+            const int x = (*e.position)[0], y = obs.own_y((*e.position)[1]);
+            auto& lane = lanes[x > 9000];
+            const double health = e.hitpoints.value_or(450);
+            if (e.owner != obs.owner) {
+                const double strength = std::clamp(health / 1050., .20, 2.5);
+                if (e.entity_kind == "character" && y < 18000)
+                    lane.threat += strength * (y < 14000 ? 1. : .65);
+                if (y >= 15500 || e.entity_kind == "building")
+                    lane.defense += strength;
+                if (e.entity_kind == "building" && y >= 16000 && y < 24500) {
+                    lane.pull = true;
+                    if (std::abs(x - 9000) < 2500)
+                        lanes[x <= 9000].pull = true;
+                }
+                continue;
+            }
+            if (y < 14700)
+                lane.guard += std::min(1.7, health / 1700.);
+            if (e.entity_kind != "character" || y < 8000 || y > 22000 || health < 550)
                 continue;
             current.push_back({e.entity_id, y});
-            const auto it = std::ranges::find(prior, e.entity_id, &Track::id);
-            if (last < 0 || obs.tick != last + 5 || it == prior.end() || y - it->y < 100)
-                continue;
-            auto& front = lead[(*e.position)[0] > 9000];
-            if (!front || e.hitpoints > front->hitpoints)
-                front = &e;
+            const auto prior = std::ranges::find(previous, e.entity_id, &UnitTrack::id);
+            if (obs.tick > last_tick && obs.tick <= last_tick + 10 && prior != previous.end() &&
+                y >= prior->y + 100 && (!lane.lead || health > lane.lead->hitpoints.value_or(450)))
+                lane.lead = &e;
         }
-        last = obs.tick;
-        prior = std::move(current);
+        previous = std::move(current);
+        last_tick = obs.tick;
     }
 
-    std::optional<cr::Action> join(const cr::Observation& obs, double opponent) {
-        const double elixir = obs.effective_elixir.value_or(0.);
-        if (obs.tick < committed + 90 || elixir < 4. || elixir + .5 < opponent)
+    double reserve(const cr::Observation& obs, const Intel& enemy, int side) const {
+        const auto& other = lanes[1 - side];
+        return (obs.elixir_multiplier.value_or(1.) > 1. ? 1.3 : 2.) +
+               std::clamp((enemy.elixir - 5.) * .27, -.8, 1.) +
+               1.6 * std::max(0., other.threat - other.guard * .65);
+    }
+
+    bool safe(int side, bool advancing) const {
+        const auto& own = lanes[side];
+        const auto& other = lanes[1 - side];
+        return own.tower && own.threat < .15 &&
+               (other.threat < .15 || (advancing && other.threat <= other.guard + .15));
+    }
+
+    static double arrival(const CardPlay& p, int row) {
+        if (p.role == Role::remote || p.role == Role::siege)
+            return 2.;
+        const double target = 25. - std::max(1., p.stats->range.value_or(0) / 1000.);
+        return 2. + std::max(0., target - row - .5) * 50. / std::max(1, p.stats->move_speed.value_or(60));
+    }
+
+    static std::optional<cr::Cell> place(const cr::Observation& obs, const CardPlay& p, int side, int col, int row) {
+        for (const auto& [dx, dy] : std::array<cr::Cell, 7>{{{0,0},{-1,0},{1,0},{0,-1},{0,1},{0,-2},{0,2}}}) {
+            const int x = side ? 17 - col - dx : col + dx;
+            const int y = obs.own_row(row + dy);
+            if (obs.is_legal_cell(p.slot, x, y))
+                return cr::Cell{x, y};
+        }
+        return std::nullopt;
+    }
+
+    std::optional<cr::Action> follow(const cr::Observation& obs, const Intel& enemy) {
+        if (!next)
             return std::nullopt;
+        const auto p = *next;
+        const auto cancel = [&]() -> std::optional<cr::Action> { next.reset(); return std::nullopt; };
+        const auto card = hand(obs, p.slot);
+        if (!safe(p.side, false) || !card || card->card->id != p.card_id || card->form != p.form ||
+            !obs.is_legal_cell(p.slot, p.cell[0], p.cell[1]) || obs.tick > p.due + 10)
+            return cancel();
+        if (lanes[p.side].defense > 2.6 || (lanes[p.side].pull && card->role == Role::runner))
+            return cancel();
+        const auto is_lead = [&](const cr::PendingAction& a) {
+            return a.kind == "play_card" && a.requested_tick == p.start && a.hand_slot == p.lead_slot &&
+                   (!a.card_id || a.card_id == p.lead_id || a.card_id == p.visible_lead_id);
+        };
+        const bool queued = obs.pending_actions.size() == 1 && is_lead(obs.pending_actions.front());
+        if (!obs.pending_actions.empty() && !queued)
+            return cancel();
+        if (queued && obs.pending_actions.front().status != "queued")
+            return cancel();
+        next->executed = p.executed || std::ranges::any_of(obs.events, [&](const cr::Event& event) {
+                return event.owner == obs.owner && event.event_type == "action_executed" &&
+                       (event.card_id == p.lead_id || event.card_id == p.visible_lead_id) &&
+                       event.tick >= p.start && event.tick <= p.due + 10;
+            });
+        if (obs.tick < p.due)
+            return std::nullopt;
+        if (!queued && !next->executed)
+            return cancel();
+        const double left = obs.effective_elixir.value_or(0.) - card->cost;
+        if (left < std::max(1., reserve(obs, enemy, p.side) - .7))
+            return cancel();
+        next.reset();
+        last_attack = obs.tick;
+        return cr::play(p.slot, p.cell[0], p.cell[1]);
+    }
+
+    std::optional<cr::Action> choose(const cr::Observation& obs, const Intel& enemy, bool preferred) {
+        if (next || obs.tick < last_attack + 20)
+            return std::nullopt;
+        const double elixir = obs.effective_elixir.value_or(0.);
+        const double income = obs.elixir_multiplier.value_or(1.) / 2.8;
+        std::array<std::optional<CardPlay>, cr::hand_size> cards;
+        for (int slot = 0; slot < cr::hand_size; ++slot)
+            cards[slot] = hand(obs, slot);
+        const bool heavy_in_hand = std::ranges::any_of(cards, [](const auto& p) {
+            return p && p->role == Role::heavy;
+        });
         double best = 0.;
+        int selected_side = 0;
+        bool selected_join = false;
         std::optional<cr::Action> selected;
+        std::optional<FollowUp> planned;
         for (int side : {0, 1}) {
-            const auto* unit = lead[side];
-            if (!unit || !safe(obs, side))
+            const auto& lane = lanes[side];
+            const bool joining = lane.lead && obs.tick >= joined_at[side] + 80;
+            if (!safe(side, joining))
                 continue;
-            const auto* front = combat::profile(unit->name).stats;
-            if (!front || !std::ranges::any_of(obs.towers, [&](const cr::Tower& t) {
-                    return t.owner != obs.owner && t.position && t.tower_kind != "king" &&
-                           t.active.value_or(false) && ((*t.position)[0] > 9000) == side;
-                }))
-                continue;
-            const double y = obs.own_y((*unit->position)[1]) / 1000.;
-            const double at_bridge = (16. - y) * 50. / std::max(1, front->move_speed.value_or(60));
-            const bool tank = *unit->hitpoints >= 1300 && front->range.value_or(0) <= 2500;
-            const bool ranged = front->range.value_or(0) >= 3500;
-            if (at_bridge > 3.5 || (!tank && !ranged))
-                continue;
-            for (int slot = 0; slot < cr::hand_size; ++slot) {
-                const auto b = option(obs, slot);
-                if (!b || b->cost > 5. || elixir - b->cost < (opponent < 3. ? 1. : 2.))
+            const auto* front = joining ? combat::profile(lane.lead->name).stats : nullptr;
+            const double front_y = front ? obs.own_y((*lane.lead->position)[1]) / 1000. : 0.;
+            const bool cover = front && front->range.value_or(0) < 3000 && lane.lead->hitpoints.value_or(0) >= 1300;
+            const bool ranged = front && front->range.value_or(0) >= 3500;
+            const double bridge = front ? (16. - front_y) * 50. / std::max(1, front->move_speed.value_or(60)) : 10.;
+            const double lane_score = (preferred == side ? .12 : 0.) +
+                (5000. - lane.tower->hitpoints.value_or(5000)) * .00032 -
+                .34 * lane.defense + (side != last_side && obs.tick < last_attack + 90 ? .28 : 0.);
+            for (const auto& a : cards) {
+                if (!a || elixir < a->cost)
                     continue;
-                const auto& stats = *b->stats;
-                const auto id = b->card->id;
-                if (id == Miner.id || b->card->kind != Kind::troop)
+                const auto& p = *a;
+                const double kept = reserve(obs, enemy, side);
+                const auto id = p.card->id;
+                const bool remote = p.role == Role::remote, rapid = p.role == Role::runner;
+                const bool rear = p.role == Role::heavy;
+                const bool siege = p.role == Role::siege;
+                const bool escort = ((cover && bridge <= 2.2 && bridge >= -.7 &&
+                                      (remote || rapid || p.role == Role::support)) ||
+                                     (ranged && bridge >= .6 && bridge <= 3.5 && front_role(p.role))) &&
+                                    p.cost <= 5.;
+                const double minimum = rear ? 8.7 : siege ? 8. : escort ? 4. : rapid || remote ? 6. : 8.2;
+                if (elixir < minimum || (p.role == Role::cycle && heavy_in_hand && elixir >= 8.7))
                     continue;
-                const bool rush = stats.buildings_only.value_or(false) && id != IceGolemite.id;
-                const bool shield = stats.ranked_hitpoints.value_or(0) >= 1400 && stats.range.value_or(0) < 3000;
-                const bool support = stats.range.value_or(0) >= 3500 || stats.count.value_or(1) >= 3;
-                // A ranged survivor needs cover first. A tank needs damage
-                // behind it. Wait if the new body would arrive out of order.
-                if (ranged && (!shield || at_bridge < .75))
+                const bool direct = rapid || remote || siege || escort;
+                const int col = id == HogRider.id || id == Miner.id || id == Graveyard.id ? 1 :
+                                siege || id == RoyalHogs.id ? 2 : 3;
+                const int row = id == Miner.id ? 26 : id == GoblinDrill.id ? 23 : remote ? 25 :
+                                siege ? 12 : rear ? 3 : direct ? (escort && p.role == Role::support ? 12 : 14) : 8;
+                const auto cell = place(obs, p, side, col, row);
+                if (!cell)
                     continue;
-                if (tank && ((!rush && !support) || at_bridge > 1.8))
+                const double eta = arrival(p, obs.own_row((*cell)[1]));
+                if (obs.remaining_ms && *obs.remaining_ms < eta * 1000.)
                     continue;
-                const int col = id == HogRider.id ? 1 : 3;
-                const int row = tank && !rush ? 12 : 14;
-                const int x = side ? 17 - col : col;
-                if (!obs.is_legal_cell(slot, x, obs.own_row(row)))
+                const double risk = enemy.answer(p, eta, income);
+                const double budget = elixir - p.cost - (rear && lanes[1 - side].threat < .15
+                                                         ? std::min(1.75, kept) : kept);
+                if (budget < 0 || (siege && lane.pull))
                     continue;
-                const double dps = stats.ranked_damage.value_or(0) * stats.count.value_or(1) *
-                                   1000. / std::max(500, stats.hit_speed_ms.value_or(1200));
-                const double grade = (rush ? 3. : 1.) + std::min(2., dps / 225.) - .22 * b->cost;
-                if (grade > best) {
-                    best = grade;
-                    selected = cr::play(slot, x, obs.own_row(row));
+                double score = lane_score + (rear ? 2.7 : direct ? 2.9 : 1.2) +
+                               (escort ? 2. : 0.) + .3 * std::min(3., budget) -
+                               risk * (direct ? 1.35 : .65) - p.cost * .19;
+                if (rapid && lane.pull)
+                    score -= 2.1;
+                if (id == Graveyard.id && !cover)
+                    score -= 2.4;
+                if (id == SuspiciousBush.id || id == SkeletonBalloon.id)
+                    score += .2;
+                const auto consider = [&](double value, std::optional<FollowUp> followup = std::nullopt) {
+                    if (value <= best)
+                        return;
+                    best = value;
+                    selected_side = side;
+                    selected_join = escort;
+                    selected = cr::play(p.slot, (*cell)[0], (*cell)[1]);
+                    planned = followup;
+                };
+                consider(score);
+                if ((p.role != Role::shield && id != Miner.id && !rapid) || joining || elixir < 7. || lane.defense > 1.)
+                    continue;
+                // Commit only to complementary cards whose arrival can coincide.
+                for (const auto& b : cards) {
+                    if (!b || b->slot == p.slot || b->cost > budget + 1.)
+                        continue;
+                    const bool runner = (p.role == Role::shield || id == Miner.id) && b->role == Role::runner && !lane.pull;
+                    const bool tower_spawn = b->role == Role::remote &&
+                        (rapid ? b->card->id == Miner.id : id != Miner.id && b->card->id != Miner.id);
+                    if ((!runner && !tower_spawn) || (id == Miner.id && b->cost > 3.) || (rapid && lane.pull))
+                        continue;
+                    const bool miner = b->card->id == Miner.id;
+                    const int sx = miner || b->card->id == HogRider.id || b->card->id == Graveyard.id ? 1 : 3;
+                    const int sy = miner ? 26 : tower_spawn ? 25 : 14;
+                    const auto second = place(obs, *b, side, sx, sy);
+                    if (!second)
+                        continue;
+                    const double first_eta = p.role == Role::shield ? arrival(p, 14) : eta;
+                    const double second_eta = arrival(*b, obs.own_row((*second)[1]));
+                    const double order = b->card->id == Miner.id ? -.4 : .35;
+                    const int delay = std::max(5, 5 * int(std::lround((first_eta - second_eta + order) * 4.)));
+                    if (delay > 80 || b->cost > budget + .5 + income * delay / 20. ||
+                        (obs.remaining_ms && second_eta * 1000. + delay * 50 > *obs.remaining_ms))
+                        continue;
+                    const auto first_cell = p.role == Role::shield ? place(obs, p, side, col, 14) : cell;
+                    // A cheap runner can follow a Miner already drawing tower fire.
+                    const double overlap = id == Miner.id ? 4.7 : 1.25;
+                    if (!first_cell || std::abs(arrival(p, obs.own_row((*first_cell)[1])) -
+                                                second_eta - delay / 20.) > overlap)
+                        continue;
+                    const double pair_score = score + 2.8 - .28 * b->cost - .012 * delay -
+                        .85 * enemy.answer(*b, second_eta + delay / 20., income);
+                    if (pair_score <= best)
+                        continue;
+                    consider(pair_score, FollowUp{p.slot, obs.tick, obs.tick + delay, id, p.visible_id, b->card->id,
+                                                   b->form, b->slot, side, *second});
+                    selected = cr::play(p.slot, (*first_cell)[0], (*first_cell)[1]);
                 }
             }
         }
-        if (selected)
-            committed = obs.tick;
-        return selected;
-    }
-};
-
-struct Plan {
-    int tick = -1, gap = 0, lead_slot = -1, support_slot = -1;
-    cr::Id support_id = 0;
-    cr::Cell cell{};
-
-    // The second card can use a different, still playable slot while the
-    // first is queued. Discard the plan on any change in legality or risk.
-    std::optional<cr::Action> follow(const cr::Observation& obs) {
-        if (tick < 0)
-            return std::nullopt;
-        if (!safe(obs, cell[0] >= 9)) {
-            tick = -1;
-            return std::nullopt;
-        }
-        if (obs.tick < tick + gap)
-            return cr::wait();
-        const int started = tick;
-        tick = -1;
-        if (obs.tick > started + gap + 5)
-            return std::nullopt;
-        const auto support = option(obs, support_slot);
-        if (!support || support->card->id != support_id ||
-            !obs.is_legal_cell(support_slot, cell[0], cell[1]))
-            return std::nullopt;
-        if (!obs.pending_actions.empty()) {
-            const auto& queued = obs.pending_actions.front();
-            if (obs.pending_actions.size() != 1 || queued.hand_slot != lead_slot ||
-                queued.requested_tick != started)
-                return std::nullopt;
-        }
-        return cr::play(support_slot, cell[0], cell[1]);
-    }
-
-    std::optional<cr::Action> start(const cr::Observation& obs, bool right, double enemy) {
-        const double elixir = obs.effective_elixir.value_or(0.);
-        if (elixir < (enemy < 4. ? 6. : 7.5) || !safe(obs, right))
-            return std::nullopt;
-        const auto col = [&](int x) { return right ? 17 - x : x; };
-        std::optional<cr::Action> selected;
-        double best = 0.;
-        for (int i = 0; i < cr::hand_size; ++i) {
-            const auto a = option(obs, i);
-            if (!a || a->card->kind != Kind::troop || a->stats->ranked_hitpoints.value_or(0) < 1350 ||
-                a->cost > 5. || a->stats->range.value_or(0) > 3000)
-                continue;
-            const auto first = a->card->id;
-            const bool miner = first == Miner.id;
-            const int x = col(miner ? 1 : 3), y = obs.own_row(miner ? 26 : 14);
-            if (!obs.is_legal_cell(i, x, y))
-                continue;
-            for (int j = 0; j < cr::hand_size; ++j) {
-                if (j == i)
-                    continue;
-                const auto b = option(obs, j);
-                if (!b || a->cost + b->cost > elixir)
-                    continue;
-                const auto second = b->card->id;
-                const bool remote = second == Graveyard.id || second == GoblinBarrel.id;
-                const bool rush = b->stats->buildings_only.value_or(false);
-                const bool swarm = b->stats->count.value_or(1) >= 3;
-                if (!(remote || rush || swarm || second == Assassin.id || second == Ghost.id))
-                    continue;
-                if (second == IceGolemite.id || (a->stats->buildings_only.value_or(false) && rush &&
-                    first != IceGolemite.id) || (miner && remote))
-                    continue;
-                const int bx = col(second == Graveyard.id || second == HogRider.id ? 1 : 3);
-                const int by = obs.own_row(remote ? 25 : 14);
-                if (!obs.is_legal_cell(j, bx, by))
-                    continue;
-                // Synchronize at the approach to the tower. Remote attackers
-                // skip the walk, while a fast runner may overtake its cover.
-                const double front = miner ? 2. : 2. + 230. / a->stats->move_speed.value_or(60);
-                const double rear = remote ? 2. : 2. + 230. / b->stats->move_speed.value_or(60);
-                const int delay = std::clamp(int(std::round(4. * (front - rear + .7))), 1, 9) * 5;
-                double grade = (remote ? 5. : rush ? 4. : swarm ? 2. : 3.) - .25 * (a->cost + b->cost);
-                if (first == RageBarbarian.id && second == Balloon.id)
-                    grade += 3.;
-                if (miner || first == IceGolemite.id)
-                    grade += 1.;
-                if (grade <= best)
-                    continue;
-                best = grade;
-                *this = {obs.tick, delay, i, j, second, {bx, by}};
-                selected = cr::play(i, x, y);
-            }
+        if (selected) {
+            last_attack = obs.tick;
+            last_side = selected_side;
+            if (selected_join)
+                joined_at[selected_side] = obs.tick;
+            next = planned;
         }
         return selected;
     }
 };
-} // namespace assault
+} // namespace initiative
