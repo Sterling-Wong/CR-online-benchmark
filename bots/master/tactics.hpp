@@ -34,7 +34,46 @@ inline bool remote(cr::Id id) {
 }
 inline bool siege(cr::Id id) { return id == Mortar.id || id == Xbow.id; }
 
+// Match the first visible local defense to our most recent attack in
+// that lane. Positions that have not been disclosed are never inferred.
+struct ReplyBook {
+    struct Attack { cr::Id id = 0; int tick = 0; };
+    struct Reply { cr::Id id; Position point; int elapsed; };
+    std::array<Attack, 2> open{};
+    std::map<cr::Id, Reply> history;
+
+    void record(const cr::Observation& obs, const cr::Event& e) {
+        if (!e.card_id || !e.position || !e.owner)
+            return;
+        const auto* c = find(*e.card_id);
+        if (!c || c->id == Mirror.id)
+            return;
+        const Position p = position(obs, *e.position);
+        const int side = lane(p);
+        if (*e.owner == obs.owner) {
+            if (p.y >= 12. && (remote(c->id) || siege(c->id) ||
+                (c->stats.buildings_only.value_or(false) && c->id != IceGolemite.id)))
+                open[side] = {c->id, e.tick};
+            return;
+        }
+        if (p.y < 16. || c->kind == Kind::spell || remote(c->id) ||
+            c->stats.buildings_only.value_or(false))
+            return;
+        int index = side;
+        if (std::abs(p.x - 9.) <= 2.5 && open[1-side].id &&
+            (!open[side].id || open[1-side].tick > open[side].tick))
+            index = 1-side;
+        auto& a = open[index];
+        const int elapsed = e.tick - a.tick;
+        if (a.id && elapsed > 0 && elapsed <= 110) {
+            history[a.id] = {c->id, {index ? 18. - p.x : p.x, p.y}, elapsed};
+            a = {};
+        }
+    }
+};
+
 struct Ledger {
+    ReplyBook replies;
     int tick = 0;
     cr::Id sequence = 0;
     int plays = 0;
@@ -63,6 +102,7 @@ struct Ledger {
                 continue;
             if (!event.owner)
                 continue;
+            replies.record(obs, event);
             const auto id = event.card_id.value_or(0);
             if (*event.owner == obs.owner) {
                 own_remote_plays += remote(id);
