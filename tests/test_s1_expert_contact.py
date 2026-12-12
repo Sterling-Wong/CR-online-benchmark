@@ -94,25 +94,6 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
                 self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
-    def test_cycle_keeps_both_lanes_open_until_a_play_is_revealed(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=8.25)
-            source.update(tick=125, phase="normal", events=[])
-            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                                27000000, 28000000, 28000011, 26000038]
-            col = 16 if seat else 1
-            placement(source, seat, 0, 26000021, 4, [(col, 14)])
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            placement(source, seat, 1, 26000010, 1, [(8, 8), (9, 8)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 1, "target_grid": [9 if seat else 8, grid_y(seat, 8)],
-            })
-            source["events"] = [dict(owner=1-seat, event_type="action_executed", card_id=26000000,
-                                     tick=120, data={"native_event_id": "enemy.1"})]
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)],
-            })
-
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

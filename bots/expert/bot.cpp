@@ -22,7 +22,6 @@ struct Strategy {
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
-    bool opened = false;
     int tick = 0, enemy_plays = 0, remote_plays = 0;
     std::map<cr::Id, int> last_seen;
     bool just_spent(cr::Id id) const {
@@ -49,8 +48,6 @@ struct Strategy {
             const auto *c = cr::cards::find(*e.card_id);
             if (!c)
                 continue;
-            if (e.owner == observation.owner && new_play)
-                opened = true;
             if (e.owner == observation.owner && new_play &&
                 (*e.card_id == cr::cards::Miner.id || *e.card_id == cr::cards::GoblinBarrel.id ||
                  *e.card_id == cr::cards::GoblinDrill.id || *e.card_id == cr::cards::Graveyard.id))
@@ -275,23 +272,6 @@ cr::Action decide(const cr::Observation &obs) {
     const bool siege_deck = has(Xbow.id) || has(Mortar.id);
     const bool heavy = has(Golem.id) || has(LavaHound.id) || has(GoblinGiant.id) || has(ElixirGolem.id);
     const bool cycle_deck = has(HogRider.id) || has(Wallbreakers.id) || has(GoblinBarrel.id);
-    // In a cheap rotation a central split draws a fresh card without
-    // exposing a runner or committing our ranged defender to either lane.
-    if (!memory.opened && memory.enemy_plays == 0 && obs.phase == "normal" &&
-        obs.entities.empty() && obs.tick < 200 && elixir < 9.5 &&
-        has(Skeletons.id) && (has(HogRider.id) || siege_deck || has(GoblinDrill.id) ||
-                              has(RoyalHogs.id) || has(Wallbreakers.id))) {
-        if (elixir >= 8.) {
-            const int col = right ? 9 : 8;
-            for (int slot = 0; slot < cr::hand_size; ++slot) {
-                const auto card = assault::option(obs, slot);
-                if (card && card->card->id == Skeletons.id && card->cost <= 1. &&
-                    obs.is_legal_cell(slot, col, obs.own_row(8)))
-                    return cr::play(slot, col, obs.own_row(8));
-            }
-        }
-        return cr::wait();
-    }
     const cr::Entity *active_siege = nullptr;
     if (siege_deck)
         for (const auto &e : obs.entities)
