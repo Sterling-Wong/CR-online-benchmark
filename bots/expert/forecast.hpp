@@ -83,10 +83,22 @@ inline Field observe(const cr::Observation &o) {
     for (const auto &e : o.entities)
         if (e.position && e.hitpoints && (e.entity_kind == "character" || e.entity_kind == "building")) {
             auto [s, v] = profile(e.name);
+            // Both riders keep the spear goblin's reach after dismounting.
+            // Keep the existing material estimate for bodies without a card.
+            if (e.name == "SpearGoblinGiant" || e.name == "SpearGoblinGiant_EV1")
+                s = &cr::cards::SpearGoblins.stats;
             field.push_back(piece(s, (*e.position)[0] / 1000., forward((*e.position)[1]),
                                   *e.hitpoints + e.shield.value_or(0),
                                   e.max_hitpoints.value_or(*e.hitpoints) + e.shield.value_or(0), v,
                                   e.owner == o.owner, e.entity_kind == "building"));
+            auto &body = field.back();
+            if (!s)
+                body.flying = cr::cards::airborne(e.name);
+            if (e.name == "LavaPups") {
+                body.range = 1.6;
+                body.air = true;
+                body.damage_per_second = 4.1 * 32 / 1.7;
+            }
         }
     return field;
 }
