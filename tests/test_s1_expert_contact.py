@@ -232,33 +232,26 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
                 self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
 
-    def test_counter_reserve_depends_on_opposing_cycle_and_own_hand(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests
-        self.binaries = {"expert": self.binary}
+    def test_two_bridge_choices_account_for_an_existing_interceptor(self):
         for seat in (0, 1):
-            col = 16 if seat else 1
-            for mode in ("ready", "spent", "funded", "no_counter"):
-                first = visible(seat, elixir=0.)
-                first.update(tick=185, phase="normal", events=[])
-                first["time"].update(elixir_multiplier=1, remaining_ms=170750, elapsed_ms=9250)
-                for index, card in enumerate([26000021, 26000030, 26000010, 26000084, 26000013]):
-                    if mode == "spent" and index == 4:
-                        break
-                    first["events"].append(dict(
-                        owner=1 - seat, event_type="action_executed", card_id=card,
-                        tick=40 + 35 * index, data={"native_event_id": f"foe.{index}"},
-                    ))
-                turn = visible(seat, elixir=8. if mode == "funded" else 6.5)
-                turn.update(tick=565, phase="normal", events=first["events"])
-                turn["time"].update(elixir_multiplier=1, remaining_ms=151750, elapsed_ms=28250)
-                turn["players"][seat]["deck"] = [26000021, 26000018, 26000000, 26000013, 26000030,
-                                                  26000010, 28000000, 28000011]
-                placement(turn, seat, 0, 26000021, 4, [(col, 14)])
-                if mode != "no_counter":
-                    placement(turn, seat, 1, 26000018, 4, [(3, 10)])
-                action = S1CppAnchorTests.observe(self, "expert", seat, first, turn)[1]
-                play = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
-                self.assertEqual(action, {"kind": "wait"} if mode == "ready" else play, mode)
+            frame = visible(seat, elixir=9.8)
+            frame.update(tick=205, phase="normal", events=[])
+            frame["time"].update(elixir_multiplier=1, remaining_ms=169750, elapsed_ms=10250)
+            placement(frame, seat, 0, 26000021, 4, [(1, 14), (16, 14)])
+            placement(frame, seat, 1, 26000010, 1, [(3, 8), (14, 8)])
+            for col, other in ((3, 16), (14, 1)):
+                # A stationary building blocks the near lane. A mobile
+                # opponent can advance, making a cheap screen worthwhile.
+                cannon = unit(seat, False, 33, "Cannon", 1000 * col + 500, 20500, 1316)
+                cannon["entity_kind"] = "building"
+                frame["entities"] = [cannon]
+                self.assertEqual(self.observe(seat, frame), {
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [other, grid_y(seat, 14)],
+                })
+                frame["entities"] = [unit(seat, False, 33, "MiniPekka", 1000 * col + 500, 19000, 2220)]
+                self.assertEqual(self.observe(seat, frame), {
+                    "kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 8)],
+                })
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
