@@ -31,6 +31,42 @@ inline std::optional<Choice> option(const cr::Observation& obs, int slot) {
     return Choice{slot, card, form ? form : &card->stats, cost};
 }
 
+// Once an attack has been chosen on the open side, shorten its walk
+// to an existing push. Keep defensive orders and the other lane intact.
+inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {
+    const auto* play = std::get_if<cr::Play>(&action);
+    if (!play || obs.own_player().crowns != 1 || obs.own_row(play->cell[1]) < 12 ||
+        obs.own_row(play->cell[1]) >= 16 || std::abs(play->cell[0] - 8.5) < 3.)
+        return action;
+    const auto card = option(obs, play->slot);
+    if (!card || card->card->kind != Kind::troop || card->card->id == Miner.id)
+        return action;
+    const bool right = play->cell[0] >= 9;
+    for (const auto& t : obs.towers)
+        if (t.owner != obs.owner && t.position && t.active.value_or(false) && t.tower_kind != "king" &&
+            ((*t.position)[0] >= 9000) == right)
+            return action;
+    bool joined = false;
+    for (const auto& u : obs.entities) {
+        if (!u.position || u.entity_kind != "character" || ((*u.position)[0] >= 9000) != right)
+            continue;
+        const int y = obs.own_y((*u.position)[1]);
+        if (u.owner != obs.owner && y < 18500)
+            return action;
+        if (u.owner == obs.owner && y >= 19000 && u.hitpoints.value_or(0) > 400)
+            joined = true;
+    }
+    if (joined) {
+        const int row = obs.own_row(20);
+        for (int col : {3, 4, 2}) {
+            const int x = right ? 17 - col : col;
+            if (obs.is_legal_cell(play->slot, x, row))
+                return cr::play(play->slot, x, row);
+        }
+    }
+    return action;
+}
+
 inline bool safe(const cr::Observation& obs, bool right) {
     for (const auto& unit : obs.entities) {
         if (!unit.position || unit.owner == obs.owner)
@@ -130,60 +166,6 @@ struct Wave {
         if (selected)
             committed = obs.tick;
         return selected;
-    }
-};
-
-// Use the public draw preview to time a runner behind a cheap screen.
-// The preview never authorizes play. Wait until the card is in a legal
-// slot and re-evaluate the lane, available elixir and placement mask.
-struct Rotation {
-    int sent = -1;
-    cr::Id runner = 0;
-    bool right = false;
-
-    std::optional<cr::Action> follow(const cr::Observation& obs) {
-        if (sent < 0)
-            return std::nullopt;
-        if (obs.tick > sent + 60 || !safe(obs, right)) {
-            sent = -1;
-            return std::nullopt;
-        }
-        if (!obs.pending_actions.empty())
-            return cr::wait();
-        const int x = runner == HogRider.id ? 1 : 2;
-        const int col = right ? 17 - x : x;
-        for (int slot = 0; slot < cr::hand_size; ++slot) {
-            const auto c = option(obs, slot);
-            if (!c || c->card->id != runner)
-                continue;
-            sent = -1;
-            if (obs.is_legal_cell(slot, col, obs.own_row(14)))
-                return cr::play(slot, col, obs.own_row(14));
-            return std::nullopt;
-        }
-        if (obs.own_player().next_card == runner && obs.tick - sent < 40)
-            return cr::wait();
-        sent = -1;
-        return std::nullopt;
-    }
-
-    std::optional<cr::Action> begin(const cr::Observation& obs, bool side, double enemy) {
-        const auto next = obs.own_player().next_card.value_or(0);
-        if ((next != HogRider.id && next != RoyalHogs.id) || !safe(obs, side))
-            return std::nullopt;
-        const int x = side ? 14 : 3, y = obs.own_row(14);
-        const double reserve = enemy < 4. ? 0. : 1.5;
-        const double spare = obs.effective_elixir.value_or(0.) - find(next)->base_cost - reserve;
-        for (auto id : {IceGolemite.id, Skeletons.id, IceSpirits.id, ElectroSpirit.id}) {
-            for (int slot = 0; slot < cr::hand_size; ++slot) {
-                const auto c = option(obs, slot);
-                if (!c || c->card->id != id || c->cost > spare || !obs.is_legal_cell(slot, x, y))
-                    continue;
-                *this = {obs.tick, next, side};
-                return cr::play(slot, x, y);
-            }
-        }
-        return std::nullopt;
     }
 };
 
