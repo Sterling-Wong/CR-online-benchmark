@@ -95,6 +95,37 @@ struct Reply {
     Position point{};
 };
 
+// Build the same pair of public hypotheses for every root. When a fast
+// counterattack is unavailable, consider a defender on either side.
+inline std::array<Reply, 2> responses(const Ledger& ledger) {
+    if (const auto* rush = rush_reply(ledger))
+        return {Reply{rush, {3.5, 17.5}}, Reply{rush, {14.5, 17.5}}};
+    const Card* guard = nullptr;
+    double best = 0.;
+    for (const auto& [id, _] : ledger.seen) {
+        const auto* card = find(id);
+        if (!card || ledger.out_of_cycle(id) || card->base_cost > ledger.upper ||
+            card->kind == Kind::spell || remote(id) || siege(id) || card->stats.buildings_only.value_or(false))
+            continue;
+        const auto& stats = card->stats;
+        if (!stats.ranked_damage.value_or(0))
+            continue;
+        const double strength = hit_rate(stats) * std::min(3, stats.count.value_or(1)) /
+                                std::max(1, card->base_cost);
+        if (strength > best) {
+            best = strength;
+            guard = card;
+        }
+    }
+    if (!guard)
+        return {};
+    // Relative to the defender, central buildings pull at row nine.
+    const bool building = guard->kind == Kind::building;
+    const double x = building ? 8.5 : 3.5;
+    const double y = building || guard->stats.range.value_or(0) >= 3000 ? 22.5 : 20.5;
+    return {Reply{guard, {x, y}}, Reply{guard, {18. - x, y}}};
+}
+
 inline std::optional<double> line(const Board& board, const forecast::Field& initial, const Candidate* first,
                                   const Continuation* next, Reply response, forecast::Deadline deadline) {
     constexpr int horizon_steps = 21;
@@ -179,48 +210,41 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
         }
     }
 
-    const auto* rush = rush_reply(ledger);
-    // Without a credible response the second ply assumes a passive rival.
-    // Keep the one-step choice, which already models observed counters.
-    if (!rush)
+    const auto replies = responses(ledger);
+    if (!replies[0].card)
         return baseline;
     const auto initial = forecast::observe(board);
-    const std::array replies{
-        Reply{rush, {lane_x(0), 17.5}},
-        Reply{rush, {lane_x(1), 17.5}},
-    };
     const Candidate* selected = incumbent;
     double best = -1e9, incumbent_score = -1e9;
     for (const auto* candidate : alternatives) {
         if (forecast::Clock::now() >= deadline)
-            break;
+            return baseline;
         const auto options = continuations(board, actions, candidate);
-        auto minimax = [&](const Continuation* next) -> std::optional<double> {
-            const auto free = line(board, initial, candidate, next, {}, deadline);
-            if (!free)
-                return std::nullopt;
-            double guarded = *free;
-            for (std::size_t i = 0; i < replies.size(); ++i) {
-                const auto rebuttal = line(board, initial, candidate, next, replies[i], deadline);
-                if (!rebuttal)
-                    return std::nullopt;
-                // Compare every root against the same opposite-seat rushes.
-                // Subtracting a separate waiting line erases the damage cost of an uncovered lane.
-                guarded = std::min(guarded, *rebuttal);
-            }
-            return .50 * *free + .50 * guarded;
-        };
-        auto best_line = minimax(nullptr);
-        if (!best_line)
-            break;
-        for (const auto& extension : options) {
-            const auto score = minimax(&extension);
+        // The second decision comes after the reaction. Let each branch
+        // choose independently whether the continuation is still worthwhile.
+        auto after_reply = [&](Reply reply) -> std::optional<double> {
+            auto score = line(board, initial, candidate, nullptr, reply, deadline);
             if (!score)
-                break;
-            *best_line = std::max(*best_line, *score);
+                return std::nullopt;
+            for (const auto& extension : options) {
+                const auto joint = line(board, initial, candidate, &extension, reply, deadline);
+                if (!joint)
+                    return std::nullopt;
+                *score = std::max(*score, *joint);
+            }
+            return score;
+        };
+        const auto free = after_reply({});
+        if (!free)
+            return baseline;
+        double guarded = *free;
+        for (const auto& reply : replies) {
+            const auto result = after_reply(reply);
+            if (!result)
+                return baseline;
+            guarded = std::min(guarded, *result);
         }
-
-        double score = *best_line;
+        double score = .5 * (*free + guarded);
         if (candidate) {
             score += .35 * std::clamp(candidate->score, -3., 8.);
             const double left = elixir - candidate->cost;

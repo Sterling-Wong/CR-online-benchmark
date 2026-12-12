@@ -248,13 +248,9 @@ cr::Action decide(const cr::Observation &obs) {
         return cr::wait();
     // Compare the proposed play with waiting for the same short horizon.
     // On crowded boards use the static rules to bound decision time.
-    auto field = combat::observe(obs);
+    const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
-    // All branches share the one-second input queue. A defender cannot
-    // draw fire before this point, even if we submit it immediately.
-    if (search)
-        combat::advance(field, 2, .5);
-    const double idle = search ? combat::value(field, 20) : 0.;
+    const double idle = search ? combat::value(field, 16) : 0.;
     double best = 0;
     cr::Action action = cr::wait();
     const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
@@ -423,7 +419,7 @@ cr::Action decide(const cr::Observation &obs) {
             id != GoblinDrill.id) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
-                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 20, idle);
+                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
