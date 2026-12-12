@@ -115,6 +115,12 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "play_card", "hand_slot": 1, "target_grid": [13, grid_y(seat, 20)],
             })
 
+            # CRForge can remove the destroyed tower row altogether.
+            source["towers"] = [t for t in source["towers"] if t["active"]]
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 1, "target_grid": [13, grid_y(seat, 20)],
+            })
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

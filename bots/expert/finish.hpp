@@ -8,16 +8,18 @@ inline std::optional<cr::Action> exploit_open_lane(const cr::Observation& obs, c
                                                    double elixir) {
     if (obs.own_player().crowns < 1)
         return std::nullopt;
+    // A destroyed tower can disappear from observations. The replay
+    // renderer reconstructs that row, so only count the surviving towers.
     int side = -1, king_hp = 0, other_hp = 0;
     for (const auto& t : obs.towers) {
         if (t.owner == obs.owner || !t.position)
             continue;
         if (t.tower_kind == "king")
             king_hp = t.hitpoints.value_or(7728);
-        else if (!t.active.value_or(false))
-            side = (*t.position)[0] > 9000;
-        else
+        else if (t.active.value_or(false)) {
+            side = (*t.position)[0] < 9000 ? 1 : 0;
             other_hp = t.hitpoints.value_or(4858);
+        }
     }
     if (side < 0 || king_hp <= 0)
         return std::nullopt;
