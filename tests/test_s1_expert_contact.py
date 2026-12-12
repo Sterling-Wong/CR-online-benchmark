@@ -38,7 +38,7 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
-    def test_spawned_ranged_bodies_keep_their_attack_layer(self):
+    def test_spawned_attack_layers_and_single_use_attackers(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         with tempfile.TemporaryDirectory() as folder:
             package = Path(folder) / "probe"
@@ -50,6 +50,16 @@ class ExpertContactTests(unittest.TestCase):
 
 void init(int) {}
 cr::Action decide(const cr::Observation& obs) {
+    using namespace cr::cards;
+    for (auto card : {IceSpirits, FireSpirits, ElectroSpirit, Heal, Wallbreakers}) {
+        auto attacker = combat::piece(&card.stats, 3., 6., 300., 300., 1., true, false);
+        auto target = combat::piece(nullptr, 3., 6., 2000., 2000., 0., false, true);
+        target.damage_per_second = 0.;
+        combat::Field field{attacker, target};
+        combat::advance(field, 5);
+        assert(field.front().health <= 0.);
+        assert(field.back().health == 2000. - card.stats.ranked_damage.value());
+    }
     const auto bodies = combat::observe(obs);
     const auto& pup = bodies.back();
     assert(pup.flying && pup.air && pup.ground && pup.range == 1.6);

@@ -11,6 +11,7 @@ using cr::cards::Stats;
 struct Fighter {
     double x, y, health, max_health, damage_per_second, range, speed, min_range, value;
     bool friendly, flying, air, ground, only_buildings, splash, building, tower, king;
+    double single_hit = 0.;
 };
 using Field = std::vector<Fighter>;
 struct Profile {
@@ -53,6 +54,13 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
         u.ground = s->targets_ground.value_or(true);
         u.only_buildings = s->buildings_only.value_or(false);
         u.splash = s->splash.value_or(false);
+        using namespace cr::cards;
+        const bool breaker = s->unit == Wallbreakers.stats.unit || s->unit == "Wallbreaker_EV1";
+        const bool spirit = s->unit == IceSpirits.stats.unit || s->unit == "IceSpirits_EV1" ||
+                            s->unit == ElectroSpirit.stats.unit || s->unit == FireSpirits.stats.unit ||
+                            s->unit == Heal.stats.unit;
+        if (breaker || spirit)
+            u.single_hit = s->ranked_damage.value_or(0);
     }
     if (building)
         u.speed = 0;
@@ -136,14 +144,19 @@ inline void advance(Field &field, int steps) {
                 continue;
             const auto &target = field[best];
             if (actual <= actor.range + (target.building ? 1.05 : .35) && actual >= actor.min_range) {
-                damage[best] += actor.damage_per_second * interval;
+                // Resolve the impact once. Remove the attacker alongside the
+                // rest of this step's casualties, keeping target order symmetric.
+                const double hit = actor.single_hit > 0 ? actor.single_hit : actor.damage_per_second * interval;
+                if (actor.single_hit > 0)
+                    damage[index] += actor.health;
+                damage[best] += hit;
                 if (actor.splash)
                     for (std::size_t candidate = 0; candidate < field.size(); ++candidate) {
                         const auto &e = field[candidate];
                         if (candidate != std::size_t(best) && e.friendly != actor.friendly &&
                             e.health > 0 && (e.flying ? actor.air : actor.ground) &&
                             std::abs(e.x - target.x) < 1.45 && std::abs(e.y - target.y) < 1.45)
-                            damage[candidate] += .72 * actor.damage_per_second * interval;
+                            damage[candidate] += .72 * hit;
                     }
             } else if (actor.speed > 0 && actual > .01) {
                 double target_x = target.x, target_y = target.y;
