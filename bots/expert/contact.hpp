@@ -1,0 +1,418 @@
+// A short-horizon forecast from one public view. Positions are in tiles,
+// all times in seconds relative to this decision. No hidden target IDs.
+#pragma once
+#include "spells.hpp"
+#include <array>
+#include <cmath>
+#include <vector>
+
+namespace contact {
+using namespace cr::cards;
+struct Point {
+    double x, y;
+    double gap2(Point p) const {
+        double dx = x - p.x, dy = y - p.y;
+        return dx * dx + dy * dy;
+    }
+};
+
+struct History {
+    struct Track {
+        int owner;
+        cr::Id id;
+        Point p;
+    };
+    int tick = -1;
+    std::vector<Track> tracks;
+    double speed(const cr::Entity& e, Point p, int now) const {
+        if (tick < 0 || now <= tick || now - tick > 20)
+            return -1.;
+        for (const auto& t : tracks)
+            if (e.owner == t.owner && e.entity_id == t.id)
+                return std::sqrt(p.gap2(t.p)) * 20. / (now - tick);
+        return -1.;
+    }
+    void update(const cr::Observation& o) {
+        tick = o.tick;
+        tracks.clear();
+        for (const auto& e : o.entities)
+            if (e.position && e.entity_kind == "character")
+                tracks.push_back(
+                    {e.owner, e.entity_id, {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001}});
+    }
+};
+
+struct Piece {
+    Point p;
+    double hp, full, worth;
+    bool own, building;
+    bool tower = false, king = false, air = false, vs_air = false, vs_ground = true, structures = false;
+    bool splash = false, burst = false, miner = false;
+    double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
+    double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
+    int target = -1, strikes = 0, beam = 0;
+    bool in_range = false;
+    double reach(const Piece& b) const { return range + (b.tower ? 1.5 : b.building ? .85 : .4); }
+    bool accepts(const Piece& b, double now) const {
+        return own != b.own && b.hp > 0 && now >= b.arrival && (!structures || b.building) &&
+               (b.air ? vs_air : vs_ground);
+    }
+};
+using Field = std::vector<Piece>;
+
+inline Piece body(const Stats* s, Point p, double hp, double full, double worth, bool own, bool building,
+                  double velocity = -1.) {
+    Piece a{p, hp, full, worth, own, building};
+    if (s) {
+        const auto name = s->unit;
+        a.period = std::max(.25, s->hit_speed_ms.value_or(1200) * .001);
+        a.damage = s->ranked_damage.value_or(0);
+        a.range = s->range.value_or(1250) * .001;
+        a.blind = s->minimum_range.value_or(0) * .001;
+        a.speed = s->move_speed.value_or(60) * .02;
+        a.air = s->flying.value_or(false);
+        a.vs_air = s->targets_air.value_or(false);
+        a.vs_ground = s->targets_ground.value_or(true);
+        a.structures = s->buildings_only.value_or(false);
+        a.splash = s->splash.value_or(false);
+        a.miner = name == Miner.stats.unit;
+        a.burst = name.starts_with("Wallbreaker") || name.ends_with("Spirit") || name.ends_with("Spirits");
+        if (name.starts_with("Prince") && !name.starts_with("Princess"))
+            a.charge = 2.5;
+        if (name == "Ram")
+            a.charge = 2.5;
+        if (name.starts_with("DarkPrince") || name.starts_with("BattleRam"))
+            a.charge = 3.;
+        if (velocity > 1.85 && a.charge > 0.)
+            a.run = a.charge;
+        if (name.starts_with("Assassin"))
+            a.jump = 6.;
+        if (name.starts_with("MegaKnight"))
+            a.jump = 5.;
+        if (name.starts_with("InfernoDragon"))
+            a.beam = 1;
+        if (name.starts_with("InfernoTower"))
+            a.beam = 2;
+        if (name == "MightyMiner")
+            a.beam = 3;
+        if (a.beam)
+            a.period = .4;
+        if (name.starts_with("BattleRam"))
+            a.burst = true;
+    }
+    if (building)
+        a.speed = 0.;
+    return a;
+}
+
+inline Field observe(const cr::Observation& o, const History& prev) {
+    Field f;
+    f.reserve(o.entities.size() + 12);
+    for (const auto& t : o.towers) {
+        if (!t.active.value_or(false) || !t.position || !t.hitpoints)
+            continue;
+        Point p{(*t.position)[0] * .001, o.own_y((*t.position)[1]) * .001};
+        Piece a{p,  double(*t.hitpoints), double(t.max_hitpoints.value_or(*t.hitpoints)),
+                0., t.owner == o.owner,   true};
+        a.tower = a.vs_air = true;
+        a.king = t.tower_kind == "king";
+        a.speed = 0.;
+        a.range = a.king ? 7. : 7.5;
+        a.period = a.king ? 1. : .8;
+        bool awake = !a.king || a.hp < a.full;
+        for (const auto& player : o.players)
+            awake |= player.owner != t.owner && player.crowns > 0;
+        for (const auto& side : o.towers)
+            awake |= side.owner == t.owner && !side.active.value_or(true);
+        a.damage = awake ? (a.king ? 187. : 173.) : 0.;
+        f.push_back(a);
+    }
+    for (const auto& e : o.entities) {
+        if (!e.position || (e.entity_kind != "character" && e.entity_kind != "building"))
+            continue;
+        auto [s, cost] = combat::profile(e.name);
+        if (e.name == "Graveyard_rework_Skeleton") {
+            s = &Skeletons.stats;
+            cost = .35;
+        }
+        if (e.name == "BarrelGoblin" || e.name == "Goblin") {
+            s = &Goblins.stats;
+            cost = .6;
+        }
+        if (e.name.starts_with("SpearGoblinGiant")) {
+            s = &SpearGoblins.stats;
+            cost = .6;
+        }
+        if (e.name == "VoodooHog") {
+            s = &RoyalHogs.stats;
+            cost = .7;
+        }
+        // Mounted rider is not another independently targetable melee body.
+        if (e.name == "RamRider")
+            continue;
+        const double hp = e.hitpoints.value_or(e.max_hitpoints.value_or(0));
+        if (hp <= 0.)
+            continue;
+        Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+        auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
+                      e.entity_kind == "building", prev.speed(e, p, o.tick));
+        a.air = airborne(e.name);
+        a.hp += e.shield.value_or(0);
+        a.full += e.shield.value_or(0);
+        if (e.deployment_runtime)
+            a.ready = e.deployment_runtime->remaining_native_ms.value_or(0) * .001;
+        // Sparky charges while moving. Range is measured to the tower edge.
+        if (e.name == "ZapMachine") {
+            a.range = 5.5;
+            a.next = a.ready > 0. ? a.ready + 3. : 0.;
+        }
+        f.push_back(a);
+    }
+    return f;
+}
+
+// Keep an acquired target through its attack. Walking units can still
+// be drawn to a closer defender or a newly arrived building.
+inline int choose(Piece& a, const Field& f, double now) {
+    if (a.target >= 0) {
+        const auto& b = f[a.target];
+        double d = a.p.gap2(b.p), r = a.reach(b) + (a.speed > 0 ? .65 : 0.);
+        if (a.accepts(b, now) && (a.landing >= 0. || (d <= r * r && d >= a.blind * a.blind)))
+            return a.target;
+        a.landing = -1.;
+    }
+    int best = -1;
+    double distance = 1e6;
+    for (int i = 0; i < int(f.size()); ++i) {
+        auto& b = f[i];
+        if (!a.accepts(b, now))
+            continue;
+        double d = a.p.gap2(b.p), r = a.reach(b);
+        if ((d > r * r && (!a.speed || (!b.building && d > 30.25))) || d < a.blind * a.blind)
+            continue;
+        if (!a.air && (a.p.y - 16.) * (b.p.y - 16.) < 0 && (a.p.x - 9.) * (b.p.x - 9.) < 0)
+            d += 18.;
+        if (d < distance) {
+            distance = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+struct Cast {
+    const Card* card = nullptr;
+    Point p{};
+    double start = 0.;
+};
+
+struct Result {
+    double loss[2]{}, first[2]{99., 99.}, survivors[2]{}, pressure[2]{};
+    double towers[2]{};
+    int won = 0;
+    double end = 0.;
+    double early[2]{};
+};
+
+inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double cost, bool own, double start) {
+    const auto id = card.id;
+    const bool remote = id == GoblinBarrel.id || id == GoblinDrill.id || id == Graveyard.id;
+    const Stats& stats = remote ? (id == Graveyard.id ? Skeletons : Goblins).stats : s;
+    const int count = remote ? (id == Graveyard.id ? 9 : 3) : std::clamp(stats.count.value_or(1), 1, 10);
+    const double hp = stats.ranked_hitpoints.value_or(400);
+    for (int i = 0; i < count; ++i) {
+        Point q = p;
+        if (count > 1) {
+            q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
+            q.y += (i / 3) * .65 * (own ? -1 : 1);
+        }
+        auto a = body(&stats, q, hp, hp, cost / count, own, !remote && card.kind == Kind::building);
+        a.arrival = start + 1.;
+        a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id || id == Golem.id) ? 3. : 1.);
+        if (remote)
+            a.ready = a.arrival = start + 2.6 + (id == Graveyard.id ? .5 * i : 0.);
+        if (id == Miner.id)
+            a.ready = a.arrival = start + 2.4;
+        if (id == ZapMachine.id)
+            a.next = a.ready + 3.;
+        f.push_back(a);
+    }
+}
+
+// Damage and movement use the same pre-step snapshot. Time is quantized
+// only when an event is applied, never added to every attack interval.
+inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}) {
+    constexpr double dt = .2;
+    Result out;
+    bool sudden = o.phase == "overtime";
+    const double left = .001 * o.remaining_ms.value_or(180000);
+    int lead = 0;
+    for (const auto& p : o.players)
+        lead += p.owner == o.owner ? p.crowns : -p.crowns;
+    std::vector<double> damage(f.size());
+    std::vector<Point> pos(f.size());
+    std::vector<int> hits(f.size());
+    for (int step = 0; step < steps; ++step) {
+        const double now = step * dt, until = now + dt;
+        std::fill(damage.begin(), damage.end(), 0.);
+        for (int i = 0; i < int(f.size()); ++i) {
+            Piece& a = f[i];
+            pos[i] = a.p;
+            if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed))
+                continue;
+            const int j = choose(a, f, now);
+            if (j != a.target) {
+                a.in_range = false;
+                a.strikes = 0;
+                a.target = j;
+            }
+            if (j < 0)
+                continue;
+            const Piece& b = f[j];
+            const double d2 = a.p.gap2(b.p), reach = a.reach(b);
+            bool charged = a.charge > 0 && a.run >= a.charge;
+            bool jump = false;
+            if (d2 > reach * reach || a.landing >= 0.) {
+                double d = std::sqrt(d2);
+                if (a.jump && a.landing < 0 && now >= a.next && d >= 3.5 &&
+                    d <= a.jump + (b.tower ? 1.5 : .4))
+                    a.landing = now + (a.jump == 6. ? .8 + .1 * d : 1.6);
+                if (a.landing >= 0.) {
+                    if (a.landing > now + .1)
+                        continue;
+                    a.landing = -1.;
+                    jump = true;
+                    double fraction = std::max(0., 1. - reach / std::max(.01, d));
+                    pos[i] = {a.p.x + (b.p.x - a.p.x) * fraction, a.p.y + (b.p.y - a.p.y) * fraction};
+                } else {
+                    a.in_range = false;
+                    Point goal = b.p;
+                    if (!a.air && (a.p.y - 16.) * (goal.y - 16.) < 0. && std::abs(a.p.y - 16.) > .65) {
+                        goal = {a.p.x < 9 ? 3.5 : 14.5, a.p.y < 16 ? 16.7 : 15.3};
+                        d = std::sqrt(a.p.gap2(goal));
+                    }
+                    double move = std::min(d, dt * a.speed * (charged ? 2. : 1.));
+                    double v = move / std::max(.01, d);
+                    pos[i] = {a.p.x + (goal.x - a.p.x) * v, a.p.y + (goal.y - a.p.y) * v};
+                    a.run += move;
+                    continue;
+                }
+            }
+            if (!a.in_range && !jump && !charged)
+                a.next = std::max(a.next, now + std::min(.5, a.period * .4));
+            a.in_range = true;
+            if (a.next > now + .1 + 1e-6 && !jump)
+                continue;
+            a.next = std::max(now - .1, a.next) + a.period;
+            double hit = a.damage * (jump || charged ? 2. : 1.);
+            if (a.beam) {
+                constexpr double beam[][3] = {{}, {57, 192, 674}, {69, 253, 1353}, {69, 327, 654}};
+                hit = beam[a.beam][std::min(2, a.strikes++ / 5)];
+            }
+            damage[j] += hit * (a.miner && b.tower ? .2 : 1.);
+            a.run = 0.;
+            if (a.burst)
+                damage[i] += a.hp;
+            if (a.splash)
+                for (int k = 0; k < int(f.size()); ++k)
+                    if (k != j && a.accepts(f[k], now) && b.p.gap2(f[k].p) < 2.25)
+                        damage[k] += .85 * hit;
+        }
+        if (cast.card) {
+            const auto id = cast.card->id;
+            const auto& s = cast.card->stats;
+            const double radius = .001 * s.spell_radius.value_or(2000);
+            const double distance = std::sqrt(cast.p.gap2({9, 3}));
+            for (int i = 0; i < int(f.size()); ++i) {
+                Piece& a = f[i];
+                if (a.own || a.hp <= 0. || now < a.arrival || (a.air && !s.targets_air.value_or(false)))
+                    continue;
+                double at = cast.start + 1.25;
+                if (id == Fireball.id || id == Rocket.id || id == Snowball.id || id == Arrows.id)
+                    at = cast.start + 1. + distance / (id == Rocket.id ? 7. : id == Fireball.id ? 12. : 16.);
+                if (expert::rolling(id))
+                    at += std::max(0., a.p.y - cast.p.y - .6) / 4.;
+                const int waves = id == Poison.id ? 8 : id == Earthquake.id ? 3 : 1;
+                if (waves > 1)
+                    at = cast.start + (id == Poison.id ? 2.5 : 2.) + hits[i];
+                if (hits[i] >= waves || until + 1e-6 < at)
+                    continue;
+                ++hits[i];
+                if (!expert::contact(id, cast.p.x, cast.p.y,
+                                     {a.p.x, a.p.y, a.hp, 0, false, a.building, a.tower, true, a.king},
+                                     radius))
+                    continue;
+                damage[i] +=
+                    (a.tower ? cast.card->ranked_crown_damage
+                             : expert::damage(id, s) * (a.building && id == Earthquake.id ? 3.5 : 1.)) /
+                    waves;
+                if (id == Freeze.id ||
+                    (!a.tower && (id == Zap.id || id == Snowball.id || expert::rolling(id)))) {
+                    if (!a.building && expert::rolling(id))
+                        pos[i].y += .8;
+                    a.ready = std::max(a.ready, until + (id == Freeze.id ? 4. : .4));
+                    a.run = 0.;
+                    a.strikes = 0;
+                }
+            }
+        }
+        int fell[2]{};
+        for (int i = 0; i < int(f.size()); ++i) {
+            auto& a = f[i];
+            a.p = pos[i];
+            if (a.hp <= 0)
+                continue;
+            if (a.tower && damage[i] > 0.) {
+                const int side = a.own;
+                const double lost = std::min(a.hp, damage[i]);
+                out.loss[side] += lost;
+                if (until <= 4.)
+                    out.early[side] += lost;
+                out.first[side] = std::min(out.first[side], until);
+                if (a.king)
+                    a.damage = 187.;
+                if (a.hp <= damage[i]) {
+                    fell[side] += a.king ? 3 : 1;
+                    for (auto& k : f)
+                        if (k.king && k.own == a.own)
+                            k.damage = 187.;
+                }
+            }
+            a.hp -= damage[i];
+        }
+        out.end = until;
+        lead += fell[0] - fell[1];
+        if (fell[0] >= 3 || fell[1] >= 3 || (sudden && fell[0] != fell[1])) {
+            out.won = (fell[0] > fell[1]) - (fell[0] < fell[1]);
+            break;
+        }
+        if (until + 1e-6 >= left) {
+            if (o.phase == "overtime") {
+                double low[2] = {1e4, 1e4};
+                for (auto& a : f)
+                    if (a.tower && a.hp > 0)
+                        low[a.own] = std::min(low[a.own], a.hp);
+                out.won = (low[1] > low[0]) - (low[1] < low[0]);
+                break;
+            }
+            if (lead) {
+                out.won = lead > 0 ? 1 : -1;
+                break;
+            }
+            sudden = true;
+        }
+    }
+    for (auto& a : f) {
+        if (a.tower) {
+            double lost = std::clamp(a.full - a.hp, 0., a.full);
+            out.towers[a.own] += lost + (a.hp <= 0 ? 1800. : 0.);
+        } else if (a.hp > 0 && a.arrival <= out.end) {
+            double retained = a.worth * (.25 + .75 * std::min(1., a.hp / a.full));
+            out.survivors[a.own] += retained * (a.building ? .42 : 1.);
+            double depth = a.own ? a.p.y : 32. - a.p.y;
+            out.pressure[a.own] += retained * std::clamp((depth - 12.) / 9., 0., 1.);
+        }
+    }
+    return out;
+}
+} // namespace contact

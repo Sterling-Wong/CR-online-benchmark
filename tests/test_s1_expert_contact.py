@@ -38,6 +38,35 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_compare_interception_and_wait_in_both_seats(self):
+        # All hand slots and deployment masks here are synthetic. The Sparky
+        # approach is based on the public 9 s bridge position in #169/#180.
+        for seat in (0, 1):
+            for name, hp, y, guarded, slot in [
+                ("HogRider", 130, 12000, False, None),
+                ("HogRider", 2711, 14000, False, 0),
+                ("Knight", 2400, 13300, False, 1),
+                ("Knight", 2400, 13300, True, None),
+                ("ZapMachine", 2319, 16621, False, 1),
+                ("ZapMachine", 2319, 16621, True, None),
+            ]:
+                with self.subTest(seat=seat, attacker=name, hp=hp, guarded=guarded):
+                    view = visible(seat, elixir=6.)
+                    view.update(tick=185, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=170750, elapsed_ms=9250)
+                    view["entities"] = [unit(seat, False, 33, name, 3500, y, hp)]
+                    if guarded:
+                        view["entities"].append(unit(seat, True, 35, "Pekka", 3500, 12500, 4650))
+                    placement(view, seat, 0, 27000000, 3, [(7, 10), (8, 9), (5, 10)])
+                    placement(view, seat, 1, 26000010, 1, [(4, 12), (3, 14), (14, 14), (8, 10)])
+                    placement(view, seat, 2, 26000014, 4, [(5, 8), (3, 14), (14, 14)])
+                    action = self.observe(seat, view)
+                    if slot is None:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], slot)
+                        self.assertLess(action["target_grid"][0], 9)
+
     def test_reserve_and_recheck_the_second_slot_before_joining_a_miner(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}

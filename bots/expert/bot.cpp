@@ -4,6 +4,7 @@
 #include "forecast.hpp"
 #include "spells.hpp"
 #include "assault.hpp"
+#include "exchange.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -138,6 +139,7 @@ assault::Rotation rotation;
 assault::Plan plan;
 assault::Wave wave;
 assault::Charge charge;
+contact::History history;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -307,10 +309,14 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; charge = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; charge = {}; history = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
+    struct Capture {
+        const cr::Observation& view;
+        ~Capture() { history.update(view); }
+    } capture{obs};
     memory.update(obs);
     wave.update(obs);
     const auto* rush = charge.update(obs);
@@ -380,6 +386,9 @@ cr::Action decide(const cr::Observation &obs) {
     if (!finish && !ability && !active_siege && has(IceGolemite.id))
         if (auto lure = assault::draw_across(obs))
             return *lure;
+    if (!finish && !ability)
+        if (auto defense = contact::respond(obs, history, memory))
+            return *defense;
     Cover cover;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         cover = coverage(obs);
