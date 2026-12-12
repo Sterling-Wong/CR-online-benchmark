@@ -56,6 +56,22 @@ cr::Action decide(const cr::Observation& obs) {
                 assert(awake(tower, position) == (tower.owner == fallen));
     }
 
+    auto forward = obs;
+    const auto has_route = [&](double x, double y) {
+        const auto actions = candidates(Board(forward), Ledger{});
+        return std::ranges::any_of(actions, [&](const Candidate& c) {
+            return c.point.x == x && c.point.y == y;
+        });
+    };
+    assert(has_route(1.5, 14.5) && !has_route(16.5, 14.5));
+    assert(!has_route(9.5, 20.5));
+    std::erase_if(forward.towers, [&](const auto& t) {
+        return t.owner != obs.owner && t.tower_kind == "princess_right";
+    });
+    for (auto& player : forward.players)
+        player.crowns = player.owner == obs.owner ? 1 : 0;
+    assert(has_route(9.5, 20.5));
+
     Ledger opening;
     Candidate rush{cr::play(0, 1, 14), &HogRider, &HogRider.stats, {1.5, 14.5}, 3., 4.};
     assert(unseen_reply(opening, rush) == &Cannon && opening.seen.empty());
@@ -157,8 +173,11 @@ class S1MasterMechanicsTests(unittest.TestCase):
                 command.append("--local")
             subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
             self.binaries = {"probe": binary}
-            result = anchors.S1CppAnchorTests.observe(self, "probe", 0, anchors.visible(0))
-            self.assertEqual(result, [{"kind": "wait"}])
+            for seat in (0, 1):
+                view = anchors.visible(seat)
+                anchors.placement(view, seat, 0, 26000021, 4, [(1, 14), (9, 20)])
+                result = anchors.S1CppAnchorTests.observe(self, "probe", seat, view)
+                self.assertEqual(result, [{"kind": "wait"}])
 
 
 if __name__ == "__main__":

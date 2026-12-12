@@ -499,9 +499,16 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                 const double outward = side ? 1. : -1.;
                 target.x += outward * (alternate ? -.8 : 1.);
                 target.y += alternate ? .8 : -.75;
-                if (id == Graveyard.id) {
-                    target.x += outward * 1.4;
-                    target.y -= 1.1;
+                if (push.enemy->tower_kind != "king") {
+                    const auto tower = position(obs, *push.enemy->position);
+                    // Spread the barrel around the tower, keep the graveyard
+                    // away from the king, and put the drill on the front edge.
+                    if (id == GoblinBarrel.id)
+                        target = tower;
+                    if (id == Graveyard.id)
+                        target = {tower.x + outward * 2., tower.y + (alternate ? 1. : 0.)};
+                    if (id == GoblinDrill.id)
+                        target = {tower.x, tower.y - (alternate ? 2. : 3.)};
                 }
                 if (const auto cell = nearest(obs, cells, target, 2.8))
                     add(*cell, attack_value(board, ledger, *card, stats, side, elixir, cost, target));
@@ -531,7 +538,7 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
             }
             if (building) {
                 if (siege(id)) {
-                    const Position spot{x, 14.5};
+                    const Position spot{side ? 15.5 : 2.5, 12.5};
                     if (const auto cell = nearest(obs, cells, spot, 1.6))
                         add(*cell, attack_value(board, ledger, *card, stats, side, elixir, cost, spot) + .3);
                 } else if (id == ElixirCollector.id || id == GoblinHut.id || id == FirespiritHut.id) {
@@ -542,6 +549,23 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                     }
                 }
                 continue;
+            }
+            // Crossing on the outside reduces exposure to central pulls.
+            // Let the forecast compare the wide route with the normal bridge.
+            if (id == HogRider.id || id == Balloon.id) {
+                const Position wide{side ? 16.5 : 1.5, 14.5};
+                if (const auto cell = nearest(obs, cells, wide, .6))
+                    add(*cell, attack_value(board, ledger, *card, stats, side, elixir, cost, wide) + 1.6);
+            }
+            // A captured lane opens a short diagonal to the remaining
+            // princess. The legal mask controls access to the far bank.
+            const auto* opposite = board.lanes[1 - side].enemy;
+            if (push.enemy && push.enemy->tower_kind != "king" && opposite &&
+                opposite->tower_kind == "king" && obs.own_player().crowns > 0) {
+                const Position pocket{side ? 8.5 : 9.5, 20.5};
+                if (const auto cell = nearest(obs, cells, pocket, .6))
+                    add(*cell, attack_value(board, ledger, *card, stats, side, elixir, cost, pocket) +
+                               (stats.buildings_only.value_or(false) ? 1.8 : .9));
             }
             if (id == ZapMachine.id || stats.ranked_hitpoints.value_or(0) > 3500) {
                 const Position back{x, 3.5};
