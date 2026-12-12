@@ -1,5 +1,6 @@
 #pragma once
 #include "cards.hpp"
+#include "forecast.hpp"
 #include "cr_arena.hpp"
 #include <algorithm>
 #include <cmath>
@@ -43,6 +44,94 @@ inline bool safe(const cr::Observation& obs, bool right) {
     }
     return true;
 }
+
+// Track the advance of an existing wave, including troops left over from
+// defense. Build a new commitment only after the last visible contact ends.
+struct Wave {
+    struct Track { cr::Id id; int y; };
+    std::vector<Track> prior;
+    int last = -1, committed = -100;
+    std::array<const cr::Entity*, 2> lead{};
+
+    void update(const cr::Observation& obs) {
+        lead = {};
+        std::vector<Track> current;
+        for (const auto& e : obs.entities) {
+            if (e.owner != obs.owner || !e.position || e.entity_kind != "character")
+                continue;
+            const int y = obs.own_y((*e.position)[1]);
+            if (y < 8000 || y > 18000 || e.hitpoints.value_or(0) < 550)
+                continue;
+            current.push_back({e.entity_id, y});
+            const auto it = std::ranges::find(prior, e.entity_id, &Track::id);
+            if (last < 0 || obs.tick != last + 5 || it == prior.end() || y - it->y < 100)
+                continue;
+            auto& front = lead[(*e.position)[0] > 9000];
+            if (!front || e.hitpoints > front->hitpoints)
+                front = &e;
+        }
+        last = obs.tick;
+        prior = std::move(current);
+    }
+
+    std::optional<cr::Action> join(const cr::Observation& obs, double opponent) {
+        const double elixir = obs.effective_elixir.value_or(0.);
+        if (obs.tick < committed + 90 || elixir < 4. || elixir + .5 < opponent)
+            return std::nullopt;
+        double best = 0.;
+        std::optional<cr::Action> selected;
+        for (int side : {0, 1}) {
+            const auto* unit = lead[side];
+            if (!unit || !safe(obs, side))
+                continue;
+            const auto* front = combat::profile(unit->name).stats;
+            if (!front || !std::ranges::any_of(obs.towers, [&](const cr::Tower& t) {
+                    return t.owner != obs.owner && t.position && t.tower_kind != "king" &&
+                           t.active.value_or(false) && ((*t.position)[0] > 9000) == side;
+                }))
+                continue;
+            const double y = obs.own_y((*unit->position)[1]) / 1000.;
+            const double at_bridge = (16. - y) * 50. / std::max(1, front->move_speed.value_or(60));
+            const bool tank = *unit->hitpoints >= 1300 && front->range.value_or(0) <= 2500;
+            const bool ranged = front->range.value_or(0) >= 3500;
+            if (at_bridge > 3.5 || (!tank && !ranged))
+                continue;
+            for (int slot = 0; slot < cr::hand_size; ++slot) {
+                const auto b = option(obs, slot);
+                if (!b || b->cost > 5. || elixir - b->cost < (opponent < 3. ? 1. : 2.))
+                    continue;
+                const auto& stats = *b->stats;
+                const auto id = b->card->id;
+                if (id == Miner.id || b->card->kind != Kind::troop)
+                    continue;
+                const bool rush = stats.buildings_only.value_or(false) && id != IceGolemite.id;
+                const bool shield = stats.ranked_hitpoints.value_or(0) >= 1400 && stats.range.value_or(0) < 3000;
+                const bool support = stats.range.value_or(0) >= 3500 || stats.count.value_or(1) >= 3;
+                // A ranged survivor needs cover first. A tank needs damage
+                // behind it. Wait if the new body would arrive out of order.
+                if (ranged && (!shield || at_bridge < .75))
+                    continue;
+                if (tank && ((!rush && !support) || at_bridge > 1.8))
+                    continue;
+                const int col = id == HogRider.id ? 1 : 3;
+                const int row = tank && !rush ? 12 : 14;
+                const int x = side ? 17 - col : col;
+                if (!obs.is_legal_cell(slot, x, obs.own_row(row)))
+                    continue;
+                const double dps = stats.ranked_damage.value_or(0) * stats.count.value_or(1) *
+                                   1000. / std::max(500, stats.hit_speed_ms.value_or(1200));
+                const double grade = (rush ? 3. : 1.) + std::min(2., dps / 225.) - .22 * b->cost;
+                if (grade > best) {
+                    best = grade;
+                    selected = cr::play(slot, x, obs.own_row(row));
+                }
+            }
+        }
+        if (selected)
+            committed = obs.tick;
+        return selected;
+    }
+};
 
 struct Plan {
     int tick = -1, gap = 0, lead_slot = -1, support_slot = -1;

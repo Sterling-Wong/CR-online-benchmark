@@ -68,19 +68,31 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
-    def test_cycle_prefers_the_damaged_tower_from_either_seat(self):
+    def test_support_advancing_defenders_only_after_contact_breaks(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
         for seat in (0, 1):
-            source = visible(seat, elixir=7.)
-            source.update(tick=315, phase="normal", events=[])
-            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                                27000000, 28000000, 28000011, 26000038]
-            for tower in source["towers"]:
-                if tower["owner"] != seat and tower["tower_kind"] == ("princess_left" if seat else "princess_right"):
-                    tower["hitpoints"] -= 1000
-            placement(source, seat, 0, 26000021, 4, [(1, 14), (16, 14)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [1 if seat else 16, grid_y(seat, 14)],
-            })
+            first = visible(seat, elixir=7.)
+            first.update(tick=10, phase="normal", events=[])
+            first["time"].update(elixir_multiplier=1, remaining_ms=179500, elapsed_ms=500)
+            first["entities"] = [unit(seat, True, 41, "Knight", 3500, 14400, 1900)]
+            second = copy.deepcopy(first)
+            second["tick"] = 15
+            second["entities"][0] = unit(seat, True, 41, "Knight", 3500, 14700, 1900)
+            placement(second, seat, 1, 26000014, 4, [(3, 12)])
+            for mode in ("advancing", "engaged", "stationary", "replaced", "reserved"):
+                frame = copy.deepcopy(second)
+                if mode == "engaged":
+                    frame["entities"].append(unit(seat, False, 42, "Knight", 3500, 16200, 2000))
+                if mode == "stationary":
+                    frame["entities"][0] = first["entities"][0]
+                if mode == "replaced":
+                    frame["entities"][0]["entity_id"] = 88
+                if mode == "reserved":
+                    frame["action_mask"]["reasons"]["effective_elixir"] = 4.
+                actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
+                expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
+                self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
