@@ -179,8 +179,12 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
         }
     }
 
-    const auto initial = forecast::observe(board);
     const auto* rush = rush_reply(ledger);
+    // Without a credible response the second ply assumes a passive rival.
+    // Keep the one-step choice, which already models observed counters.
+    if (!rush)
+        return baseline;
+    const auto initial = forecast::observe(board);
     const std::array replies{
         Reply{rush, {lane_x(0), 17.5}},
         Reply{rush, {lane_x(1), 17.5}},
@@ -197,8 +201,6 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                 return std::nullopt;
             double guarded = *free;
             for (std::size_t i = 0; i < replies.size(); ++i) {
-                if (!replies[i].card)
-                    continue;
                 const auto rebuttal = line(board, initial, candidate, next, replies[i], deadline);
                 if (!rebuttal)
                     return std::nullopt;

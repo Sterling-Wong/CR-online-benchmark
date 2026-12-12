@@ -198,6 +198,10 @@ inline double next_swing(double due, double now, double period) {
     return std::max(now - simulation_step, due) + period;
 }
 
+// Keep an actual finish distinct from a material advantage. Equal trades
+// within one coarse interval have unknown ordering, so value them neutrally.
+inline constexpr double finish_value = 1000.;
+
 inline std::optional<double> value(Field field, const Board& board, Deadline deadline,
                                    int steps = local_steps, const Candidate* cast = nullptr) {
     constexpr double interval = simulation_step;
@@ -254,7 +258,7 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
         }
         if (cast)
             apply_spell_damage(*cast, field, damage, struck, time);
-        bool tower_fell = false;
+        std::array<int, 2> crowns_lost{};
         std::array<bool, 2> wake{};
         for (std::size_t i = 0; i < field.size(); ++i) {
             auto& actor = field[i];
@@ -263,11 +267,17 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
             wake[actor.own] = wake[actor.own] || (fell && !actor.king);
             if (actor.king && damage[i] > 0.)
                 actor.damage = 187.;
-            tower_fell = tower_fell || (fell && (actor.king || board.obs.phase == "overtime"));
+            if (fell && actor.king)
+                crowns_lost[actor.own] = 3;
+            else if (fell && board.obs.phase == "overtime")
+                crowns_lost[actor.own] = std::min(3, crowns_lost[actor.own] + 1);
             actor.health -= damage[i];
         }
-        if (tower_fell)
-            break;
+        if (crowns_lost[0] || crowns_lost[1]) {
+            if (crowns_lost[0] == crowns_lost[1])
+                return 0.;
+            return crowns_lost[0] > crowns_lost[1] ? finish_value : -finish_value;
+        }
         for (auto& actor : field)
             if (actor.king && wake[actor.own])
                 actor.damage = 187.;
@@ -296,7 +306,8 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
         }
         score += actor.own ? worth : -worth;
     }
-    return score + (board.late ? 4. * (minimum[1] - minimum[0]) : 0.);
+    return std::clamp(score + (board.late ? 4. * (minimum[1] - minimum[0]) : 0.),
+                      -finish_value / 2., finish_value / 2.);
 }
 
 inline void deploy(Field& field, const Stats& stats, cr::Id id, Position point, double cost,
@@ -538,6 +549,8 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
     const auto idle = value(initial, board, deadline);
     if (!idle)
         return fallback;
+    if (*idle == finish_value)
+        return cr::wait();
 
     // Retain a second placement for each card and a dedicated rear tank line.
     std::array<int, cr::hand_size> placements{};
@@ -564,7 +577,14 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                 const auto board_value = value(with_play, board, deadline, local_steps, cast);
                 if (!board_value)
                     return evaluated ? decision : fallback;
-                double gain = *board_value - *idle;
+                // Do not let the ordinary +/-10 material clamp erase a forced
+                // loss or a rescue. Waiting has score zero in this comparison.
+                if (*board_value == -finish_value)
+                    continue;
+                if (*board_value == finish_value)
+                    return candidate.action;
+                const bool rescue = *idle == -finish_value;
+                double gain = rescue ? 0. : *board_value - *idle;
                 if (follow_up.card) {
                     planned_tank = true;
                     if (const auto planned = supported_advance(initial, with_play, board, candidate, follow_up, deadline))
@@ -579,7 +599,8 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                     auto play_reply = with_play;
                     for (auto* field : {&idle_reply, &play_reply})
                         deploy(*field, reply->stats, reply->id, p, reply->base_cost, false,
-                               reply->kind == Kind::building, 2.7);
+                               reply->kind == Kind::building, .7 + deployment_time(reply->id),
+                               .7 + queue_seconds);
                     const auto defended = value(play_reply, board, deadline);
                     const auto idle_defended = value(idle_reply, board, deadline);
                     if (!defended || !idle_defended)
@@ -591,6 +612,8 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                     gain *= .74;  // Sampled spawns cannot model an unrevealed counter.
                 const double plan_score = cast ? .68 * estimate : estimate;
                 estimate = plan_score + .82 * std::clamp(gain, -10., 10.) - future_cost(board, candidate);
+                if (rescue)
+                    estimate += 100.;
             }
         }
         evaluated = true;

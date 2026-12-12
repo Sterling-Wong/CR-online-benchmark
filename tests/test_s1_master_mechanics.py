@@ -20,7 +20,7 @@ using namespace s1::forecast;
 
 void init(int) {}
 
-cr::Action decide(const cr::Observation&) {
+cr::Action decide(const cr::Observation& obs) {
     assert(std::abs(next_swing(.5, .8, 1.25) - 1.75) < 1e-6);
     assert(std::abs(next_swing(1.75, 2., 1.25) - 3.) < 1e-6);
     assert(std::abs(next_swing(1., 8., 1.25) - 8.85) < 1e-6);
@@ -54,6 +54,26 @@ cr::Action decide(const cr::Observation&) {
     assert(choose_target(defender, field, 0.) == 1);
     field[1].health = 0.;
     assert(choose_target(defender, field, 0.) == 0);
+
+    // Resolve both sides of a simultaneous exchange before scoring material.
+    auto home = piece(nullptr, {3., 12.}, 1., 1000., 0., true, true, 0.);
+    auto away = piece(nullptr, {3., 13.}, 1., 1000., 0., false, true, 0.);
+    home.tower = away.tower = true;
+    auto view = obs;
+    view.phase = "overtime";
+    const Board board(view);
+    const auto deadline = Deadline::max();
+    assert(value({home, away}, board, deadline, 4) == 0.);
+    home.health = 1000.;
+    assert(value({home, away}, board, deadline, 4) == finish_value);
+    assert(value({away, home}, board, deadline, 4) == finish_value);
+    std::swap(home.health, away.health);
+    assert(value({home, away}, board, deadline, 4) == -finish_value);
+    view.phase = "normal";
+    const Board regulation(view);
+    assert(value({home, away}, regulation, deadline, 4).value() > -finish_value);
+    home.king = true;
+    assert(value({home, away}, regulation, deadline, 4) == -finish_value);
     return cr::wait();
 }
 '''
