@@ -18,6 +18,8 @@ struct Fighter {
     double attack_interval = 1.25;
     double attack_at = 0.;
     int target = -1;
+    int continuous_hits = 0;
+    std::array<int, 3> beam_hits{};
     bool engaged = false;
     double dash_range = 0., landing = -1.;
     double run = 0., charge_distance = 0.;
@@ -44,6 +46,14 @@ inline Fighter piece(const Stats* stats, Position place, double health, double f
         result.hits_ground = stats->targets_ground.value_or(true);
         result.only_buildings = stats->buildings_only.value_or(false);
         result.splash = stats->splash.value_or(false);
+        // At 400 ms per hit, the beam advances a stage every two
+        // seconds of uninterrupted contact with the same target.
+        if (stats->unit == MightyMiner.stats.unit)
+            result.beam_hits = {69, 327, 654};
+        if (stats->unit == InfernoDragon.stats.unit)
+            result.beam_hits = {57, 192, 674};
+        if (stats->unit == InfernoTower.stats.unit)
+            result.beam_hits = {69, 253, 1353};
         if (stats->unit == Assassin.stats.unit)
             result.dash_range = 6.;
         if (stats->unit == MegaKnight.stats.unit)
@@ -101,8 +111,6 @@ inline Field observe(const Board& board) {
                              unit.material, e.owner == board.obs.owner, e.entity_kind == "building",
                              remaining / 1000.);
         fighter.flying = unit.flying;
-        if (e.name == InfernoTower.stats.unit || e.name == InfernoDragon.stats.unit)
-            fighter.damage = 385.;
         field.push_back(fighter);
     }
     return field;
@@ -298,14 +306,18 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
             }
             if (!dash && !charging && (changed_target || !actor.engaged))
                 actor.attack_at = std::max(actor.attack_at, time + std::min(.55, .42 * actor.attack_interval));
+            if (changed_target || !actor.engaged)
+                actor.continuous_hits = 0;
             actor.engaged = true;
             // Round the swing to the nearest simulated instant. Always rounding
             // up adds as much as a full interval to the first attack.
             if (actor.attack_at > time + .5 * interval + .001)
                 continue;
             actor.attack_at = next_swing(actor.attack_at, time, actor.attack_interval);
-            const double dealt = actor.one_hit_damage > 0. ? actor.one_hit_damage :
-                                 actor.damage * actor.attack_interval * (dash || charging ? 2. : 1.);
+            double dealt = actor.one_hit_damage > 0. ? actor.one_hit_damage :
+                           actor.damage * actor.attack_interval * (dash || charging ? 2. : 1.);
+            if (actor.beam_hits[0])
+                dealt = actor.beam_hits[std::min(2, actor.continuous_hits++ / 5)];
             actor.run = 0.;
             damage[static_cast<std::size_t>(best)] += target.tower ? actor.crown_modifier * dealt : dealt;
             if (actor.one_hit_damage > 0.)
@@ -403,8 +415,6 @@ inline void deploy(Field& field, const Stats& stats, cr::Id id, Position point, 
         fighter.arrival = arrival + .1 * index;
         if (id == ZapMachine.id)
             fighter.damage = 410.;
-        if (id == InfernoTower.id || id == InfernoDragon.id)
-            fighter.damage = 385.;
         field.push_back(fighter);
     }
 }

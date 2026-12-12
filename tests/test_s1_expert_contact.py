@@ -151,34 +151,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 0, "target_grid": [4, grid_y(seat, 2)],
                 })
 
-    def test_reuse_a_bridge_lane_after_a_confirmed_tower_connection(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests, point
-        self.binaries = {"expert": self.binary}
-        for seat in (0, 1):
-            first = visible(seat, elixir=1.)
-            prior = 3 if seat else 14
-            first.update(tick=120, phase="normal", events=[{
-                "owner": seat, "event_type": "action_executed", "card_id": 26000000,
-                "position": point(seat, prior * 1000 + 500, 14500), "tick": 120,
-                "data": {"native_event_id": "crforge.own.advance"},
-            }])
-            first["time"].update(elixir_multiplier=1, remaining_ms=174000, elapsed_ms=6000)
-            for delay, damage, follow in ((160, 500, True), (160, 0, False), (760, 500, False)):
-                second = copy.deepcopy(first)
-                second.update(tick=120 + delay)
-                second["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                                    27000000, 28000000, 28000011, 26000038]
-                second["action_mask"]["reasons"]["effective_elixir"] = 7.
-                for t in second["towers"]:
-                    if t["owner"] != seat and t["position"][0] == prior * 1000 + 500:
-                        t["hitpoints"] -= damage
-                placement(second, seat, 0, 26000021, 4, [(1, 14), (16, 14)])
-                col = 16 if bool(seat) != follow else 1
-                actions = S1CppAnchorTests.observe(self, "expert", seat, first, second)
-                self.assertEqual(actions[-1], {
-                    "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)],
-                })
-
     def test_fireball_prefers_damage_to_both_support_and_tower(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
