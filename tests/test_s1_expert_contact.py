@@ -218,22 +218,22 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
-    def test_late_cannon_moves_closer_to_the_incoming_hog(self):
+    def test_start_pressure_while_a_defender_finishes_the_trade(self):
         for seat in (0, 1):
-            for right in (False, True):
-                def col(x):
-                    return 17 - x if right else x
-
-                source = visible(seat, elixir=4.)
-                source.update(tick=480, phase="normal", events=[])
-                source["time"].update(elixir_multiplier=1, remaining_ms=156000, elapsed_ms=24000)
-                source["entities"] = [unit(seat, False, 60, "HogRider", col(3)*1000 + 500, 11950, 2480)]
-                for allowed, expected in (([8, 7, 5], 5), ([8], 8)):
-                    placement(source, seat, 0, 27000000, 3, [(col(x), 10) for x in allowed])
-                    self.assertEqual(self.observe(seat, source), {
-                        "kind": "play_card", "hand_slot": 0,
-                        "target_grid": [col(expected), grid_y(seat, 10)],
-                    })
+            source = visible(seat, elixir=6.6)
+            source.update(tick=245, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011, 26000038]
+            col = 16 if seat else 1
+            placement(source, seat, 0, 26000021, 4, [(col, 14)])
+            source["entities"] = [unit(seat, False, 31, "Knight", 3500, 10800, 850)]
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            source["entities"].append(unit(seat, True, 40, "MiniPekka", 3500, 10100, 1850))
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]})
+            source["entities"].append(unit(seat, False, 32, "HogRider", 14500, 12000, 2500))
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):

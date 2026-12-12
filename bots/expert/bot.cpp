@@ -125,55 +125,6 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
-// When an interception is already selected, compare distances at order
-// execution. A late central building can be farther than the princess tower.
-cr::Cell adjust_pull(const cr::Observation& obs, const cr::Entity& runner,
-                     cr::Cell chosen, const std::vector<cr::Cell>& cells) {
-    if (runner.name != cr::cards::HogRider.stats.unit || !runner.position ||
-        runner.hitpoints.value_or(0) < 650)
-        return chosen;
-    const bool right = (*runner.position)[0] > 9000;
-    const auto* tower = [&]() -> const cr::Tower* {
-        for (const auto& t : obs.towers)
-            if (t.owner == obs.owner && t.active.value_or(false) && t.position &&
-                t.tower_kind != "king" && ((*t.position)[0] > 9000) == right)
-                return &t;
-        return nullptr;
-    }();
-    if (!tower)
-        return chosen;
-    const double x = (*runner.position)[0] / 1000.;
-    const double y = obs.own_y((*runner.position)[1]) / 1000.;
-    const double tx = (*tower->position)[0] / 1000.;
-    const double ty = obs.own_y((*tower->position)[1]) / 1000.;
-    if (std::abs(x - tx) > 2.5 || y < 11.5 || y > 15.5)
-        return chosen;
-    const double distance = std::hypot(x - tx, y - ty);
-    const double walk = cr::cards::HogRider.stats.move_speed.value_or(120) / 50.;
-    if (distance < walk + 2.5)
-        return chosen;
-    const double px = x + (tx - x) * walk / distance;
-    const double py = y + (ty - y) * walk / distance;
-    auto margin = [&](cr::Cell c) {
-        return distance - walk - std::hypot(c[0] + .5 - px, obs.own_row(c[1]) + .5 - py);
-    };
-    if (margin(chosen) >= .65)
-        return chosen;
-    const auto original = chosen;
-    double best = 100.;
-    for (auto c : cells) {
-        const int row = obs.own_row(c[1]);
-        if (row < 9 || row > 12 || margin(c) < .65)
-            continue;
-        const double change = std::hypot(c[0] - original[0], c[1] - original[1]);
-        if (change < best) {
-            best = change;
-            chosen = c;
-        }
-    }
-    return chosen;
-}
-
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
@@ -240,10 +191,49 @@ std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
     return {cluster, cluster_score};
 }
 
+// A defending unit can buy time to start a counterattack before the
+// attackers disappear. Price the tower damage from waiting on this lane.
+bool covered_lane(const cr::Observation& obs) {
+    if (obs.effective_elixir.value_or(0.) < 4. || obs.phase != "normal" ||
+        obs.remaining_ms.value_or(0) < 20000 || obs.entities.size() > 22)
+        return false;
+    bool defended = false, incoming = false;
+    for (const auto& u : obs.entities) {
+        if (!u.position || (u.entity_kind != "character" && u.entity_kind != "building"))
+            continue;
+        const int depth = obs.own_y((*u.position)[1]);
+        if (depth > 17500)
+            continue;
+        const auto* s = combat::profile(u.name).stats;
+        if (u.owner == obs.owner) {
+            if (s && !s->buildings_only.value_or(false) && u.hitpoints.value_or(0) >= 300 &&
+                s->ranked_damage.value_or(0) > 0 && depth >= 5000)
+                defended = true;
+        } else if (u.entity_kind == "character") {
+            if (!s || !u.hitpoints || u.name.starts_with("Ghost") ||
+                u.name.starts_with("Assassin") || u.name.starts_with("MegaKnight"))
+                return false;
+            incoming = true;
+        }
+    }
+    if (!defended || !incoming)
+        return false;
+    const auto field = combat::observe(obs);
+    // Give incoming troops the faster approach when checking the reserve.
+    auto rush = field;
+    for (auto& u : rush)
+        if (!u.friendly)
+            u.speed *= 1.2;
+    double normal_loss = 0., early_loss = 0.;
+    combat::value(field, 9, &normal_loss);
+    combat::value(std::move(rush), 9, &early_loss);
+    return std::max(normal_loss, early_loss) <= 180.;
+}
+
 // A cycle deck needs a way to convert a safe hand into tower pressure.
 // Keep this choice separate from the material score of surviving defenders.
 std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &target,
-                                   double elixir, bool supported) {
+                                   double elixir, bool supported, bool covered) {
     using namespace cr::cards;
     const bool right = (*target.position)[0] > 9000;
     bool defended = false;
@@ -251,13 +241,13 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
         if (unit.owner == obs.owner || !unit.position)
             continue;
         const double y = depth(obs.owner, (*unit.position)[1]);
-        if (unit.entity_kind == "character" && y < 16.5)
+        if (!covered && unit.entity_kind == "character" && y < 16.5)
             return std::nullopt;
         if (unit.entity_kind == "building" && y < 24.)
             defended = true;
     }
     const double reserve = obs.elixir_multiplier.value_or(1.) > 1 ? 1.5 : 2.5;
-    const bool opening = supported || memory.enemy_elixir < 4.;
+    const bool opening = !covered && (supported || memory.enemy_elixir < 4.);
     int priority = 0;
     std::optional<cr::Action> choice;
     for (int slot = 0; slot < cr::hand_size; ++slot) {
@@ -377,11 +367,13 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
     }
-    if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
+    if (!finish && !ability && !active_siege && target->tower_kind != "king" &&
         (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
-        if (auto play = pressure(obs, *target, elixir, escort_ready))
-            return *play;
+        const bool covered = threat && covered_lane(obs);
+        if (!threat || covered)
+            if (auto play = pressure(obs, *target, elixir, escort_ready, covered))
+                return *play;
     }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
@@ -585,15 +577,5 @@ cr::Action decide(const cr::Observation &obs) {
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
         }
     }
-    if (best < 90 && ability)
-        return *ability;
-    if (threat) {
-        if (auto* play = std::get_if<cr::Play>(&action)) {
-            const auto& p = *obs.placements[play->slot];
-            const auto id = p.effective_card_id.value_or(p.visible_card_id.value_or(0));
-            if (id == Cannon.id || id == Tesla.id || id == BombTower.id)
-                play->cell = adjust_pull(obs, *threat, play->cell, obs.legal_cells(play->slot));
-        }
-    }
-    return assault::reinforce(obs, action);
+    return best < 90 && ability ? *ability : assault::reinforce(obs, action);
 }
