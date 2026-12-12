@@ -313,51 +313,49 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
         return std::nullopt;
     const double refill = o.elixir_multiplier.value_or(1.) / 2.8;
     const double reserve = std::min(3.5, m.enemy_elixir) - 1.5 * refill;
-    double best = 0.;
-    std::optional<cr::Action> chosen;
-    const auto value = [&](const Result& r) {
-        // A terminal prediction many seconds away can still be interrupted.
-        return r.won ? r.won * (16000. - 700. * r.end) : utility(r, m.enemy_elixir);
+    auto price = [&](const Order& move) {
+        return 235. * move.cost + 165. * std::max(0., reserve - elixir + move.cost);
     };
+    double best = 0.;
+    const double hold = contest(o, m, f, horizon, {}, idle);
+    // Include the standing wave when locating a possible pull or a
+    // defender. The new card may be a spell, or pressure the other lane.
+    auto marginal = [&](const Order& move, double delay) {
+        auto line = f;
+        move.add(line, delay);
+        Cast cast = move.spell() ? Cast{move.card, move.p, delay} : Cast{};
+        const auto r = project(line, o, horizon, cast);
+        return contest(o, m, line, horizon, cast, r) - hold;
+    };
+    const Order* reinforcement = nullptr;
     std::stable_sort(choices.begin(), choices.end(), [](const Order& a, const Order& b) {
         return a.spell() != b.spell() ? a.spell() : a.cost < b.cost;
     });
     for (const auto& move : choices) {
         if (std::chrono::steady_clock::now() >= deadline)
             break;
-        auto line = f;
-        move.add(line);
-        Cast cast = move.spell() ? Cast{move.card, move.p} : Cast{};
-        const auto played = project(line, o, horizon, cast);
-        double gain = value(played) - value(idle);
-        if (gain <= 0. && !played.won && !idle.won)
-            continue;
-        if (const auto* guard =
-                response_to(m, move.stats->flying.value_or(false), move.stats->buildings_only.value_or(false),
-                            m.enemy_elixir + .6)) {
-            bool pull = guard->kind == Kind::building;
-            const double x = move.p.x < 9 ? 3.5 : 14.5;
-            Point q{pull ? (x < 9 ? 7.5 : 10.5) : x, pull ? 21.5 : 20.5};
-            // Place a blocker ahead of the visible wave near the crown.
-            if (!pull)
-                for (const auto& a : f)
-                    if (!a.tower && a.own && std::abs(a.p.x - x) < 4.)
-                        q.y = std::max(q.y, std::min(24., a.p.y + 1.5));
-            auto passive = f;
-            deploy(passive, *guard, guard->stats, q, guard->base_cost, false, .5);
-            deploy(line, *guard, guard->stats, q, guard->base_cost, false, .5);
-            const double response = guard->base_cost * 190.;
-            double pass = std::min(value(idle), value(project(passive, o, horizon)) + response);
-            double force = std::min(value(played), value(project(line, o, horizon, cast)) + response);
-            gain = .25 * gain + .75 * (force - pass);
-        }
-        gain -= 235. * move.cost + 165. * std::max(0., reserve - elixir + move.cost);
+        const double gain = marginal(move, 0.) - price(move);
         if (gain > best) {
             best = gain;
-            chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
+            reinforcement = &move;
         }
     }
-    return chosen;
+    if (!reinforcement) {
+        // Give the opponent time to reveal a response if our current
+        // wave already threatens damage. Near the cap, leave the hand
+        // available for cycle and formation orders.
+        if (idle.priority >= 240. && elixir + 3. * refill < 10.)
+            return cr::wait();
+        return std::nullopt;
+    }
+    const Order& move = *reinforcement;
+    if (elixir + .5 * refill < 10. && std::chrono::steady_clock::now() < deadline) {
+        // Waiting can line up a spell or bring a tank in front of its
+        // escort. Recheck the card and the defenders on the next frame.
+        if (marginal(move, .5) - price(move) > best + 100.)
+            return cr::wait();
+    }
+    return cr::play(move.slot, move.cell[0], move.cell[1]);
 }
 
 // Keep distinct responses for each hand slot. A block that is weak alone
@@ -500,11 +498,14 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
     if (f.size() > 32)
         return std::nullopt;
     bool contact = false, support = false, incoming = false;
+    double wave_hp = 0.;
     for (auto& b : f) {
         if (b.tower)
             continue;
         if (b.own) {
             support |= b.p.y >= 15. && b.hp > 450;
+            if (!b.building && b.p.y >= 15. && b.ready <= 1.)
+                wave_hp += b.hp;
             continue;
         }
         if (b.arrival > 1.25) {
@@ -521,7 +522,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                 contact = true;
     }
     if (!contact && !incoming) {
-        if (!attack && support && o.tick % 10 == 0)
+        if (!attack && wave_hp >= 500.)
             return counterpush(o, f, m, deadline);
         return std::nullopt;
     }

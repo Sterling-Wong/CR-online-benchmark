@@ -361,20 +361,21 @@ class ExpertContactTests(unittest.TestCase):
     def test_reinforce_or_split_only_after_pricing_the_home_lane(self):
         for seat in (0, 1):
             for mode, slot in (("support", 3), ("surviving", 3), ("hold", None), ("split", 1),
+                               ("recover", 2), ("divert", 1),
                                ("escort", 2), ("defend", 0), ("save", None)):
                 with self.subTest(seat=seat, mode=mode):
-                    frame = visible(seat, elixir=5. if mode == "save" else 8.)
+                    frame = visible(seat, elixir=5. if mode in ("save", "hold") else 8.)
                     frame.update(tick=850, phase="normal", events=[])
                     frame["time"].update(elixir_multiplier=1, remaining_ms=137500, elapsed_ms=42500)
-                    # With both collision radii included the tower can shoot
-                    # the Giant immediately. A weak opposite tower can still
-                    # justify splitting against the melee defender.
-                    defender = "Knight" if mode in ("hold", "split", "escort") else "Musketeer"
+                    # A dying front line can no longer shield the Musketeer.
+                    # With reserve elixir a lone runner can still split.
+                    # Check the same full towers again with a stronger screen.
+                    defender = "Knight" if mode in ("hold", "split", "escort", "recover", "divert") else "Musketeer"
                     if mode == "split":
                         for tower in frame["towers"]:
                             if tower["owner"] != seat and tower["tower_kind"] == "princess_right":
                                 tower["hitpoints"] = 2400
-                    health = {"support": 1000, "escort": 2600}.get(mode, 1200)
+                    health = {"support": 1000, "escort": 2600, "hold": 700, "divert": 700}.get(mode, 1200)
                     frame["entities"] = [
                         unit(seat, True, 30, "Giant", 3500, 17500, health),
                         unit(seat, False, 31, defender, 3500, 23500, 700),
@@ -390,7 +391,7 @@ class ExpertContactTests(unittest.TestCase):
                         self.assertEqual(action, {"kind": "wait"})
                     else:
                         self.assertEqual(action["hand_slot"], slot)
-                        self.assertEqual(action["target_grid"][0] < 9, mode in ("support", "surviving", "escort"))
+                        self.assertEqual(action["target_grid"][0] < 9, mode in ("support", "surviving", "escort", "recover"))
 
     def test_compare_interception_and_wait_in_both_seats(self):
         # All hand slots and deployment masks here are synthetic. The Sparky
