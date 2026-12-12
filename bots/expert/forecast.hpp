@@ -47,8 +47,7 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
                                         std::max(500, s->hit_speed_ms.value_or(1200));
         u.range = s->range.value_or(1250) / 1000.;
         u.min_range = s->minimum_range.value_or(0) / 1000.;
-        // Speed is expressed in arena units per 50 ms tick.
-        u.speed = std::clamp(s->move_speed.value_or(60) / 50., .4, 3.);
+        u.speed = std::clamp(s->move_speed.value_or(60) / 60., .4, 2.3);
         u.flying = s->flying.value_or(false);
         u.air = s->targets_air.value_or(false);
         u.ground = s->targets_ground.value_or(true);
