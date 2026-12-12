@@ -23,7 +23,104 @@ struct Cast {
     bool own = true;
 };
 
+// Ranges describe free space between bodies. A large melee attacker
+// reaches the same tower earlier than a small one with the same reach.
+inline double radius(std::string_view n) {
+    if (n.starts_with("Pekka") || n.starts_with("MegaKnight") || n.starts_with("RoyalGiant") ||
+        n.starts_with("GoblinGiant") || n.starts_with("Bowler") || n == "Golem" || n == "Giant" ||
+        n == "RascalBoy" || n == "LavaHound")
+        return .75;
+    if (n == "ZapMachine" || n == "ElixirCollector" || n == "Tombstone" || n.starts_with("GoblinHut") ||
+        n == "GoblinCage")
+        return 1.;
+    if (n == "SkeletonDragon")
+        return .9;
+    if (n == "IceGolemite")
+        return .7;
+    if (n.starts_with("Wallbreaker") || n.starts_with("IceSpirits") || n == "ElectroSpirit" ||
+        n == "HealSpirit" || n == "FireSpirits")
+        return .4;
+    if (n.starts_with("MiniPekka") || n.starts_with("Berserker") || n == "LavaPups")
+        return .45;
+    if (n == "GoldenKnight" || n == "ChampionGuard")
+        return .8;
+    if (n == "HogRider" || n == "Ram" || n.starts_with("MegaMinion") || n == "MiniZapMachine" ||
+        n.starts_with("DarkPrince") || n == "RoyalHog" || n == "VoodooHog" || n == "Prince" ||
+        n == "Assassin" || n.starts_with("Ghost") || n.starts_with("EliteArcher") ||
+        n.starts_with("ElectroDragon") || n == "electro_dragon_ev1" || n == "Hunter" ||
+        n.starts_with("Cannon") || n.starts_with("Furnace") || n == "BombTower" || n == "MusketeerTurret" ||
+        n.starts_with("Mortar") || n == "Xbow" || n == "InfernoTower" || n.starts_with("GoblinDemolisher"))
+        return .6;
+    return .5;
+}
+
 struct History {
+    struct Hit {
+        int owner, tick;
+        cr::Id attacker;
+        Point tower, from;
+    };
+    struct Health {
+        int owner;
+        Point p;
+        int hp;
+    };
+    std::vector<Health> towers;
+    std::vector<Hit> impacts;
+
+    // Accept an attack clock only if a single visible body could have
+    // dealt that amount from that position. Mixed hits are ambiguous.
+    std::vector<Hit> recent(const cr::Observation& o) const {
+        std::vector<Hit> hits;
+        if (tick < 0 || tick + 5 != o.tick)
+            return hits;
+        for (const auto& h : impacts)
+            if (o.tick - h.tick <= 40)
+                hits.push_back(h);
+        for (const auto& tower : o.towers) {
+            if (!tower.active.value_or(false) || !tower.position || !tower.hitpoints)
+                continue;
+            Point p{(*tower.position)[0] * .001, o.own_y((*tower.position)[1]) * .001};
+            int loss = 0;
+            for (const auto& t : towers)
+                if (t.owner == tower.owner && t.p.gap2(p) < .01)
+                    loss = t.hp - *tower.hitpoints;
+            if (loss <= 0)
+                continue;
+            const cr::Entity* source = nullptr;
+            Point pos{};
+            for (const auto& e : o.entities) {
+                if (e.owner == tower.owner || e.entity_kind != "character" || !e.position)
+                    continue;
+                auto s = combat::profile(e.name).stats;
+                if (e.deployment_runtime && e.deployment_runtime->remaining_native_ms.value_or(0) > 0)
+                    continue;
+                if (!s || !s->ranked_damage || s->range.value_or(0) > 3000)
+                    continue;
+                const int damage = *s->ranked_damage;
+                const bool charge = e.name.starts_with("DarkPrince") || e.name == "Prince" ||
+                                    e.name == "Ram" || e.name == "Assassin" ||
+                                    e.name.starts_with("MegaKnight");
+                if (loss != damage && !(charge && loss == 2 * damage))
+                    continue;
+                Point q{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+                if (q.gap2(p) > std::pow(.001 * s->range.value_or(1200) + radius(e.name) +
+                                             (tower.tower_kind == "king" ? 1.6 : 1.2),
+                                         2))
+                    continue;
+                if (source) {
+                    source = nullptr;
+                    break;
+                }
+                source = &e;
+                pos = q;
+            }
+            if (source)
+                hits.push_back({source->owner, o.tick, source->entity_id, p, pos});
+        }
+        return hits;
+    }
+
     struct Roll {
         Point p;
         int owner, tick;
@@ -84,6 +181,12 @@ struct History {
         return false;
     }
     void update(const cr::Observation& o) {
+        impacts = recent(o);
+        towers.clear();
+        for (const auto& t : o.towers)
+            if (t.position && t.hitpoints)
+                towers.push_back(
+                    {t.owner, {(*t.position)[0] * .001, o.own_y((*t.position)[1]) * .001}, *t.hitpoints});
         std::vector<Zone> current;
         for (const auto& e : o.entities)
             if (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison"))
@@ -105,6 +208,42 @@ struct History {
     }
 };
 
+// First strike is the part of the period not already loaded. For
+// ranged units this is the release time, before projectile travel.
+inline double first_strike(std::string_view n) {
+    if (n.starts_with("Valkyrie") || n.starts_with("SkeletonBalloon") || n == "Fisherman")
+        return .1;
+    if (n.starts_with("Wallbreaker") || n.starts_with("Berserker") || n.starts_with("IceSpirits") ||
+        n == "ElectroSpirit" || n == "FireSpirits" || n == "HealSpirit" || n.starts_with("Balloon") ||
+        n == "GoldenKnight" || n == "Bomber" || n == "GoblinBrawler")
+        return .2;
+    if (n == "Princess" || n == "BarrelGoblin" || n.starts_with("BabyDragon") || n == "WitchMother" ||
+        n == "GoblinDummy")
+        return .3;
+    if (n == "Barbarian" || n == "SkeletonDragon" || n.starts_with("MegaMinion") || n == "DarkPrinceHero" ||
+        n == "DarkPrinceHero_Mount" || n == "LittlePrince" || n == "Assassin" || n == "RoyalHog" ||
+        n == "Tesla" || n == "RascalBoy" || n == "Goblin" || n == "BarbLogBarbarianHero")
+        return .4;
+    if (n.starts_with("Bat") || n == "Goblin_Stab" || n == "HogRider" || n == "ElectroWizard" ||
+        n.starts_with("Ghost") || n == "Ram" || n == "Phoenix")
+        return .6;
+    if (n.starts_with("Musketeer") || n.starts_with("EliteArcher") || n == "Witch" || n == "Hunter")
+        return .7;
+    if (n == "MiniZapMachine" || n.starts_with("GoblinGiant"))
+        return .8;
+    if (n.starts_with("Cannon") || n.starts_with("RoyalGiant") || n.starts_with("GoblinDrill"))
+        return .9;
+    if (n == "IceGolemite" || n == "Golem" || n == "Golemite" || n.starts_with("Mortar") ||
+        n == "LavaHound" || n == "LavaPups")
+        return 1.;
+    if (n == "BlowdartGoblin")
+        return .35;
+    if (n.starts_with("Firecracker"))
+        return .65;
+    if (n == "DarkWitch")
+        return .75;
+    return .5;
+}
 enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler };
 struct Piece {
     Point p;
@@ -127,7 +266,8 @@ struct Piece {
     bool taunted = false;
     int target = -1, strikes = 0, beam = 0;
     bool in_range = false;
-    double reach(const Piece& b) const { return range + (b.tower ? 1.5 : b.building ? .85 : .4); }
+    double size = .5; // Collision radius in tiles.
+    double reach(const Piece& b) const { return range + size + b.size; }
     bool accepts(const Piece& b, double now) const {
         return own != b.own && b.hp > 0 && now >= b.arrival && (!structures || b.building) &&
                (b.air ? vs_air : vs_ground);
@@ -163,6 +303,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
     Piece a{p, hp, full, worth, own, building};
     if (s) {
         const auto name = s->unit;
+        a.size = radius(name);
         a.period = std::max(.25, s->hit_speed_ms.value_or(1200) * .001);
         a.damage = s->ranked_damage.value_or(0);
         a.range = s->range.value_or(1250) * .001;
@@ -175,20 +316,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.splash = s->splash.value_or(false);
         a.miner = name == Miner.stats.unit;
         a.rider = name == "Ram";
-        if (name.starts_with("HogRider") || name == "Ram")
-            a.windup = .6;
-        if (name == "Golem" || name == "LavaHound")
-            a.windup = 1.;
-        if (name == "Balloon" || name.starts_with("Balloon_"))
-            a.windup = .2;
-        if (name == "GoblinGiant" || name.starts_with("GoblinGiant_"))
-            a.windup = .8;
-        if (name == "Cannon" || name.starts_with("Cannon_"))
-            a.windup = .9;
-        if (name.starts_with("Musketeer"))
-            a.windup = .7;
-        if (name.starts_with("MiniZapMachine"))
-            a.windup = .8;
+        a.windup = first_strike(name);
         a.frost = name.starts_with("IceWizard");
         a.ice = name.starts_with("IceSpirits");
         a.reflect = name.starts_with("ElectroGiant");
@@ -225,8 +353,10 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.beam = 2;
         if (name == "MightyMiner")
             a.beam = 3;
-        if (a.beam)
+        if (a.beam) {
             a.period = .4;
+            a.windup = .16;
+        }
         if (name.starts_with("BattleRam")) {
             a.burst = true;
             a.spawn = Spawn::barbarians;
@@ -258,6 +388,8 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
 // Secondary bodies may not have an independent card. Keep them in the
 // same tile, second and level-16 damage units as the public card table.
 inline void secondary(Piece& a, std::string_view name) {
+    if (!name.empty())
+        a.size = radius(name);
     if (name.starts_with("Golemite")) {
         a.blast = 159.;
         a.structures = true;
@@ -612,6 +744,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                 0., t.owner == o.owner,   true};
         a.tower = a.vs_air = true;
         a.king = t.tower_kind == "king";
+        a.size = a.king ? 1.4 : 1.;
         a.speed = 0.;
         a.range = a.king ? 7. : 7.5;
         a.period = a.king ? 1. : .8;
@@ -680,10 +813,30 @@ inline Field observe(const cr::Observation& o, const History& prev) {
             a.ready = std::max(a.ready, .65);
         // Sparky charges while moving. Range is measured to the tower edge.
         if (e.name == "ZapMachine") {
-            a.range = 5.5;
+            a.windup = .5;
             a.next = a.ready > 0. ? a.ready + 3. : 0.;
         }
         f.push_back(a);
+    }
+    for (const auto& hit : prev.recent(o)) {
+        for (auto& a : f) {
+            if (a.tower || a.own != (hit.owner == o.owner) || a.entity != hit.attacker ||
+                a.p.gap2(hit.from) > .36)
+                continue;
+            // Only the surrounding two 250 ms samples bracket the hit.
+            double age = .05 * (o.tick - hit.tick) + .125;
+            if (age > a.period)
+                continue;
+            for (int i = 0; i < int(f.size()); ++i) {
+                const auto& t = f[i];
+                if (!t.tower || t.p.gap2(hit.tower) > .01 || a.p.gap2(t.p) > std::pow(a.reach(t) + .2, 2))
+                    continue;
+                a.next = a.period - age;
+                a.target = i;
+                a.in_range = true;
+                a.run = 0.;
+            }
+        }
     }
     track_shots(o, prev, f);
     arrivals(o, prev, f);

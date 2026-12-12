@@ -38,6 +38,44 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_tower_damage_reveals_a_melee_reload_in_both_seats(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            for king in (True, False):
+                for hit in (0, 1345, 173):
+                    with self.subTest(seat=seat, king=king, hit=hit):
+                        view = visible(seat, elixir=4.)
+                        view.update(phase="normal", tick=1705, events=[])
+                        view["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                        if king:
+                            view["players"][1 - seat]["crowns"] = 1
+                        target = "king" if king else "princess_left"
+                        for t in view["towers"]:
+                            if t["owner"] != seat:
+                                continue
+                            if king and t["tower_kind"] == "princess_left":
+                                t.update(active=False, hitpoints=0)
+                            if t["tower_kind"] == target:
+                                t["hitpoints"] = 1050
+                        x, y = (9000, 6300) if king else (3500, 9400)
+                        view["entities"] = [unit(seat, False, 32, "Pekka", x, y, 700)]
+                        old = copy.deepcopy(view)
+                        old["tick"] -= 5
+                        old["action_mask"]["reasons"]["effective_elixir"] = 0.
+                        for t in old["towers"]:
+                            if t["owner"] == seat and t["tower_kind"] == target:
+                                t["hitpoints"] += hit
+                        cells = [(x, y) for x in range(18) for y in range(4, 15)]
+                        for slot, card, cost in ((0, 26000025, 3), (1, 26000010, 1), (2, 28000011, 2)):
+                            placement(view, seat, slot, card, cost, cells)
+                        last = S1CppAnchorTests.observe(self, "expert", seat, old, view)[-1]
+                        # Only a matching hit buys time for a delayed interrupt.
+                        if hit == 1345:
+                            self.assertEqual(last["hand_slot"], 2)
+                        else:
+                            self.assertEqual(last, {"kind": "wait"})
+
     def test_incoming_barrel_uses_flight_time_and_existing_roll_in_either_lane(self):
         # The public flight has no target yet. Mirror the bearing, the
         # remaining distance and a separate friendly spell already in flight.
@@ -244,7 +282,7 @@ class ExpertContactTests(unittest.TestCase):
                 # The death blast now reaches the tower unless the
                 # fragments are pulled away by the cannon.
                 ("Golem", 400, 10700, 0),
-                ("Golem", 600, 10700, 1),
+                ("Golem", 600, 10700, 0),
             ]:
                 with self.subTest(seat=seat, name=name):
                     frame = visible(seat, elixir=6.)
@@ -260,6 +298,8 @@ class ExpertContactTests(unittest.TestCase):
                     else:
                         self.assertEqual(action["hand_slot"], slot)
                         self.assertLess(action["target_grid"][0], 9)
+                        if name == "Golem":
+                            self.assertEqual(action["target_grid"], [5, grid_y(seat, 10)])
 
     def test_price_a_bridge_push_against_a_possible_returning_runner(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
@@ -320,14 +360,23 @@ class ExpertContactTests(unittest.TestCase):
 
     def test_reinforce_or_split_only_after_pricing_the_home_lane(self):
         for seat in (0, 1):
-            for mode, slot in (("support", 3), ("surviving", 1), ("split", 1), ("defend", 0), ("save", None)):
+            for mode, slot in (("support", 3), ("surviving", 3), ("hold", None), ("split", 1),
+                               ("escort", 2), ("defend", 0), ("save", None)):
                 with self.subTest(seat=seat, mode=mode):
                     frame = visible(seat, elixir=5. if mode == "save" else 8.)
                     frame.update(tick=850, phase="normal", events=[])
                     frame["time"].update(elixir_multiplier=1, remaining_ms=137500, elapsed_ms=42500)
-                    defender = "Knight" if mode == "split" else "Musketeer"
+                    # With both collision radii included the tower can shoot
+                    # the Giant immediately. A weak opposite tower can still
+                    # justify splitting against the melee defender.
+                    defender = "Knight" if mode in ("hold", "split", "escort") else "Musketeer"
+                    if mode == "split":
+                        for tower in frame["towers"]:
+                            if tower["owner"] != seat and tower["tower_kind"] == "princess_right":
+                                tower["hitpoints"] = 2400
+                    health = {"support": 1000, "escort": 2600}.get(mode, 1200)
                     frame["entities"] = [
-                        unit(seat, True, 30, "Giant", 3500, 17500, 1000 if mode == "support" else 1200),
+                        unit(seat, True, 30, "Giant", 3500, 17500, health),
                         unit(seat, False, 31, defender, 3500, 23500, 700),
                     ]
                     if mode == "defend":
@@ -341,7 +390,7 @@ class ExpertContactTests(unittest.TestCase):
                         self.assertEqual(action, {"kind": "wait"})
                     else:
                         self.assertEqual(action["hand_slot"], slot)
-                        self.assertEqual(action["target_grid"][0] < 9, mode == "support")
+                        self.assertEqual(action["target_grid"][0] < 9, mode in ("support", "surviving", "escort"))
 
     def test_compare_interception_and_wait_in_both_seats(self):
         # All hand slots and deployment masks here are synthetic. The Sparky
