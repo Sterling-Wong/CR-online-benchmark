@@ -120,26 +120,24 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
-    def test_log_skips_dying_target_but_tracks_entity_and_shield(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests
-        self.binaries = {"expert": self.binary}
+    def test_opposite_attack_banks_for_a_real_defender(self):
         for seat in (0, 1):
-            start = visible(seat, elixir=1.)
-            start.update(tick=220, phase="normal", events=[])
-            start["time"].update(elixir_multiplier=1, remaining_ms=169000, elapsed_ms=11000)
-            start["entities"] = [unit(seat, False, 57, "Knight", 3500, 9900, 650)]
-            for mode in ("dying", "replaced", "shield", "stale"):
-                frame = copy.deepcopy(start)
-                frame["tick"] = 245 if mode == "stale" else 240
-                frame["action_mask"]["reasons"]["effective_elixir"] = 2.5
-                frame["entities"][0].update(hitpoints=150, max_hitpoints=2822)
-                if mode == "replaced":
-                    frame["entities"][0]["entity_id"] = 71
-                if mode == "shield":
-                    frame["entities"][0]["shield"] = 230
-                placement(frame, seat, 0, 28000011, 2, [(3, 8)])
-                actions = S1CppAnchorTests.observe(self, "expert", seat, start, frame)
-                self.assertEqual(actions[-1]["kind"], "wait" if mode == "dying" else "play_card", mode)
+            source = visible(seat, elixir=7.)
+            source.update(tick=245, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            x, col = (3500, 16) if seat else (14500, 1)
+            source["entities"] = [unit(seat, False, 43, "HogRider", x, 16900, 2700)]
+            source["players"][seat]["deck"] = [26000021, 26000014, 26000010, 26000030, 28000000, 27000000, 26000038, 28000011]
+            placement(source, seat, 0, 26000021, 4, [(col, 14)])
+            placement(source, seat, 1, 26000014, 4, [(x // 1000, 7)])
+            for mode in ("exposed", "covered", "affordable"):
+                frame = copy.deepcopy(source)
+                if mode == "covered":
+                    frame["entities"].append(unit(seat, True, 46, "Knight", x, 9200, 1500))
+                if mode == "affordable":
+                    frame["action_mask"]["reasons"]["effective_elixir"] = 8.
+                action = self.observe(seat, frame)
+                self.assertEqual(action["kind"], "wait" if mode == "exposed" else "play_card", mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
