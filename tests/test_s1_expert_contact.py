@@ -94,6 +94,18 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
                 self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
+    def test_log_prefers_a_short_roll_with_room_for_command_delay(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=2.)
+            source["entities"] = [
+                unit(seat, False, 22, "Princess", 3500, 10500, 300),
+                unit(seat, False, 23, "DartGoblin", 3600, 10500, 310),
+            ]
+            placement(source, seat, 1, 28000011, 2, [(2, 8), (3, 0), (3, 8), (3, 10)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 8)],
+            })
+
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

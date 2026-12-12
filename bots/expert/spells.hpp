@@ -89,9 +89,11 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
     const double radius = stats.spell_radius.value_or(2000) / 1000.;
     const bool late = obs.phase == "overtime" || obs.remaining_ms.value_or(180000) < 18000;
     std::optional<SpellCast> best;
+    double best_alignment = 0.;
     for (auto cell : obs.legal_cells(slot)) {
         const double x = cell[0] + .5, y = obs.own_row(cell[1]) + .5;
         double value = -cost;
+        double alignment = 0.;
         std::array<std::pair<double, double>, 3> lightning{};
         for (const auto& unit : units) {
             if (!contact(card.id, x, y, unit, radius))
@@ -102,6 +104,12 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
             // more than clipping a support unit still across the river.
             const double ground_defense = unit.urgent ? 3.2 : unit.y < 12. ? 1.45 : unit.y < 17. ? 1.18 : .86;
             const double worth = ground_defense * unit.value * fraction * (fraction == 1. ? 1.13 : .83);
+            if (card.id == Log.id && !unit.stationary) {
+                // A one-second command delay favors starting just behind the
+                // victim. Avoid long rolls and edge clips at equal damage.
+                const double gap = unit.y - y;
+                alignment -= worth * (std::abs(gap - 2.) + std::abs(unit.x - x));
+            }
             if (card.id == Lightning.id) {
                 auto minimum = std::ranges::min_element(lightning);
                 if (minimum->first < unit.health)
@@ -141,8 +149,11 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
                 value += 1.6 * (3.5 - tower.health / crown);
         }
         if (value > .1 && (!best || value > best->value ||
-            (value == best->value && obs.own_row(cell[1]) < obs.own_row(best->cell[1]))))
+            (value == best->value && (alignment > best_alignment ||
+             (alignment == best_alignment && obs.own_row(cell[1]) < obs.own_row(best->cell[1])))))) {
             best = SpellCast{cell, value};
+            best_alignment = alignment;
+        }
     }
     return best;
 }
