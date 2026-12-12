@@ -125,6 +125,41 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
+// The tower may finish a lone straggler before a reinforcement can act.
+// Recheck on every frame, including when another attacker enters sight.
+bool tower_cleanup(const cr::Observation& obs, const cr::Entity& first) {
+    if (obs.phase != "normal" || obs.remaining_ms.value_or(0) < 20000 ||
+        obs.effective_elixir.value_or(0.) >= 8. || !first.hitpoints || !first.position)
+        return false;
+    int hp = *first.hitpoints + first.shield.value_or(0);
+    if (hp <= 0 || hp > 346 || first.name.starts_with("Ghost") ||
+        first.name.starts_with("Wallbreaker") || first.name == "Assassin")
+        return false;
+    for (const auto& e : obs.entities)
+        if (e.owner != obs.owner && e.position && e.entity_kind == "character" &&
+            e.entity_id != first.entity_id && obs.own_y((*e.position)[1]) < 18400)
+            return false;
+    for (const auto& t : obs.towers) {
+        if (t.owner != obs.owner || !t.active.value_or(false) || !t.position ||
+            t.tower_kind == "king" || t.hitpoints.value_or(0) < 1800)
+            continue;
+        const double distance = std::hypot((*first.position)[0] - (*t.position)[0],
+                                           (*first.position)[1] - (*t.position)[1]) / 1000.;
+        if (distance > 8.4)
+            continue;
+        // 173 per shot every .8s. Allow time for a new lock and projectile flight.
+        if (hp <= 173)
+            return true;
+        const auto* stats = combat::profile(first.name).stats;
+        if (!stats || stats->ranked_damage.value_or(600) > 400)
+            continue;
+        const double gap = distance - 1.6 - stats->range.value_or(1250) / 1000.;
+        if (gap > 2. * stats->move_speed.value_or(60) / 50.)
+            return true;
+    }
+    return false;
+}
+
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
@@ -334,6 +369,8 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto play = pressure(obs, *target, elixir, escort_ready))
             return *play;
     }
+    if (threat && !finish && !ability && !active_siege && tower_cleanup(obs, *threat))
+        return cr::wait();
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
     if (!immediate && !finish && !pressured && !threat && !ability &&

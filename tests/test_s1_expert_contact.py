@@ -201,6 +201,18 @@ class ExpertContactTests(unittest.TestCase):
                     expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 13)]}
                     self.assertEqual(self.observe(seat, frame), expected if mode == "approach" else {"kind": "wait"}, mode)
 
+    def test_bank_elixir_only_when_the_tower_can_clear_the_lane(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=5.)
+            source.update(tick=480, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=156000, elapsed_ms=24000)
+            source["entities"] = [unit(seat, False, 60, "Knight", 3500, 11900, 210)]
+            placement(source, seat, 0, 26000000, 3, [(3, 10)])
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            source["entities"].append(unit(seat, False, 61, "HogRider", 3500, 14200, 2400))
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 10)]})
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
