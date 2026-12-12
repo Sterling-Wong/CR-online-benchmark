@@ -236,6 +236,46 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
     return choice;
 }
 
+// Reserve a branch for a possible defensive placement after contact.
+// Use a known public counter if available, otherwise consider a common
+// response until all cards are known. Mirror x into the attacker's lane.
+combat::Field reply_to(const cr::cards::Stats &s, cr::Id id, double x) {
+    using namespace cr::cards;
+    combat::Field result;
+    const bool air = s.flying.value_or(false);
+    const bool pull = s.buildings_only.value_or(false);
+    const bool distract = !pull && !air && !s.splash.value_or(false) &&
+                          s.range.value_or(0) < 3000;
+    auto legal = [](const Card &card) {
+        return card.base_cost <= memory.enemy_elixir + .7 && !memory.just_spent(card.id) &&
+               (memory.last_seen.size() < 8 || memory.last_seen.contains(card.id));
+    };
+    const Card *answer = nullptr;
+    for (const Card *card : {&Cannon, &Tesla, &Skeletons, &Knight, &Musketeer, &ElectroWizard}) {
+        if (!legal(*card) || (air && !card->stats.targets_air.value_or(false)) ||
+            (card->id == Skeletons.id && !distract) ||
+            (card->kind == Kind::building && !pull && id != Knight.id))
+            continue;
+        if (!answer || (!memory.last_seen.contains(answer->id) && memory.last_seen.contains(card->id)))
+            answer = card;
+    }
+    if (!answer)
+        return result;
+    const auto &stats = answer->stats;
+    const bool building = answer->kind == Kind::building;
+    const bool ranged = !building && stats.range.value_or(0) >= 3000;
+    const double col = building ? (air ? 7.5 : 8.5) : ranged ? 2.5 : distract ? 6.5 : 3.5;
+    const double row = building ? (air ? 21.5 : 22.5) : ranged ? 20.5 : 21.5;
+    const int count = std::clamp(stats.count.value_or(1), 1, 3);
+    const double hp = stats.ranked_hitpoints.value_or(500);
+    for (int n = 0; n < count; ++n) {
+        const double spread = (n - (count - 1) * .5) * .6;
+        result.push_back(combat::piece(&stats, (x < 9 ? col : 18. - col) + spread, row, hp, hp,
+                                       double(answer->base_cost) / count, false, building));
+    }
+    return result;
+}
+
 } // namespace
 
 void init(int /*seat*/) { memory = {}; }
@@ -483,7 +523,11 @@ cr::Action decide(const cr::Observation &obs) {
             id != GoblinDrill.id) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
-                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
+                combat::Field response;
+                if (troop && !threat && y >= 12. && field.size() <= 18 && cost >= 2.)
+                    response = reply_to(stats, id, x);
+                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle,
+                                                     &response);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
