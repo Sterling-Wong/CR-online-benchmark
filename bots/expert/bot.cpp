@@ -19,6 +19,7 @@ struct Strategy {
     std::set<std::string> paid, located;
     double enemy_elixir = 6, side[2] = {};
     double bridge_plays = 0, rear_plays = 0;
+    bool opened = false;
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
@@ -48,6 +49,8 @@ struct Strategy {
             const auto *c = cr::cards::find(*e.card_id);
             if (!c)
                 continue;
+            if (e.owner == observation.owner && new_play)
+                opened = true;
             if (e.owner == observation.owner && new_play &&
                 (*e.card_id == cr::cards::Miner.id || *e.card_id == cr::cards::GoblinBarrel.id ||
                  *e.card_id == cr::cards::GoblinDrill.id || *e.card_id == cr::cards::Graveyard.id))
@@ -317,6 +320,23 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    // Let the first reveal inform our opening. A one-cost cycle can
+    // still improve the hand without committing to an attack.
+    if (!memory.opened && !memory.enemy_plays && obs.entities.empty() && obs.tick < 180 &&
+        obs.phase == "normal" && !finish && !ability && elixir < 9.4) {
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            auto cycle = assault::option(obs, slot);
+            if (!cycle || cycle->cost > 1. || cycle->card->kind != Kind::troop)
+                continue;
+            const int row = obs.own_row(8);
+            for (int col : {8, 9, 3, 14}) {
+                int x = right ? 17 - col : col;
+                if (obs.is_legal_cell(slot, x, row))
+                    return cr::play(slot, x, row);
+            }
+        }
+        return cr::wait();
+    }
     if (!finish && !ability && !active_siege && has(IceGolemite.id))
         if (auto lure = assault::draw_across(obs))
             return *lure;

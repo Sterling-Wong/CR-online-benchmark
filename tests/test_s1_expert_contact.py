@@ -232,6 +232,29 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
                 self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
 
+    def test_wait_for_the_first_reveal_before_committing_a_runner(self):
+        for seat in (0, 1):
+            col = 16 if seat else 1
+            source = visible(seat, elixir=8.)
+            source.update(tick=120, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=174000, elapsed_ms=6000)
+            source["players"][seat]["deck"] = [26000038, 26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011]
+            placement(source, seat, 1, 26000021, 4, [(col, 14)])
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            for mode in ("revealed", "full", "elapsed"):
+                frame = copy.deepcopy(source)
+                if mode == "revealed":
+                    frame["entities"] = [unit(seat, False, 54, "Golem", 9000, 28900, 5000)]
+                if mode == "full":
+                    frame["action_mask"]["reasons"]["effective_elixir"] = 9.8
+                if mode == "elapsed":
+                    frame["tick"] = 180
+                    frame["time"].update(elapsed_ms=9000, remaining_ms=171000)
+                self.assertEqual(self.observe(seat, frame), {
+                    "kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 14)],
+                }, mode)
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
