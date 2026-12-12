@@ -109,38 +109,6 @@ const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
     return target;
 }
 
-// Accept a small isolated hit while both towers have room for it. A
-// supporting unit or a compromised lane makes this a real defense again.
-bool isolated_cycle(const cr::Observation &obs) {
-    using namespace cr::cards;
-    if (obs.phase != "normal" || obs.remaining_ms.value_or(0) < 30000)
-        return false;
-    int towers = 0;
-    for (const auto &t : obs.towers)
-        if (t.owner == obs.owner && t.tower_kind != "king" && t.active.value_or(false) &&
-            t.hitpoints.value_or(0) >= 1800)
-            ++towers;
-    if (towers != 2)
-        return false;
-    int skeletons = 0, spirits = 0;
-    for (const auto &u : obs.entities) {
-        if (u.owner == obs.owner || !u.position || obs.own_y((*u.position)[1]) > 19000)
-            continue;
-        if (u.entity_kind == "building" || u.name == "Graveyard_rework")
-            return false;
-        if (u.entity_kind != "character")
-            continue;
-        if (u.name == Skeletons.stats.unit)
-            ++skeletons;
-        else if (u.name == IceSpirits.stats.unit || u.name == ElectroSpirit.stats.unit ||
-                 u.name == Heal.stats.unit || u.name == FireSpirits.stats.unit)
-            ++spirits;
-        else
-            return false;
-    }
-    return (skeletons > 0 && skeletons <= 3 && spirits == 0) || (!skeletons && spirits == 1);
-}
-
 std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs, double boundary) {
     const cr::Entity *threat = nullptr;
     double nearest = boundary;
@@ -154,8 +122,6 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
         }
     }
 
-    if (threat && isolated_cycle(obs))
-        return {nullptr, boundary};
     return {threat, nearest};
 }
 
@@ -378,6 +344,15 @@ cr::Action decide(const cr::Observation &obs) {
     const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
     const double idle = search ? combat::value(field, 16) : 0.;
+    std::optional<combat::Exchange> exchange;
+    if (search && threat && !active_siege && obs.phase == "normal" &&
+        obs.remaining_ms.value_or(0) > 20000 && !finish && !ability &&
+        std::ranges::none_of(obs.entities, [&](const auto &u) {
+            return u.owner != obs.owner && (u.name == "Graveyard_rework" ||
+                (u.entity_kind == "character" && !u.hitpoints && u.position &&
+                 obs.own_y((*u.position)[1]) < 17500));
+        }))
+        exchange.emplace(field);
     double best = 0;
     cr::Action action = cr::wait();
     const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
@@ -548,6 +523,8 @@ cr::Action decide(const cr::Observation &obs) {
             id != GoblinDrill.id) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
+                if (exchange && answers_threat)
+                    return exchange->bid(stats, id, x, y, cost, !troop);
                 const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
@@ -565,7 +542,14 @@ cr::Action decide(const cr::Observation &obs) {
                     }
                 }
             }
-            value += 1.25 * std::clamp(merit, -12.0, 12.0);
+            if (exchange && answers_threat) {
+                const double urgency = std::min(1., exchange->exposure / 650.);
+                const double surplus = std::max(0., elixir - 7.);
+                value = (value - 11.) * .5 + 11. * urgency + 1.2 * surplus +
+                        3. * std::clamp(merit, -3., 6.);
+            } else {
+                value += 1.25 * std::clamp(merit, -12., 12.);
+            }
         }
         if (value > best) {
             best = value;
