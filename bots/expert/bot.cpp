@@ -109,6 +109,38 @@ const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
     return target;
 }
 
+// Accept a small isolated hit while both towers have room for it. A
+// supporting unit or a compromised lane makes this a real defense again.
+bool isolated_cycle(const cr::Observation &obs) {
+    using namespace cr::cards;
+    if (obs.phase != "normal" || obs.remaining_ms.value_or(0) < 30000)
+        return false;
+    int towers = 0;
+    for (const auto &t : obs.towers)
+        if (t.owner == obs.owner && t.tower_kind != "king" && t.active.value_or(false) &&
+            t.hitpoints.value_or(0) >= 1800)
+            ++towers;
+    if (towers != 2)
+        return false;
+    int skeletons = 0, spirits = 0;
+    for (const auto &u : obs.entities) {
+        if (u.owner == obs.owner || !u.position || obs.own_y((*u.position)[1]) > 19000)
+            continue;
+        if (u.entity_kind == "building" || u.name == "Graveyard_rework")
+            return false;
+        if (u.entity_kind != "character")
+            continue;
+        if (u.name == Skeletons.stats.unit)
+            ++skeletons;
+        else if (u.name == IceSpirits.stats.unit || u.name == ElectroSpirit.stats.unit ||
+                 u.name == Heal.stats.unit || u.name == FireSpirits.stats.unit)
+            ++spirits;
+        else
+            return false;
+    }
+    return (skeletons > 0 && skeletons <= 3 && spirits == 0) || (!skeletons && spirits == 1);
+}
+
 std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs, double boundary) {
     const cr::Entity *threat = nullptr;
     double nearest = boundary;
@@ -122,6 +154,8 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
         }
     }
 
+    if (threat && isolated_cycle(obs))
+        return {nullptr, boundary};
     return {threat, nearest};
 }
 
@@ -343,10 +377,6 @@ cr::Action decide(const cr::Observation &obs) {
     // On crowded boards use the static rules to bound decision time.
     const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
-    if (search && immediate && threat && !finish && !ability && !active_siege &&
-        elixir < 6. && obs.phase == "normal" && obs.remaining_ms.value_or(0) > 20000 &&
-        combat::can_hold(obs, field))
-        return cr::wait();
     const double idle = search ? combat::value(field, 16) : 0.;
     double best = 0;
     cr::Action action = cr::wait();

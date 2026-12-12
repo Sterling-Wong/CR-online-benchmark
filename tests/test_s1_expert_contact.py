@@ -232,28 +232,26 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
                 self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
 
-    def test_save_the_cannon_only_with_a_safe_tower_and_known_runner_health(self):
+    def test_accept_isolated_chip_but_defend_supported_units_and_weak_towers(self):
         for seat in (0, 1):
-            col = 14 if seat else 3
-            source = visible(seat, elixir=3.)
-            source.update(tick=320, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=164000, elapsed_ms=16000)
+            x = 14500 if seat else 3500
+            source = visible(seat, elixir=4.)
+            source.update(tick=465, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=156750, elapsed_ms=23250)
             placement(source, seat, 0, 27000000, 3, [(9 if seat else 8, 10)])
-            for mode in ("fading", "full", "unknown", "critical"):
+            for mode in ("alone", "supported", "low", "evolved"):
                 frame = copy.deepcopy(source)
-                runner = unit(seat, False, 70, "HogRider", col * 1000 + 500, 11500, 125)
-                runner["max_hitpoints"] = 2711
-                if mode == "full":
-                    runner["hitpoints"] = 2711
-                if mode == "unknown":
-                    runner["hitpoints"] = None
-                if mode == "critical":
+                frame["entities"] = [unit(seat, False, 43, "IceSpirits", x, 10600, 343)]
+                if mode == "supported":
+                    frame["entities"].append(unit(seat, False, 44, "HogRider", x, 13400, 2400))
+                if mode == "low":
                     for tower in frame["towers"]:
-                        if tower["owner"] == seat and tower["position"][0] == col * 1000 + 500:
-                            tower["hitpoints"] = 400
-                frame["entities"] = [runner]
-                kind = "wait" if mode == "fading" else "play_card"
-                self.assertEqual(self.observe(seat, frame)["kind"], kind, mode)
+                        if tower["owner"] == seat and tower["position"][0] == x:
+                            tower["hitpoints"] = 300
+                if mode == "evolved":
+                    frame["entities"][0]["name"] = "IceSpirits_EV1"
+                expected = "wait" if mode == "alone" else "play_card"
+                self.assertEqual(self.observe(seat, frame)["kind"], expected, mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
