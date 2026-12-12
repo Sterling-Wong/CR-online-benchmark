@@ -177,27 +177,6 @@ class S1CppAnchorTests(unittest.TestCase):
                     {"kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 3)]},
                 ])
 
-    def test_captured_lane_shortcut_is_masked_and_symmetric(self):
-        for bot in self.binaries:
-            for seat in (0, 1):
-                for captured in ("princess_left", "princess_right"):
-                    with self.subTest(bot=bot, seat=seat, captured=captured):
-                        source = visible(seat, elixir=10.)
-                        source.update(tick=4920)
-                        source["players"][seat]["crowns"] = 1
-                        source["players"][1 - seat]["crowns"] = 1
-                        for tower in source["towers"]:
-                            if tower["tower_kind"] == captured:
-                                tower.update(active=False, hitpoints=0)
-                        inside, bridge = (8, 14) if captured == "princess_left" else (9, 3)
-                        placement(source, seat, 0, 26000014, 4, [(bridge, 14)])
-                        blocked = copy.deepcopy(source)
-                        placement(source, seat, 0, 26000014, 4, [(bridge, 14), (inside, 20)])
-                        for frame, x, row in ((blocked, bridge, 14), (source, inside, 20)):
-                            [action] = self.observe(bot, seat, frame)
-                            self.assertEqual(action, {"kind": "play_card", "hand_slot": 0,
-                                                      "target_grid": [x, grid_y(seat, row)]})
-
     def test_skill_needs_available_mask_and_cost(self):
         for bot in self.binaries:
             with self.subTest(bot=bot):

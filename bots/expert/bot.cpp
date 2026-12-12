@@ -402,17 +402,6 @@ cr::Action decide(const cr::Observation &obs) {
                 value = 7.5;
             }
         }
-        // The inside corner of a captured lane is closer to the remaining
-        // Princess than to the King. Only the current placement mask can open it.
-        const cr::Cell pocket{tower_x < 9. ? 9 : 8, obs.owner == 0 ? 20 : 11};
-        const bool shortcut = !threat && target->tower_kind != "king" && card->kind == Kind::troop &&
-                              id != Miner.id && obs.own_player().crowns > 0 &&
-                              obs.is_legal_cell(slot, pocket[0], pocket[1]);
-        if (shortcut && (elixir >= reserve || (stats.buildings_only.value_or(false) && elixir >= cost + 1.))) {
-            x = pocket[0] + .5;
-            y = 20.5;
-            value = std::max(value, 4. + (stats.buildings_only.value_or(false) ? 1.5 : 0.));
-        }
         const double response_elixir = elixir - cost + .6 * obs.elixir_multiplier.value_or(1.);
         if (immediate && cost >= 4. && response_elixir < 3. && !answers_threat)
             continue;
@@ -448,6 +437,12 @@ cr::Action decide(const cr::Observation &obs) {
                 }
             }
             value += 1.25 * std::clamp(merit, -12.0, 12.0);
+        }
+        // A tower or an existing defender may already cover this contact.
+        // Require a larger marginal gain to spend the last few elixir.
+        if (answers_threat && !finish && nearest > 6.) {
+            const double shortage = std::max(0., 4. - response_elixir);
+            value -= 3. + 1.55 * shortage + .55 * cost;
         }
         if (value > best) {
             best = value;

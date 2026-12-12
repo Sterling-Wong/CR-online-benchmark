@@ -542,16 +542,6 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                 }
                 continue;
             }
-            // Attack diagonally out of the captured lane. Score against the
-            // intended tower, even though the cell is across the centre line.
-            if (obs.own_player().crowns > 0 && push.enemy && push.enemy->tower_kind != "king") {
-                const cr::Cell corner{side ? 8 : 9, obs.owner == 0 ? 20 : 11};
-                if (obs.is_legal_cell(slot, corner[0], corner[1])) {
-                    const auto p = cell_position(obs, corner);
-                    const double tempo = stats.buildings_only.value_or(false) ? 2.5 : 1.7;
-                    add(corner, attack_value(board, ledger, *card, stats, side, elixir, cost, p) + tempo);
-                }
-            }
             if (id == ZapMachine.id || stats.ranked_hitpoints.value_or(0) > 3500) {
                 const Position back{x, 3.5};
                 if (const auto cell = nearest(obs, cells, back, 2.2))
