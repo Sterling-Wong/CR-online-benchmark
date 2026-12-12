@@ -100,6 +100,21 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [8, grid_y(seat, 20)],
                 })
 
+    def test_follow_the_open_lane_when_the_king_is_in_reach(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=7.)
+            source["players"][seat]["crowns"] = 1
+            for t in source["towers"]:
+                if t["owner"] != seat:
+                    if t["tower_kind"] == "princess_right":
+                        t.update(active=False, hitpoints=0)
+                    elif t["tower_kind"] == "king":
+                        t.update(hitpoints=2700)
+            placement(source, seat, 1, 26000000, 3, [(9, 20), (13, 20), (14, 14)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 1, "target_grid": [13, grid_y(seat, 20)],
+            })
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

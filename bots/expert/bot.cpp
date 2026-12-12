@@ -2,7 +2,7 @@
 #include "cards.hpp"
 #include "cr_arena.hpp"
 #include "forecast.hpp"
-#include "defense.hpp"
+#include "finish.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -311,6 +311,8 @@ cr::Action decide(const cr::Observation &obs) {
         });
     });
     if (!finish && !ability) {
+        if (auto strike = expert::exploit_open_lane(obs, incoming, elixir))
+            return *strike;
         if (incoming.lead && incoming.risk() > .58 && incoming.direct && incoming.eta <= 4.8)
             return expert::intercept(obs, incoming, elixir);
         if (obs.tick < 180 && obs.entities.empty() && memory.enemy_plays == 0 && elixir < 9.5 &&
