@@ -203,8 +203,7 @@ inline double next_swing(double due, double now, double period) {
 inline constexpr double finish_value = 1000.;
 
 inline std::optional<double> value(Field field, const Board& board, Deadline deadline,
-                                   int steps = local_steps, const Candidate* cast = nullptr,
-                                   double* tower_loss = nullptr) {
+                                   int steps = local_steps, const Candidate* cast = nullptr) {
     constexpr double interval = simulation_step;
     std::vector<double> damage(field.size());
     std::vector<bool> struck(cast ? field.size() : 0);
@@ -272,8 +271,6 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
                 crowns_lost[actor.own] = 3;
             else if (fell && board.obs.phase == "overtime")
                 crowns_lost[actor.own] = std::min(3, crowns_lost[actor.own] + 1);
-            if (tower_loss && actor.tower && actor.own && actor.health > 0.)
-                *tower_loss += std::min(actor.health, damage[i]);
             actor.health -= damage[i];
         }
         if (crowns_lost[0] || crowns_lost[1]) {
@@ -626,73 +623,5 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
         }
     }
     return decision;
-}
-// Compare the cost of a response with actual projected tower damage saved.
-// A surviving defender has counterpush value, but cannot by itself justify a
-// rescue. A partially searched set must not overrule the regular search.
-inline std::optional<cr::Action> intercept(const Board& board, const std::vector<Candidate>& actions,
-                                           Deadline deadline) {
-    const auto& obs = board.obs;
-    if (board.units.size() > 16 || actions.empty() || actions.front().score >= 90. ||
-        !actions.front().card || obs.phase == "overtime")
-        return std::nullopt;
-    const Unit* lead = nullptr;
-    for (const auto& side : board.lanes) {
-        const auto* enemy = side.threat;
-        if (!enemy || !enemy->stats || enemy->point.y < 7. || enemy->point.y > 18. ||
-            !enemy->stats->buildings_only.value_or(false))
-            continue;
-        if (!lead || lead->point.y > enemy->point.y)
-            lead = enemy;
-    }
-    if (!lead)
-        return std::nullopt;
-    const auto initial = observe(board);
-    double idle_loss = 0.;
-    const auto idle = value(initial, board, deadline, local_steps, nullptr, &idle_loss);
-    if (!idle || idle_loss < 230. || std::abs(*idle) == finish_value)
-        return std::nullopt;
-    const int side = lane(lead->point);
-    double best = 0.;
-    std::optional<cr::Action> result;
-    std::array<bool, cr::hand_size> seen{};
-    for (const auto& move : actions) {
-        if (!move.card || remote(move.card->id) || move.card->kind == Kind::spell ||
-            move.stats->buildings_only.value_or(false))
-            continue;
-        const auto& play = std::get<cr::Play>(move.action);
-        const bool building = move.card->kind == Kind::building;
-        if (seen[play.slot] || (!building && lead->flying && !move.stats->targets_air.value_or(false)))
-            continue;
-        seen[play.slot] = true;
-        // The centre pull and lane intercept are common replies to bridge
-        // pressure. The third choice keeps the original tactical placement.
-        const int inner = side ? 9 : 8, flank = side ? 15 : 2;
-        const std::array cells{cr::Cell{inner, obs.own_row(9)},
-                               cr::Cell{building ? inner : flank, obs.own_row(building ? 13 : 10)},
-                               play.cell};
-        for (auto it = cells.begin(); it != cells.end(); ++it) {
-            if (!obs.is_legal_cell(play.slot, (*it)[0], (*it)[1]) ||
-                std::find(cells.begin(), it, *it) != it)
-                continue;
-            auto reply = move;
-            reply.point = cell_position(obs, *it);
-            auto field = initial;
-            s1::forecast::apply(field, reply);
-            double loss = 0.;
-            const auto score = value(std::move(field), board, deadline, local_steps, nullptr, &loss);
-            if (!score)
-                return std::nullopt;
-            const double saved = idle_loss - loss;
-            if (saved < 180. || *score <= -finish_value)
-                continue;
-            const double merit = saved / 155. + .35 * std::clamp(*score - *idle, -6., 6.) - move.cost;
-            if (merit > best) {
-                best = merit;
-                result = cr::play(play.slot, (*it)[0], (*it)[1]);
-            }
-        }
-    }
-    return result;
 }
 }  // namespace s1::forecast

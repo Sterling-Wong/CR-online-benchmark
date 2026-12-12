@@ -11,6 +11,8 @@ using cr::cards::Stats;
 struct Fighter {
     double x, y, health, max_health, damage_per_second, range, speed, min_range, value;
     bool friendly, flying, air, ground, only_buildings, splash, building, tower, king;
+    double ready = 0.;
+    int target = -1;
 };
 using Field = std::vector<Fighter>;
 struct Profile {
@@ -47,7 +49,7 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
                                         std::max(500, s->hit_speed_ms.value_or(1200));
         u.range = s->range.value_or(1250) / 1000.;
         u.min_range = s->minimum_range.value_or(0) / 1000.;
-        u.speed = std::clamp(s->move_speed.value_or(60) / 60., .4, 2.3);
+        u.speed = std::clamp(s->move_speed.value_or(60) / 50., .4, 3.);
         u.flying = s->flying.value_or(false);
         u.air = s->targets_air.value_or(false);
         u.ground = s->targets_ground.value_or(true);
@@ -83,19 +85,22 @@ inline Field observe(const cr::Observation &o) {
                                   *e.hitpoints + e.shield.value_or(0),
                                   e.max_hitpoints.value_or(*e.hitpoints) + e.shield.value_or(0), v,
                                   e.owner == o.owner, e.entity_kind == "building"));
+            if (e.deployment_runtime)
+                field.back().ready = e.deployment_runtime->remaining_native_ms.value_or(0) / 1000.;
         }
     return field;
 }
 // Each interval moves pieces toward actor legal opposing target, then applies
 // simultaneous damage. Ground units cross the river through actor bridge.
-inline double value(Field field, int steps) {
-    const double interval = .7;
+inline void advance(Field &field, int steps, double interval) {
+    std::vector<std::array<double, 2>> destinations(field.size());
     std::vector<double> damage(field.size());
     for (int step = 0; step < steps; ++step) {
         std::fill(damage.begin(), damage.end(), 0.);
         for (std::size_t index = 0; index < field.size(); ++index) {
             auto &actor = field[index];
-            if (actor.health <= 0)
+            destinations[index] = {actor.x, actor.y};
+            if (actor.health <= 0 || actor.ready > .001)
                 continue;
             int best = -1;
             double nearest_distance = 100, actual = 0;
@@ -109,6 +114,14 @@ inline double value(Field field, int steps) {
                              distance = std::sqrt(dx * dx + dy * dy);
                 if (!target.building && distance > std::max(actor.range + 1., 5.3))
                     continue;
+                // Preserve a contact until it is lost rather than switching
+                // targets every time a closer unit appears.
+                if (actor.target == static_cast<int>(candidate) && distance >= actor.min_range &&
+                    distance <= actor.range + (target.building ? 1.05 : .35)) {
+                    best = actor.target;
+                    actual = distance;
+                    break;
+                }
                 if ((actor.speed == 0 && (distance > actor.range + .7 || distance < actor.min_range)) ||
                     distance >= nearest_distance)
                     continue;
@@ -116,10 +129,12 @@ inline double value(Field field, int steps) {
                 actual = distance;
                 best = static_cast<int>(candidate);
             }
+            actor.target = -1;
             if (best < 0)
                 continue;
             const auto &target = field[best];
             if (actual <= actor.range + (target.building ? 1.05 : .35) && actual >= actor.min_range) {
+                actor.target = best;
                 damage[best] += actor.damage_per_second * interval;
                 if (actor.splash)
                     for (std::size_t candidate = 0; candidate < field.size(); ++candidate) {
@@ -139,13 +154,20 @@ inline double value(Field field, int steps) {
                 const double dx = target_x - actor.x, dy = target_y - actor.y,
                              d = std::max(.01, std::hypot(dx, dy)),
                              move = std::min(d, interval * actor.speed);
-                actor.x += dx / d * move;
-                actor.y += dy / d * move;
+                destinations[index] = {actor.x + dx / d * move, actor.y + dy / d * move};
             }
         }
-        for (std::size_t index = 0; index < field.size(); ++index)
-            field[index].health -= damage[index];
+        for (std::size_t index = 0; index < field.size(); ++index) {
+            auto &u = field[index];
+            u.health -= damage[index];
+            u.x = destinations[index][0];
+            u.y = destinations[index][1];
+            u.ready = std::max(0., u.ready - interval);
+        }
     }
+}
+inline double value(Field field, int steps) {
+    advance(field, steps, .5);
     double score = 0;
     for (const auto &actor : field) {
         double v = 0;
@@ -166,8 +188,9 @@ inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double 
     const int count = std::clamp(s.count.value_or(1), 1, 5);
     const double health = 4.1 * s.base_hitpoints.value_or(175);
     for (int index = 0; index < count; ++index) {
-        auto actor = piece(&s, x + (index % 3 - 1) * .48, y - (index / 3) * .54, health, health,
+        auto actor = piece(&s, x + (count == 1 ? 0 : index % 3 - 1) * .48, y - (index / 3) * .54, health, health,
                            cost / count, true, building);
+        actor.ready = (id == cr::cards::Golem.id ? 3. : 1.) + .1 * index;
         if (id == cr::cards::ZapMachine.id)
             actor.damage_per_second = 410.;
         if (id == cr::cards::InfernoTower.id || id == cr::cards::InfernoDragon.id)
