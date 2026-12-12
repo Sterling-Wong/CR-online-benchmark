@@ -201,6 +201,19 @@ class ExpertContactTests(unittest.TestCase):
                     expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 13)]}
                     self.assertEqual(self.observe(seat, frame), expected if mode == "approach" else {"kind": "wait"}, mode)
 
+    def test_diversion_compares_radius_and_cost_of_a_moving_screen(self):
+        for seat in (0, 1):
+            for card, cost, col in ((26000003, 5, 9), (26000036, 4, 9), (26000058, 2, 8)):
+                src = visible(seat, elixir=cost + 2.)
+                src.update(tick=245, phase="normal", events=[])
+                src["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+                src["entities"] = [unit(seat, False, 67, "MiniPekka", 3500, 15200, 1900)]
+                placement(src, seat, 0, card, cost, [(8, 13), (9, 13)])
+                self.assertEqual(self.observe(seat, src), {
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 13)]})
+                src["action_mask"]["reasons"]["effective_elixir"] -= .5
+                self.assertEqual(self.observe(seat, src), {"kind": "wait"})
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

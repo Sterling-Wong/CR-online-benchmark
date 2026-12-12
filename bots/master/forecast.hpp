@@ -490,26 +490,6 @@ inline bool apply(Field& field, const Candidate& candidate) {
     return true;
 }
 
-// A reply in the previous exchange is plausible only after it cycles
-// and the estimated budget can pay for it. Mirror the observed placement
-// with the attack lane, leaving the player's actual hand unknown.
-inline std::optional<ReplyBook::Reply> repeated_reply(const Ledger& ledger, const Candidate& candidate) {
-    if (candidate.point.y < 12.)
-        return std::nullopt;
-    auto it = ledger.replies.history.find(candidate.card->id);
-    if (it == ledger.replies.history.end())
-        return std::nullopt;
-    auto record = it->second;
-    const auto* c = find(record.id);
-    if (!c || ledger.out_of_cycle(record.id) || c->base_cost > ledger.upper + 1. ||
-        (candidate.stats->flying.value_or(false) && c->kind != Kind::building &&
-         !c->stats.targets_air.value_or(false)))
-        return std::nullopt;
-    if (lane(candidate.point))
-        record.point.x = 18. - record.point.x;
-    return record;
-}
-
 inline const Card* observed_reply(const Ledger& ledger, const Candidate& candidate) {
     if (!candidate.stats->buildings_only.value_or(false) && !siege(candidate.card->id) &&
         candidate.point.y < 12.)
@@ -733,24 +713,21 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                     if (const auto planned = supported_advance(initial, with_play, board, candidate, follow_up, deadline))
                         gain += .40 * std::max(0., *planned - gain);
                 }
-                const auto repeat = cast ? std::nullopt : repeated_reply(ledger, candidate);
-                const auto* reply = repeat ? find(repeat->id) : cast ? nullptr : observed_reply(ledger, candidate);
+                const auto* reply = candidate.spell_damage <= 0. ? observed_reply(ledger, candidate) : nullptr;
                 const bool hypothetical = !reply && !cast && !board.late &&
                     !board.lanes[0].threat && !board.lanes[1].threat;
                 if (hypothetical)
                     reply = unseen_reply(ledger, candidate);
                 if (reply && gain > 0.) {
                     const double y = std::clamp(candidate.point.y + 4.8, 18.5, 24.);
-                    const Position p = repeat ? repeat->point : hypothetical ?
-                        intercept_point(*reply, candidate.point) : Position{candidate.point.x, y};
-                    const double reaction = repeat ? repeat->elapsed / 20. : .7;
+                    const Position p = hypothetical ? intercept_point(*reply, candidate.point) : Position{candidate.point.x, y};
                     // Subtract the reply's value in the waiting line as well.
                     auto idle_reply = initial;
                     auto play_reply = with_play;
                     for (auto* field : {&idle_reply, &play_reply})
                         deploy(*field, reply->stats, reply->id, p, reply->base_cost, false,
-                               reply->kind == Kind::building, reaction + deployment_time(reply->id),
-                               reaction + queue_seconds);
+                               reply->kind == Kind::building, .7 + deployment_time(reply->id),
+                               .7 + queue_seconds);
                     const auto defended = value(play_reply, board, deadline);
                     const auto idle_defended = value(idle_reply, board, deadline);
                     if (!defended || !idle_defended)

@@ -71,10 +71,21 @@ inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {
 // Estimate the crossing at order execution, before the decoy can move.
 inline std::optional<cr::Action> draw_across(const cr::Observation& obs) {
     int slot = -1;
+    double radius = 0.;
+    double cheapest = 10.;
     for (int i = 0; i < cr::hand_size; ++i) {
         auto c = option(obs, i);
-        if (c && c->card->id == IceGolemite.id)
-            slot = i;
+        if (!c || c->cost >= cheapest)
+            continue;
+        const auto id = c->card->id;
+        if (id != IceGolemite.id && id != Giant.id && id != BattleRam.id && id != Wallbreakers.id)
+            continue;
+        // Save a cheap follow-up when the moving screen is also our win condition.
+        if (id != IceGolemite.id && obs.effective_elixir.value_or(0.) - c->cost < 2.)
+            continue;
+        cheapest = c->cost;
+        slot = i;
+        radius = id == IceGolemite.id ? .7 : id == Wallbreakers.id ? .4 : .75;
     }
     if (slot < 0)
         return std::nullopt;
@@ -114,7 +125,7 @@ inline std::optional<cr::Action> draw_across(const cr::Observation& obs) {
         const int cx = right ? 17 - col : col;
         const int row = std::clamp(int(y), 11, 14);
         const double distance = std::hypot(cx + .5 - x, row + .5 - y);
-        if (distance < std::min(sight + .7, to_tower - .4) &&
+        if (distance < std::min(sight + radius, to_tower - .4) &&
             obs.is_legal_cell(slot, cx, obs.own_row(row)))
             return cr::play(slot, cx, obs.own_row(row));
     }

@@ -73,38 +73,6 @@ cr::Action decide(const cr::Observation& obs) {
 
     Ledger opening;
     Candidate rush{cr::play(0, 1, 14), &HogRider, &HogRider.stats, {1.5, 14.5}, 3., 4.};
-    for (int owner : {0, 1}) {
-        auto events = obs;
-        events.owner = owner;
-        events.tick = 150;
-        auto play = [owner](int seq, int tick, int who, cr::Id card, int x, int y) {
-            return cr::Event{seq, tick, who, "action_executed", card, std::nullopt,
-                             cr::Point{x, owner ? 32000-y : y}, cr::Json(cr::Json::Object{})};
-        };
-        Ledger memory;
-        events.events = {play(1, 100, owner, HogRider.id, 16500, 14500),
-                         play(2, 125, 1-owner, Knight.id, 3500, 22500),
-                         play(3, 145, 1-owner, Cannon.id, 9500, 22500)};
-        memory.update(events);
-        memory.update(events);
-        assert(memory.plays == 2 && memory.replies.history.size() == 1);
-        assert(!repeated_reply(memory, rush));
-        memory.plays += 4;
-        memory.upper = 1.;
-        assert(!repeated_reply(memory, rush));
-        memory.upper = 6.;
-        const auto counter = repeated_reply(memory, rush);
-        assert(counter && counter->id == Cannon.id && counter->elapsed == 45);
-        assert(counter->point.x == 8.5 && counter->point.y == 22.5);
-        auto same_lane = rush;
-        same_lane.point.x = 16.5;
-        assert(repeated_reply(memory, same_lane)->point.x == 9.5);
-        events.tick = 400;
-        events.events = {play(4, 200, owner, RoyalHogs.id, 2500, 14500),
-                         play(5, 400, 1-owner, Knight.id, 2500, 21500)};
-        memory.update(events);
-        assert(!memory.replies.history.contains(RoyalHogs.id));
-    }
     assert(unseen_reply(opening, rush) == &Cannon && opening.seen.empty());
     assert(intercept_point(Cannon, rush.point).x == 8.5);
     assert(intercept_point(Cannon, {16.5, 14.5}).x == 9.5);
