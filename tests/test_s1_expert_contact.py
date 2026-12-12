@@ -38,6 +38,36 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_reserve_and_recheck_the_second_slot_before_joining_a_miner(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            first = visible(seat, elixir=8.)
+            first.update(tick=245, phase="normal", events=[])
+            first["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            outer, bridge = (16, 14) if seat else (1, 3)
+            placement(first, seat, 0, 26000032, 3, [(outer, 26)])
+            placement(first, seat, 1, 26000058, 2, [(bridge, 14)])
+            joined = copy.deepcopy(first)
+            joined["tick"] += 5
+            joined["pending_actions"].append({
+                "requested_tick": 245, "expected_execution_tick": 265, "status": "queued",
+                "action": {"owner": seat, "kind": "play_card", "hand_slot": 0,
+                           "target_grid": [outer, grid_y(seat, 26)], "card_id": 26000032},
+            })
+            joined["action_mask"]["reasons"].update(effective_elixir=5., reserved_elixir=3.)
+            expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [outer, grid_y(seat, 26)]}
+            follow = {"kind": "play_card", "hand_slot": 1, "target_grid": [bridge, grid_y(seat, 14)]}
+            blocked = copy.deepcopy(joined)
+            blocked["action_mask"]["reasons"]["effective_elixir"] = 1.5
+            threatened = copy.deepcopy(joined)
+            threatened["entities"] = [unit(seat, False, 33, "HogRider", 14500, 14000, 2400)]
+            masked = copy.deepcopy(joined)
+            placement(masked, seat, 1, 26000058, 2, [(bridge, 12)])
+            for frame in [joined, threatened, blocked, masked]:
+                actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
+                self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
+
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
@@ -63,101 +93,6 @@ class ExpertContactTests(unittest.TestCase):
                 self.assertEqual(self.observe(seat, source), {
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
-
-    def test_reserve_then_pull_before_the_fast_unit_crosses(self):
-        for seat in (0, 1):
-            with self.subTest(seat=seat):
-                source = visible(seat, elixir=8.)
-                source.update(tick=120, phase="normal", events=[])
-                source["time"].update(remaining_ms=174000, elapsed_ms=6000, elixir_multiplier=1)
-                placement(source, seat, 0, 26000009, 8, [(3, 3)])
-                placement(source, seat, 1, 27000000, 3, [(7, 10), (10, 10)])
-                self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-
-                source["tick"] += 5
-                source["entities"] = [unit(seat, False, 11, "HogRider", 3500, 17200, 2711),
-                                      unit(seat, False, 12, "Skeleton", 14500, 9000, 130)]
-                self.assertEqual(self.observe(seat, source), {
-                    "kind": "play_card", "hand_slot": 1, "target_grid": [7, grid_y(seat, 10)],
-                })
-
-    def test_support_a_survivor_then_use_the_open_pocket(self):
-        for seat in (0, 1):
-            with self.subTest(seat=seat):
-                source = visible(seat, elixir=6.)
-                source["entities"] = [unit(seat, True, 20, "Knight", 14500, 15000, 2200)]
-                placement(source, seat, 1, 26000014, 4, [(3, 14), (14, 14)])
-                self.assertEqual(self.observe(seat, source), {
-                    "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 14)],
-                })
-
-                source["players"][seat]["crowns"] = 1
-                for t in source["towers"]:
-                    if t["owner"] != seat and t["tower_kind"] == "princess_left":
-                        t.update(active=False, hitpoints=0)
-                placement(source, seat, 1, 26000014, 4, [(8, 20), (14, 14)])
-                self.assertEqual(self.observe(seat, source), {
-                    "kind": "play_card", "hand_slot": 1, "target_grid": [8, grid_y(seat, 20)],
-                })
-
-    def test_follow_the_open_lane_when_the_king_is_in_reach(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=7.)
-            source["players"][seat]["crowns"] = 1
-            for t in source["towers"]:
-                if t["owner"] != seat:
-                    if t["tower_kind"] == "princess_right":
-                        t.update(active=False, hitpoints=0)
-                    elif t["tower_kind"] == "king":
-                        t.update(hitpoints=2700)
-            placement(source, seat, 1, 26000000, 3, [(9, 20), (13, 20), (14, 14)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 1, "target_grid": [13, grid_y(seat, 20)],
-            })
-
-            # CRForge can remove the destroyed tower row altogether.
-            source["towers"] = [t for t in source["towers"] if t["active"]]
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 1, "target_grid": [13, grid_y(seat, 20)],
-            })
-
-    def test_stage_slow_tank_and_release_support_when_it_advances(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=9.8)
-            source.update(tick=225, phase="normal", events=[])
-            source["time"].update(remaining_ms=168750, elapsed_ms=11250, elixir_multiplier=1)
-            source["players"][seat]["deck"] = [26000009, 26000013, 26000018, 26000048,
-                                               26000043, 26000087, 28000001, 28000008]
-            col = 9 if seat else 8
-            placement(source, seat, 0, 26000009, 8, [(col, 0), (3, 14), (14, 14)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 0)],
-            })
-            source["action_mask"]["hand_slots"][0] = False
-            source["action_mask"]["reasons"]["effective_elixir"] = 6.
-            source["entities"] = [unit(seat, True, 21, "Golem", 3500, 6100, 8180)]
-            placement(source, seat, 2, 26000048, 4, [(3, 10), (14, 10)])
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            source["entities"] = [unit(seat, True, 21, "Golem", 3500, 11500, 8180)]
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 2, "target_grid": [3, grid_y(seat, 10)],
-            })
-
-    def test_cycle_through_one_elixir_card_without_exposing_the_cannon(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=6.)
-            source.update(tick=240, phase="normal", events=[])
-            source["time"].update(remaining_ms=168000, elapsed_ms=12000, elixir_multiplier=1)
-            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                               27000000, 28000000, 28000011, 26000038]
-            col = 14 if seat else 3
-            placement(source, seat, 0, 27000000, 3, [(8, 9)])
-            placement(source, seat, 2, 26000030, 1, [(col, 14)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 2, "target_grid": [col, grid_y(seat, 14)],
-            })
-            source["action_mask"]["reasons"]["effective_elixir"] = 3.
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
