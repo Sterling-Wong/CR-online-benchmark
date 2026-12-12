@@ -232,21 +232,6 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
                 self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
 
-    def test_price_a_second_defender_against_the_existing_screen(self):
-        for seat in (0, 1):
-            col = 14 if seat else 3
-            source = visible(seat, elixir=4.)
-            source.update(tick=320, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=164000, elapsed_ms=16000)
-            source["players"][seat]["deck"] = [26000000, 26000014, 26000018, 26000022,
-                                                26000003, 26000006, 28000001, 28000008]
-            placement(source, seat, 0, 26000014, 4, [(col, 7)])
-            x = col * 1000 + 500
-            source["entities"] = [unit(seat, False, 70, "Knight", x, 11500, 1800)]
-            self.assertEqual(self.observe(seat, source)["kind"], "play_card")
-            source["entities"].append(unit(seat, True, 71, "MiniPekka", x, 9700, 2000))
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

@@ -167,8 +167,9 @@ inline double value(Field field, int steps) {
     }
     return score;
 }
-inline void deploy(Field &field, const Stats &s, cr::Id id, double x, double y, double cost,
-                   bool building) {
+inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
+                       bool building, int steps, double idle) {
+    Field field = snapshot;
     const int count = std::clamp(s.count.value_or(1), 1, 5);
     const double health = 4.1 * s.base_hitpoints.value_or(175);
     for (int index = 0; index < count; ++index) {
@@ -180,54 +181,6 @@ inline void deploy(Field &field, const Stats &s, cr::Id id, double x, double y, 
             actor.damage_per_second = 435.;
         field.push_back(actor);
     }
-}
-inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
-                       bool building, int steps, double idle) {
-    Field field = snapshot;
-    deploy(field, s, id, x, y, cost, building);
     return value(std::move(field), steps) - idle - cost * 2.12;
 }
-
-// Put the unspent card, the tower damage avoided and the survivors of
-// the first engagement on the same elixir scale. A building cannot cross
-// the bridge, so give it less credit for surviving the exchange.
-struct Exchange {
-    Field arrival;
-    double baseline = 0., exposure = 0.;
-
-    static double equity(const Field &field) {
-        double result = 0.;
-        for (const auto &u : field) {
-            if (u.health <= 0.)
-                continue;
-            if (u.tower) {
-                if (u.friendly)
-                    result += u.health / 235. + (u.king ? 40. : 12.);
-                continue;
-            }
-            const double fraction = std::min(1., u.health / std::max(1., u.max_health));
-            result += (u.friendly ? 1. : -1.) * u.value * (.25 + .75 * fraction) *
-                      (u.building ? .4 : 1.);
-        }
-        return result;
-    }
-
-    explicit Exchange(const Field &field) : arrival(field) {
-        // The command must go through the queue before it can absorb hits.
-        advance(arrival, 2);
-        auto idle = arrival;
-        advance(idle, 6);
-        baseline = equity(idle);
-        for (std::size_t i = 0; i < field.size(); ++i)
-            if (field[i].friendly && field[i].tower)
-                exposure += field[i].health - std::max(0., idle[i].health);
-    }
-
-    double bid(const Stats &stats, cr::Id id, double x, double y, double cost) const {
-        auto with = arrival;
-        deploy(with, stats, id, x, y, cost, false);
-        advance(with, 6);
-        return equity(with) - baseline - cost;
-    }
-};
 } // namespace combat

@@ -344,21 +344,6 @@ cr::Action decide(const cr::Observation &obs) {
     const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
     const double idle = search ? combat::value(field, 16) : 0.;
-    // Without a stationary pull, value the units left for the return
-    // trip. In a building rotation preserve the longer contact estimate.
-    const bool stationary = std::ranges::any_of(deck, [](cr::Id id) {
-        const auto* c = find(id);
-        return c && c->kind == Kind::building && id != GoblinDrill.id;
-    });
-    std::optional<combat::Exchange> exchange;
-    if (!stationary && search && threat && !active_siege && obs.phase == "normal" &&
-        obs.remaining_ms.value_or(0) > 20000 && !finish && !ability &&
-        std::ranges::none_of(obs.entities, [&](const auto &u) {
-            return u.owner != obs.owner && (u.name == "Graveyard_rework" ||
-                (u.entity_kind == "character" && !u.hitpoints && u.position &&
-                 obs.own_y((*u.position)[1]) < 17500));
-        }))
-        exchange.emplace(field);
     double best = 0;
     cr::Action action = cr::wait();
     const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
@@ -529,8 +514,6 @@ cr::Action decide(const cr::Observation &obs) {
             id != GoblinDrill.id) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
-                if (exchange && answers_threat && troop)
-                    return exchange->bid(stats, id, x, y, cost);
                 const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
@@ -548,14 +531,7 @@ cr::Action decide(const cr::Observation &obs) {
                     }
                 }
             }
-            if (exchange && answers_threat && troop) {
-                const double urgency = std::min(1., exchange->exposure / 650.);
-                const double surplus = std::max(0., elixir - 7.);
-                value = (value - 11.) * .5 + 11. * urgency + 1.2 * surplus +
-                        3. * std::clamp(merit, -3., 6.);
-            } else {
-                value += 1.25 * std::clamp(merit, -12., 12.);
-            }
+            value += 1.25 * std::clamp(merit, -12.0, 12.0);
         }
         if (value > best) {
             best = value;
