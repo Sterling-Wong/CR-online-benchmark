@@ -94,6 +94,26 @@ cr::Action decide(const cr::Observation& obs) {
     assert(body.health == 1145. && body.delay == 3.5);
     assert(!can_hit(tower, body, 2.4) && can_hit(tower, body, 2.5));
 
+    Candidate quake{cr::play(0, 5, 23), &Earthquake, &Earthquake.stats, {5.5, 23.5}, 0., 3.,
+                    spell_damage(Earthquake, Earthquake.stats)};
+    auto crown = tower;
+    crown.tower = true;
+    Field targets{crown, piece(&Cannon.stats, {8.5, 22.5}, 1316., 1316., 3., false, true, 0.),
+                  piece(&Knight.stats, {7.5, 24.5}, 2100., 2822., 3., false, false, 0.)};
+    std::vector<double> losses(3);
+    std::vector<bool> hit(3);
+    for (int step = 0; step < 14; ++step) {
+        if (step == 5)
+            targets[2].point.y = 16.;
+        apply_spell_damage(quake, targets, losses, hit, step * simulation_step);
+        if (step == 3)
+            assert(losses[1] == 0.);
+        if (step == 4)
+            assert(losses[1] == 455.);
+    }
+    assert(losses[0] == Earthquake.ranked_crown_damage);
+    assert(losses[1] == 1365. && losses[2] == 130.);
+
     Field recruits;
     deploy(recruits, RoyalRecruits.stats, RoyalRecruits.id, {7.5, 13.5}, 7., true, false,
            deployment_time(RoyalRecruits.id), queue_seconds);

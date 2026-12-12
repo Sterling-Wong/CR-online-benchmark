@@ -161,8 +161,17 @@ inline void apply_spell_damage(const Candidate& cast, const Field& field, std::v
             const double edge = target.tower ? 1.5 : .35;
             starts += std::max(0., target.point.y - cast.point.y - .6 - edge) / 4.;
         }
-        const double dealt = target.tower ? card.ranked_crown_damage : cast.spell_damage;
-        if (card.id == Poison.id) {
+        const double dealt = target.tower ? card.ranked_crown_damage
+                                          : unit_damage(card, cast.spell_damage, target.building);
+        if (card.id == Earthquake.id) {
+            // The three one-second pulses can catch different targets.
+            // Use half-open intervals to count a boundary hit exactly once.
+            for (int pulse = 1; pulse <= 3; ++pulse) {
+                const double at = queue_seconds + pulse;
+                if (time + 1e-6 < at && time + simulation_step + 1e-6 >= at)
+                    damage[i] += dealt / 3.;
+            }
+        } else if (card.id == Poison.id) {
             const double before = std::clamp(time - starts, 0., 8.);
             const double after = std::clamp(time + simulation_step - starts, 0., 8.);
             damage[i] += dealt * ((after - before) / 8.);

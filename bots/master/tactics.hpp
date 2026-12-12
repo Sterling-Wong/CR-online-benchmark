@@ -253,12 +253,16 @@ inline double spell_damage(const Card& card, const Stats& stats) {
     if (card.id == Poison.id)
         return 750.;
     if (card.id == Earthquake.id)
-        return 355.;
+        return 3. * 130.;
     if (card.id == Tornado.id)
         return 130.;
     if (card.id == Rage.id)
         return 190.;
     return stats.ranked_damage.value_or(0) * std::clamp(stats.damage_waves.value_or(1), 1, 3);
+}
+
+inline double unit_damage(const Card& card, double damage, bool building) {
+    return card.id == Earthquake.id && building ? 3.5 * damage : damage;
 }
 
 inline bool spell_hits(const Card& card, Position point, Position target, double radius, double padding = 0.) {
@@ -293,7 +297,8 @@ inline double spell_score(const Board& board, const Ledger& ledger, const Card& 
             (unit.flying && !stats.targets_air.value_or(card.id == Rage.id)) ||
             !spell_hits(card, point, card.id == BarbLog.id ? barrel_target(unit) : unit.point, radius))
             continue;
-        const double damage_fraction = std::min(1., damage / unit.health);
+        const bool building = unit.entity->entity_kind == "building";
+        const double damage_fraction = std::min(1., unit_damage(card, damage, building) / unit.health);
         value += std::min(3.5, unit.material) * damage_fraction * (unit.point.y < 15. ? 2.7 : 1.85);
         if (unit.health > 500.)
             ++stronger_targets;

@@ -22,7 +22,7 @@ inline double damage(cr::Id id, const Stats& stats) {
     if (id == Poison.id)
         return 750.;
     if (id == Earthquake.id)
-        return 3. * 130.;
+        return 355.;
     return stats.ranked_damage.value_or(0) * std::clamp(stats.damage_waves.value_or(1), 1, 3);
 }
 
@@ -97,10 +97,7 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
             if (!contact(card.id, x, y, unit, radius))
                 continue;
             const double landing = (card.id == Poison.id && !unit.stationary) ? .52 : 1.;
-            // Earthquake has three pulses. Non-crown buildings take
-            // 350% of each hit, with crown damage handled separately.
-            const double scale = card.id == Earthquake.id && unit.stationary ? 3.5 : 1.;
-            const double fraction = std::min(1., direct * scale * landing / unit.health);
+            const double fraction = std::min(1., direct * landing / unit.health);
             // Intercepting a fast building target before its first hit matters
             // more than clipping a support unit still across the river.
             const double ground_defense = unit.urgent ? 3.2 : unit.y < 12. ? 1.45 : unit.y < 17. ? 1.18 : .86;

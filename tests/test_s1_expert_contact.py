@@ -120,21 +120,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
-    def test_earthquake_prices_a_building_separately_from_troops(self):
-        for seat in (0, 1):
-            obs = visible(seat, elixir=4.)
-            obs.update(tick=240, phase="normal", events=[])
-            obs["time"].update(elixir_multiplier=1, remaining_ms=168000, elapsed_ms=12000)
-            placement(obs, seat, 0, 28000014, 3, [(5, 23), (7, 21)])
-            target = unit(seat, False, 52, "Cannon", 8500, 22500, 1290)
-            target["entity_kind"] = "building"
-            obs["entities"] = [target]
-            self.assertEqual(self.observe(seat, obs), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [5, grid_y(seat, 23)],
-            })
-            obs["entities"] = [unit(seat, False, 52, "Knight", 8500, 22500, 1290)]
-            self.assertEqual(self.observe(seat, obs), {"kind": "wait"})
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
