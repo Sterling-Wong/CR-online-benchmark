@@ -190,6 +190,48 @@ std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
     return {cluster, cluster_score};
 }
 
+// A building has to pull before the runner commits to the tower. Once a
+// defender is in place, let the normal search judge any additional spend.
+std::optional<cr::Action> bridge_pull(const cr::Observation& obs) {
+    using namespace cr::cards;
+    for (const auto& runner : obs.entities) {
+        if (runner.owner == obs.owner || !runner.position || runner.entity_kind != "character")
+            continue;
+        const auto* stats = combat::profile(runner.name).stats;
+        if (!stats || !stats->buildings_only.value_or(false) || stats->move_speed.value_or(0) < 90 ||
+            stats->flying.value_or(false) || stats->ranked_hitpoints.value_or(0) < 1000)
+            continue;
+        const auto [x, y] = *runner.position;
+        if (obs.own_y(y) < 13000 || obs.own_y(y) > 17500)
+            continue;
+        const bool right = x > 9000;
+        for (const auto& u : obs.entities) {
+            if (!u.position || obs.own_y((*u.position)[1]) >= 16000)
+                continue;
+            if (u.owner == obs.owner && (u.entity_kind == "building" ||
+                (u.entity_kind == "character" && ((*u.position)[0] > 9000) == right)))
+                return std::nullopt;
+            if (u.owner != obs.owner && u.entity_kind == "character" && obs.own_y((*u.position)[1]) < 12000)
+                return std::nullopt;
+        }
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            const auto& p = obs.placements[slot];
+            if (!p || !obs.hand_slots[slot])
+                continue;
+            const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+            if (id != Cannon.id && id != Tesla.id && id != BombTower.id)
+                continue;
+            if (p->effective_cost.value_or(find(id)->base_cost) > obs.effective_elixir.value_or(0.))
+                continue;
+            const int col = right ? 9 : 8;
+            const int row = obs.own_row(id == Tesla.id ? 10 : 9);
+            if (obs.is_legal_cell(slot, col, row))
+                return cr::play(slot, col, row);
+        }
+    }
+    return std::nullopt;
+}
+
 // A cycle deck needs a way to convert a safe hand into tower pressure.
 // Keep this choice separate from the material score of surviving defenders.
 std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &target,
@@ -314,6 +356,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!immediate && !finish && !ability)
+        if (auto pull = bridge_pull(obs))
+            return *pull;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;

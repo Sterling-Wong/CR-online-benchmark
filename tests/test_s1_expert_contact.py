@@ -120,6 +120,27 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
+    def test_cannon_starts_pulling_before_an_uncovered_hog_crosses(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=4.)
+            source.update(tick=245, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            x, col = (14500, 9) if seat else (3500, 8)
+            source["entities"] = [unit(seat, False, 44, "HogRider", x, 16800, 2610)]
+            placement(source, seat, 1, 27000000, 3, [(col, 9)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 9)],
+            })
+            for mode in ("guarded", "reserved", "masked"):
+                blocked = copy.deepcopy(source)
+                if mode == "guarded":
+                    blocked["entities"].append(unit(seat, True, 45, "Musketeer", x, 9800, 1050))
+                if mode == "reserved":
+                    blocked["action_mask"]["reasons"]["effective_elixir"] = 2.5
+                if mode == "masked":
+                    placement(blocked, seat, 1, 27000000, 3, [(col, 8)])
+                self.assertEqual(self.observe(seat, blocked), {"kind": "wait"}, mode)
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
