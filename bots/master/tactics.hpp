@@ -214,27 +214,9 @@ inline std::optional<cr::Cell> nearest(const cr::Observation& obs, const std::ve
     return *cell;
 }
 
-// A runner ignores troops and moves during the order and deployment.
-// Aim melee defenders at the path to the tower, unless a building can
-// already pull the runner off that path.
-inline Position meeting_point(const Board& board, int side, const Card& card, const Stats& defender) {
-    const auto& lane = board.lanes[side];
-    const auto& threat = *lane.threat;
-    const auto start = threat.point;
-    if (card.kind != Kind::troop || defender.range.value_or(1000) > 2500 ||
-        !lane.own || !lane.own->position || lane.own->tower_kind == "king" ||
-        !threat.stats || !threat.stats->buildings_only.value_or(false) ||
-        threat.stats->move_speed.value_or(0) < 90 || start.y < 10. || start.y > 17.5)
-        return start;
-    for (const auto& u : board.units)
-        if (u.entity->owner == board.obs.owner && u.entity->entity_kind == "building" &&
-            distance_squared(start, u.point) < 64.)
-            return start;
-    const auto goal = position(board.obs, *lane.own->position);
-    const double gap = std::sqrt(distance_squared(start, goal));
-    const double travel = std::min(threat.stats->move_speed.value() * .04, std::max(0., gap - 2.5));
-    const double fraction = travel / std::max(.1, gap);
-    return {start.x + fraction * (goal.x - start.x), start.y + fraction * (goal.y - start.y)};
+inline double deploy_distance(const Unit& unit, Position point, const Stats& stats) {
+    double range = stats.range.value_or(1000) / 1000.;
+    return std::max(0., std::sqrt(distance_squared(unit.point, point)) - range);
 }
 
 inline double defense_value(const Board& board, const Card& card, const Stats& stats,
@@ -251,9 +233,7 @@ inline double defense_value(const Board& board, const Card& card, const Stats& s
     if (stats.buildings_only.value_or(false))
         return -5.;
     const double residual = Board::residual(lane);
-    const auto contact = meeting_point(board, side, card, stats);
-    const double distance = std::max(0., std::sqrt(distance_squared(contact, point)) -
-                                         stats.range.value_or(1000) / 1000.);
+    const double distance = deploy_distance(threat, point, stats);
     if (building && !pull && distance > 3.5)
         return -5.;
     const bool swarm = stats.count.value_or(1) >= 3;
@@ -534,10 +514,9 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
             }
 
             if (push.threat) {
-                const auto threat = meeting_point(board, side, *card, stats);
+                const auto threat = push.threat->point;
                 const double reach = std::clamp(stats.range.value_or(1000) / 1000., 1.4, 4.3);
-                const double lead = threat.y < push.threat->point.y ? .35 : reach;
-                const double forward = std::clamp(threat.y - lead, 2.5, 14.5);
+                const double forward = std::clamp(threat.y - reach, 2.5, 14.5);
                 const double inside = (threat.x + 9.) / 2.;
                 const std::array spots = {
                     Position{building ? (side ? 9.5 : 8.5) : threat.x, building ? 11.5 : forward},

@@ -509,16 +509,24 @@ cr::Action decide(const cr::Observation &obs) {
             };
             double merit = evaluate(*cell);
             if (troop) {
-                for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
-                                                   std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
-                    cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
+                auto consider = [&](int x, int row) {
+                    const cr::Cell q{x, obs.own_row(row)};
                     if (q == *cell || !obs.is_legal_cell(slot, q[0], q[1]))
-                        continue;
-                    auto v = evaluate(q) - .8;
+                        return;
+                    const double v = evaluate(q) - .8;
                     if (v > merit) {
                         cell = std::ranges::find(cells, q);
                         merit = v;
                     }
+                };
+                consider(int(tower_x), 14);
+                consider(int(tower_x), 6);
+                consider(tower_x < 9 ? 14 : 3, 14);
+                // With the first crown, compare support from the open
+                // flank with the regular bridge and backline placements.
+                if (!threat && obs.own_player().crowns > 0) {
+                    for (int col : {8, 9, 3, 14})
+                        consider(col, 20);
                 }
             }
             value += 1.25 * std::clamp(merit, -12.0, 12.0);

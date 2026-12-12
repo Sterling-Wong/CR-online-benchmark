@@ -85,26 +85,6 @@ cr::Action decide(const cr::Observation& obs) {
     rush.point.y = 3.5;
     assert(!unseen_reply(opening, rush));
 
-    auto bridge = obs;
-    cr::Entity rider{};
-    rider.owner = 1 - obs.owner;
-    rider.entity_kind = "character";
-    rider.name = "HogRider";
-    rider.position = cr::Point{3500, 16600};
-    rider.hitpoints = 2300;
-    bridge.entities = {rider};
-    const Board lane_view(bridge);
-    const auto intercept = meeting_point(lane_view, 0, Skeletons, Skeletons.stats);
-    assert(std::abs(intercept.y - 11.8) < .01);
-    assert(meeting_point(lane_view, 0, Cannon, Cannon.stats).y == 16.6);
-    cr::Entity pull = rider;
-    pull.owner = obs.owner;
-    pull.name = "Cannon";
-    pull.entity_kind = "building";
-    pull.position = cr::Point{8500, 11500};
-    bridge.entities.push_back(pull);
-    assert(meeting_point(Board(bridge), 0, Skeletons, Skeletons.stats).y == 16.6);
-
     Field barrel;
     Candidate roll{cr::play(0, 3, 10), &BarbLog, &BarbLog.stats, {3.5, 10.5}, 0., 2.,
                    spell_damage(BarbLog, BarbLog.stats)};
