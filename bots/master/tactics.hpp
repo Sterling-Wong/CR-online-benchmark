@@ -144,7 +144,8 @@ struct Board {
             const bool deploying = entity.deployment_runtime &&
                                    entity.deployment_runtime->remaining_native_ms.value_or(0) > 0;
             const int estimated = deploying && stats ? stats->ranked_hitpoints.value_or(0) : 0;
-            const int hitpoints = entity.hitpoints.value_or(estimated);
+            // Visible characters sometimes lack a current HP sample even after deployment.
+            const int hitpoints = entity.hitpoints.value_or(entity.max_hitpoints.value_or(estimated));
             if (hitpoints <= 0)
                 continue;
             const double health = hitpoints + entity.shield.value_or(0);

@@ -26,6 +26,21 @@ cr::Action decide(const cr::Observation& obs) {
     assert(std::abs(next_swing(1., 8., 1.25) - 8.85) < 1e-6);
     assert(deployment_time(Golem.id) == 4. && deployment_time(Knight.id) == 2.);
 
+    auto pending = obs;
+    cr::Entity archer{};
+    archer.name = "EliteArcherHero";
+    archer.owner = 1 - obs.owner;
+    archer.entity_kind = "character";
+    archer.max_hitpoints = 846;
+    archer.position = cr::Point{14707, 15085};
+    pending.entities = {archer};
+    const Board visible(pending);
+    assert(visible.units.size() == 1 && visible.units.front().health == 846.);
+    pending.entities.front().hitpoints = 425;
+    assert(Board(pending).units.front().health == 425.);
+    pending.entities.front().hitpoints = 0;
+    assert(Board(pending).units.empty());
+
     Ledger opening;
     Candidate rush{cr::play(0, 1, 14), &HogRider, &HogRider.stats, {1.5, 14.5}, 3., 4.};
     assert(unseen_reply(opening, rush) == &Cannon && opening.seen.empty());

@@ -58,6 +58,11 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
         u.speed = 0;
     return u;
 }
+// A visible hero can be moving and attacking before current HP is
+// reported. Use its public upper bound until the first actual reading.
+inline int visible_health(const cr::Entity &e) {
+    return e.hitpoints.value_or(e.max_hitpoints.value_or(0));
+}
 inline Field observe(const cr::Observation &o) {
     auto forward = [&](int y) { return o.owner == 0 ? y / 1000. : 32. - y / 1000.; };
     Field field;
@@ -77,11 +82,11 @@ inline Field observe(const cr::Observation &o) {
                              true, king});
         }
     for (const auto &e : o.entities)
-        if (e.position && e.hitpoints && (e.entity_kind == "character" || e.entity_kind == "building")) {
+        if (e.position && visible_health(e) > 0 && (e.entity_kind == "character" || e.entity_kind == "building")) {
             auto [s, v] = profile(e.name);
             field.push_back(piece(s, (*e.position)[0] / 1000., forward((*e.position)[1]),
-                                  *e.hitpoints + e.shield.value_or(0),
-                                  e.max_hitpoints.value_or(*e.hitpoints) + e.shield.value_or(0), v,
+                                  visible_health(e) + e.shield.value_or(0),
+                                  e.max_hitpoints.value_or(visible_health(e)) + e.shield.value_or(0), v,
                                   e.owner == o.owner, e.entity_kind == "building"));
         }
     return field;
