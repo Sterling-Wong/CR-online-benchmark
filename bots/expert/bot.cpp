@@ -19,6 +19,19 @@ struct Strategy {
     std::set<std::string> paid, located;
     double enemy_elixir = 6, side[2] = {};
     double bridge_plays = 0, rear_plays = 0;
+    struct Push {
+        int tick = -1000, initial_hp = 0;
+        bool right = false, connected = false;
+    } push;
+
+    static int princess(const cr::Observation& obs, bool right) {
+        for (const auto& tower : obs.towers)
+            if (tower.owner != obs.owner && tower.tower_kind != "king" &&
+                tower.active.value_or(false) && tower.position && ((*tower.position)[0] > 9000) == right)
+                return tower.hitpoints.value_or(0);
+        return 0;
+    }
+
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
@@ -48,6 +61,14 @@ struct Strategy {
             const auto *c = cr::cards::find(*e.card_id);
             if (!c)
                 continue;
+            if (e.owner == observation.owner && e.event_type == "action_executed" &&
+                e.position && c->kind == cr::cards::Kind::troop &&
+                std::abs((*e.position)[0] - 9000) > 2200) {
+                const int y = observation.own_y((*e.position)[1]);
+                const bool right = (*e.position)[0] > 9000;
+                if (y >= 12500 && y < 16000 && (right != push.right || tick - push.tick > 100))
+                    push = {tick, princess(observation, right), right};
+            }
             if (e.owner == observation.owner && new_play &&
                 (*e.card_id == cr::cards::Miner.id || *e.card_id == cr::cards::GoblinBarrel.id ||
                  *e.card_id == cr::cards::GoblinDrill.id || *e.card_id == cr::cards::Graveyard.id))
@@ -76,6 +97,13 @@ struct Strategy {
                     ++rear_plays;
             }
         }
+        // Only attribute early tower damage to the current wave. Keep the
+        // lane preference for one rotation and discard it when the tower falls.
+        const int hp = princess(observation, push.right);
+        if (hp <= 0 || tick - push.tick > 700)
+            push = {};
+        else if (tick - push.tick <= 240 && push.initial_hp - hp >= 350)
+            push.connected = true;
     }
 } memory;
 
@@ -267,6 +295,8 @@ cr::Action decide(const cr::Observation &obs) {
     const int favored_lane = memory.side[1] > memory.side[0];
     if (revealed >= 2.2 && memory.side[favored_lane] > revealed * .69)
         right = !favored_lane;
+    if (memory.push.connected && assault::safe(obs, memory.push.right))
+        right = memory.push.right;
     const auto &deck = obs.own_player().deck;
     const auto has = [&](cr::Id id) { return std::ranges::find(deck, id) != deck.end(); };
     const bool siege_deck = has(Xbow.id) || has(Mortar.id);

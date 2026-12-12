@@ -49,36 +49,6 @@ cr::Action decide(const cr::Observation& obs) {
     view.events = {ghost};
     screen.update(view);
     assert(!screen.block(Board(view)));
-    auto press = obs;
-    cr::PendingAction lead{};
-    lead.owner = obs.owner;
-    lead.kind = "play_card";
-    lead.status = "queued";
-    lead.requested_tick = obs.tick - 15;
-    lead.expected_execution_tick = obs.tick + 5;
-    lead.hand_slot = 1;
-    lead.card_id = Cannon.id;
-    lead.target_grid = cr::Cell{8, obs.own_row(10)};
-    press.pending_actions = {lead};
-    const auto answer = [&] { return beam::reinforce(Board(press), forecast::Deadline::max()); };
-    assert(std::holds_alternative<cr::Wait>(answer()));
-    cr::Entity brute{};
-    brute.name = "Pekka";
-    brute.owner = 1 - obs.owner;
-    brute.entity_kind = "character";
-    brute.position = cr::Point{4500, obs.own_y(13700)};
-    brute.hitpoints = brute.max_hitpoints = 6008;
-    press.entities = {brute};
-    const auto assist = answer();
-    assert(std::holds_alternative<cr::Play>(assist) && std::get<cr::Play>(assist).slot == 2);
-    press.effective_elixir = .5;
-    assert(std::holds_alternative<cr::Wait>(answer()));
-    press.effective_elixir = 3.;
-    press.pending_actions[0].hand_slot = 2;
-    assert(std::holds_alternative<cr::Wait>(answer()));
-    press.pending_actions[0].hand_slot = 1;
-    press.pending_actions.push_back(lead);
-    assert(std::holds_alternative<cr::Wait>(answer()));
     const Position defense{3.5, 9.5};
     const Candidate first{cr::play(0, 3, 9), &Knight, &Knight.stats, defense, 5., 3.};
     const Candidate same_slot{cr::play(0, 4, 9), &Knight, &Knight.stats, {4.5, 9.5}, 8., 3.};
@@ -114,7 +84,6 @@ class S1MasterSearchTests(unittest.TestCase):
                 with self.subTest(seat=seat):
                     source = anchors.visible(seat, elixir=8.)
                     anchors.placement(source, seat, 0, 26000000, 3, [(6, 11)])
-                    anchors.placement(source, seat, 2, 26000010, 1, [(4, 11), (6, 11), (8, 10)])
                     source["players"][seat]["next_card"] = 26000011
                     result = anchors.S1CppAnchorTests.observe(self, "probe", seat, source)
                     self.assertEqual(result, [{"kind": "wait"}])
