@@ -180,6 +180,35 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
+// A deployed siege weapon or a long-range shooter can attack a tower
+// without crossing the usual contact boundary. Check the actual range
+// and leave an existing ground screen in charge of that engagement.
+const cr::Entity* unopposed_shooter(const cr::Observation& obs) {
+    for (const auto& u : obs.entities) {
+        if (u.owner == obs.owner || !u.position ||
+            (u.entity_kind != "character" && u.entity_kind != "building"))
+            continue;
+        const auto* stats = combat::profile(u.name).stats;
+        if (!stats || stats->range.value_or(0) <= 7500 || !stats->targets_ground.value_or(false))
+            continue;
+        auto reaches = [&](cr::Point p, double padding) {
+            const double distance = std::hypot((*u.position)[0] - p[0], (*u.position)[1] - p[1]);
+            return distance >= stats->minimum_range.value_or(0) && distance <= *stats->range + padding;
+        };
+        const bool exposed = std::ranges::any_of(obs.towers, [&](const auto& t) {
+            return t.owner == obs.owner && t.position && t.active.value_or(false) && reaches(*t.position, 1500.);
+        });
+        if (exposed && std::ranges::none_of(obs.entities, [&](const auto& ally) {
+                return ally.owner == obs.owner && ally.position &&
+                       (ally.entity_kind == "building" || ally.entity_kind == "character") &&
+                       ally.hitpoints.value_or(0) > 300 && !cr::cards::airborne(ally.name) &&
+                       reaches(*ally.position, 350.);
+            }))
+            return &u;
+    }
+    return nullptr;
+}
+
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
@@ -360,9 +389,14 @@ cr::Action decide(const cr::Observation &obs) {
     const auto *target = choose_tower(obs, right, pushing);
     if (!target)
         return cr::wait();
-    const auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
+    auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
+    const auto* shooter = threat ? nullptr : unopposed_shooter(obs);
+    if (shooter) {
+        threat = shooter;
+        nearest = depth(obs.owner, (*shooter->position)[1]);
+    }
     const auto ability = choose_ability(obs, target);
-    const bool immediate = nearest < 12.;
+    const bool immediate = shooter || nearest < 12.;
     const bool finish = std::ranges::any_of(obs.placements, [&](const auto &placement) {
         if (!placement || placement->effective_cost.value_or(0.) > elixir)
             return false;
@@ -410,31 +444,6 @@ cr::Action decide(const cr::Observation &obs) {
     const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
     const double idle = search ? combat::value(field, 16) : 0.;
-    // Keep a cheap reply affordable if the existing position can absorb
-    // this wave. A full hit from a fast runner or a fragile tower releases
-    // the reserve. Unknown bodies make the idle projection unreliable.
-    double price = 0.;
-    if (search && threat && !finish && !ability && obs.phase == "normal" &&
-        obs.remaining_ms.value_or(0) > 20000 && std::ranges::none_of(obs.entities, [&](const auto& u) {
-            return u.owner != obs.owner && u.entity_kind == "character" && !u.hitpoints &&
-                   u.position && obs.own_y((*u.position)[1]) < 17000;
-        })) {
-        auto hold = field;
-        combat::advance(hold, 6);
-        double risk = 0.;
-        for (std::size_t i = 0; i < field.size(); ++i) {
-            if (!field[i].friendly || !field[i].tower)
-                continue;
-            if (field[i].health < 1500.)
-                risk = 1.;
-            risk += (field[i].health - hold[i].health) / 500.;
-        }
-        price = 6.25 * std::clamp(1. - risk, 0., 1.);
-    }
-    const auto cash_cost = [&](double cost) {
-        const double income = .5 * obs.elixir_multiplier.value_or(1.);
-        return price * std::max(0., 3. - (elixir - cost + income));
-    };
     double best = 0;
     cr::Action action = cr::wait();
     const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
@@ -463,7 +472,7 @@ cr::Action decide(const cr::Observation &obs) {
         if (card->kind == cr::cards::Kind::spell && id != cr::cards::GoblinBarrel.id &&
                    id != cr::cards::Graveyard.id) {
             if (const auto spell = expert::spell_cast(obs, slot, *card, stats, cost)) {
-                const double gain = spell->value >= 90. ? spell->value : 7. + 4. * spell->value - cash_cost(cost);
+                const double gain = spell->value >= 90. ? spell->value : 7. + 4. * spell->value;
                 if (gain > best && (gain >= 90. || !search ||
                     expert::saves_material(field, idle, *card, stats, spell->cell[0] + .5,
                                            obs.own_row(spell->cell[1]) + .5, cost))) {
@@ -502,7 +511,7 @@ cr::Action decide(const cr::Observation &obs) {
         } else if (threat && id != Miner.id && !stats.buildings_only.value_or(false) &&
                    card->kind == cr::cards::Kind::troop) {
             x = (*threat->position)[0] / 1000.0;
-            y = std::max(3.0, nearest - 2);
+            y = shooter ? 14.5 : std::max(3.0, nearest - 2);
             const bool can_hit = !cr::cards::airborne(threat->name) || stats.targets_air.value_or(false);
             answers_threat = can_hit;
             value = can_hit ? 12. - cost * .5 - slot * .1 : -1.;
@@ -609,7 +618,7 @@ cr::Action decide(const cr::Observation &obs) {
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
-            if (troop) {
+            if (troop && !shooter) {
                 for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
                                                    std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
                     cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
@@ -624,7 +633,6 @@ cr::Action decide(const cr::Observation &obs) {
             }
             value += 1.25 * std::clamp(merit, -12.0, 12.0);
         }
-        value -= cash_cost(cost);
         if (value > best) {
             best = value;
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
