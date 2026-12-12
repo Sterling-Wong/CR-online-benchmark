@@ -141,6 +141,27 @@ class S1CppAnchorTests(unittest.TestCase):
                             "target_grid": [target[0], grid_y(seat, target[1])],
                         })
 
+    def test_master_can_pull_a_balloon_with_a_ground_building(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=6.)
+            source.update(tick=2000, phase="normal", events=[])
+            source["time"].update(elapsed_ms=100000, remaining_ms=80000, elixir_multiplier=1)
+            for tower in source["towers"]:
+                if tower["owner"] == seat and tower["tower_kind"] == "princess_left":
+                    tower["hitpoints"] = 700
+            cells = [(7, 9), (8, 11), (8, 10)]
+            placement(source, seat, 0, 27000000, 3, cells)
+            for name in ("Balloon", "LavaHound", "HogRider", "BabyDragon"):
+                with self.subTest(seat=seat, name=name):
+                    source["entities"] = [unit(seat, False, 10, name, 3500, 14500, 2600)]
+                    action, = self.observe("master", seat, source)
+                    if name == "BabyDragon":
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["kind"], "play_card")
+                        self.assertEqual(action["hand_slot"], 0)
+                        self.assertIn(action["target_grid"], [[x, grid_y(seat, y)] for x, y in cells])
+
     def test_master_finishes_with_a_log_only_from_the_front_row(self):
         for seat in (0, 1):
             source = visible(seat, elixir=2., enemy_left_hp=56)

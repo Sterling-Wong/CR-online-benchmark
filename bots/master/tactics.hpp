@@ -226,9 +226,10 @@ inline double defense_value(const Board& board, const Card& card, const Stats& s
         return -5.;
     const Unit& threat = *lane.threat;
     const bool building = card.kind == Kind::building;
-    const bool pull = building && threat.stats && threat.stats->buildings_only.value_or(false) &&
-                      !threat.flying;
-    if (threat.flying && !stats.targets_air.value_or(false))
+    // A ground building can divert a Balloon without dealing any damage.
+    const bool pull = building && threat.stats && threat.stats->buildings_only.value_or(false);
+    const bool can_hit = !threat.flying || stats.targets_air.value_or(false);
+    if (!can_hit && !pull)
         return -5.;
     if (stats.buildings_only.value_or(false))
         return -5.;
@@ -241,7 +242,7 @@ inline double defense_value(const Board& board, const Card& card, const Stats& s
     const bool safe_air = stats.flying.value_or(false) && threat.stats &&
                           !threat.stats->targets_air.value_or(false);
     const double damage = hit_rate(stats) * std::min(4, stats.count.value_or(1));
-    const double coverage = std::clamp(damage / std::max(160., threat.dps()), .2, 2.5);
+    const double coverage = can_hit ? std::clamp(damage / std::max(160., threat.dps()), .2, 2.5) : 0.;
     const double urgent = std::clamp((14.5 - threat.point.y) * .44, -.8, 3.2);
     const double own_hp = lane.own ? lane.own->hitpoints.value_or(4858) : 4858;
     return -2.9 + std::min(7.5, residual * 1.9) + urgent + coverage * 1.6 +
