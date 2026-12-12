@@ -31,6 +31,56 @@ inline std::optional<Choice> option(const cr::Observation& obs, int slot) {
     return Choice{slot, card, form ? form : &card->stats, cost};
 }
 
+// With no wave to escort, use the walk from the back line to refill
+// before the next attack. Preserve a usable answer to a bridge rush.
+inline std::optional<cr::Action> develop(const cr::Observation& obs, bool right, double enemy) {
+    const double elixir = obs.effective_elixir.value_or(0.);
+    if (obs.elixir_multiplier.value_or(1.) != 1. || elixir < 5.5 || enemy < 4. ||
+        obs.own_player().crowns != 0)
+        return std::nullopt;
+    for (const auto& e : obs.entities) {
+        if (e.entity_kind != "character" || !e.position)
+            continue;
+        if (e.owner == obs.owner || obs.own_y((*e.position)[1]) < 20500)
+            return std::nullopt;
+    }
+    const auto runner = [](cr::Id id) {
+        return id == HogRider.id || id == RoyalHogs.id || id == Wallbreakers.id ||
+               id == GoblinDrill.id || id == GoblinBarrel.id || id == Xbow.id || id == Mortar.id;
+    };
+    if (runner(obs.own_player().next_card.value_or(0)))
+        return std::nullopt;
+    int best = -1;
+    bool guard = false;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto& p = obs.placements[slot];
+        if (!p || !obs.hand_slots[slot])
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        if (runner(id))
+            return std::nullopt;
+        const auto* card = find(id);
+        if (!card)
+            continue;
+        const double cost = p->effective_cost.value_or(card->base_cost);
+        if (cost <= 1. && p->form_code.value_or(0) == 0 &&
+            (id == Skeletons.id || id == IceSpirits.id || id == ElectroSpirit.id || id == FireSpirits.id)) {
+            if (id == Skeletons.id || best == -1)
+                best = slot;
+        } else if (cost <= elixir - 1. && (card->kind == Kind::building ||
+                   (card->kind == Kind::troop && !card->stats.buildings_only.value_or(false) &&
+                    card->stats.ranked_hitpoints.value_or(0) >= 900))) {
+            guard = true;
+        }
+    }
+    if (best < 0 || !guard)
+        return std::nullopt;
+    for (int x : {right ? 9 : 8, right ? 8 : 9})
+        if (obs.is_legal_cell(best, x, obs.own_row(0)))
+            return cr::play(best, x, obs.own_row(0));
+    return std::nullopt;
+}
+
 // Once an attack has been chosen on the open side, shorten its walk
 // to an existing push. Keep defensive orders and the other lane intact.
 inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {

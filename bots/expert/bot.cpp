@@ -333,6 +333,8 @@ cr::Action decide(const cr::Observation &obs) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
         if (auto play = pressure(obs, *target, elixir, escort_ready))
             return *play;
+        if (auto play = assault::develop(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
+            return *play;
     }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
