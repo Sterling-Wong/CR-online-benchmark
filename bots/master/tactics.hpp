@@ -166,9 +166,19 @@ struct Board {
                     side.defense += unit.material;
                 continue;
             }
-            if (p.y < 19 && (unit.entity->entity_kind == "character" || p.y < 14)) {
+            // A siege building can acquire our tower without crossing the
+            // river. Offer a screen during deployment, before it locks on.
+            bool covers_tower = false;
+            if (unit.entity->entity_kind == "building" && unit.stats && side.own &&
+                unit.stats->ranked_damage.value_or(0) > 0 && unit.stats->targets_ground.value_or(false)) {
+                const auto d = distance_squared(p, position(obs, *side.own->position));
+                const double reach = unit.stats->range.value_or(0) / 1000. + 1.5;
+                const double blind = unit.stats->minimum_range.value_or(0) / 1000.;
+                covers_tower = d <= reach * reach && d >= blind * blind;
+            }
+            if (covers_tower || (p.y < 19 && (unit.entity->entity_kind == "character" || p.y < 14))) {
                 const double range = unit.stats ? unit.stats->range.value_or(1500) / 1000. : 1.5;
-                const double urgency = std::clamp((19. + std::min(3., range) - p.y) / 10., .12, 1.5);
+                const double urgency = covers_tower ? 1.35 : std::clamp((19. + std::min(3., range) - p.y) / 10., .12, 1.5);
                 const double pressure = unit.material * urgency;
                 side.danger += pressure;
                 if (!side.threat || unit.point.y < side.threat->point.y)

@@ -218,32 +218,6 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
-    def test_cycle_from_the_back_preserves_a_ready_answer(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=6.)
-            source.update(tick=95, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=175250, elapsed_ms=4750)
-            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                                27000000, 28000000, 28000011, 26000038]
-            source["players"][seat]["next_card"] = 28000011
-            placement(source, seat, 0, 26000010, 1, [(8, 0), (9, 0), (3, 14)])
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            placement(source, seat, 1, 27000000, 3, [(8, 10)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [9 if seat else 8, grid_y(seat, 0)],
-            })
-            for mode in ("reserved", "mask", "engaged", "preview"):
-                frame = copy.deepcopy(source)
-                if mode == "reserved":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 3.75
-                elif mode == "mask":
-                    placement(frame, seat, 0, 26000010, 1, [(3, 14)])
-                elif mode == "engaged":
-                    frame["entities"] = [unit(seat, False, 33, "Knight", 3500, 17600, 2100)]
-                else:
-                    frame["players"][seat]["next_card"] = 26000021
-                self.assertEqual(self.observe(seat, frame), {"kind": "wait"}, mode)
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

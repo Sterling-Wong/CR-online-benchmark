@@ -162,6 +162,31 @@ class S1CppAnchorTests(unittest.TestCase):
                         self.assertEqual(action["hand_slot"], 0)
                         self.assertIn(action["target_grid"], [[x, grid_y(seat, y)] for x, y in cells])
 
+    def test_master_screens_a_deploying_siege_building_in_tower_range(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=4.)
+            source.update(tick=2000, phase="normal", events=[])
+            source["time"].update(elapsed_ms=100000, remaining_ms=80000, elixir_multiplier=1)
+            for tower in source["towers"]:
+                if tower["owner"] == seat and tower["tower_kind"] == "princess_left":
+                    tower["hitpoints"] = 1900
+            placement(source, seat, 0, 26000000, 3, [(3, 14), (3, 13), (4, 13), (4, 11), (14, 14)])
+            for name, y, defend in [("Xbow", 18500, True), ("Mortar_EV1", 18500, True),
+                                    ("Xbow", 23500, False), ("Cannon", 18500, False)]:
+                with self.subTest(seat=seat, name=name, y=y):
+                    building = unit(seat, False, 10, name, 3500, y, 2556)
+                    building.update(entity_kind="building", deployment_runtime={
+                        "remaining_native_ms": 3000, "remaining_wall_ms": 3000,
+                        "phase": "deploying", "complete": False,
+                    })
+                    source["entities"] = [building]
+                    action, = self.observe("master", seat, source)
+                    if defend:
+                        self.assertEqual(action["kind"], "play_card")
+                        self.assertLess(action["target_grid"][0], 9)
+                    else:
+                        self.assertEqual(action, {"kind": "wait"})
+
     def test_master_finishes_with_a_log_only_from_the_front_row(self):
         for seat in (0, 1):
             source = visible(seat, elixir=2., enemy_left_hp=56)
