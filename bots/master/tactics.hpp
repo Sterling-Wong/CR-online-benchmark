@@ -109,8 +109,6 @@ struct Lane {
     double danger = 0.;
     double support = 0.;
     double defense = 0.;
-    double screen = 0.;
-    double escort = 0.;
     double attack = 0.;
 };
 
@@ -163,16 +161,6 @@ struct Board {
             if (unit.entity->owner == obs.owner) {
                 if (p.y > 10.5)
                     side.support += unit.material * (p.y > 15 ? 1. : .55);
-                // Only a live body near the bridge can cover the next deployment.
-                if (unit.entity->entity_kind == "character" && p.y >= 10. && p.y <= 22.) {
-                    const bool tank = unit.health >= 1000. &&
-                        (!unit.stats || unit.stats->range.value_or(0) < 3500 ||
-                         unit.stats->buildings_only.value_or(false));
-                    if (tank)
-                        side.screen += unit.health / 1300.;
-                    else
-                        side.escort += unit.material;
-                }
                 if (p.y < 15.5 && unit.entity->entity_kind == "character")
                     side.defense += unit.material;
                 continue;
@@ -403,20 +391,6 @@ inline double attack_value(const Board& board, const Ledger& ledger, const Card&
         if (stats.range.value_or(0) > 3500)
             value += .65;
     }
-    // Price a paired advance by role. A defender reaching the river can
-    // become the screen, or a cheap front line can protect surviving support.
-    if (risk < 1.6 && card.kind == Kind::troop && !remote(card.id) && p.y >= 12.) {
-        const bool shield = stats.ranked_hitpoints.value_or(0) >= 1300 &&
-                            (stats.range.value_or(0) < 3500 || win_condition);
-        const bool follow = push.screen >= .8 && push.escort < 1.6 && !shield && cost <= 4.;
-        const bool lead = push.escort >= 1.1 && push.screen < .8 && shield && cost <= 5.;
-        if (follow || lead) {
-            const double cover = std::clamp((5. - ledger.upper) * .5, 0., 1.5);
-            const double combo = 3.4 + cover + (win_condition ? 1. : 0.) - .32 * cost -
-                                 1.25 * std::max(0., 2. - own_recovery) - risk;
-            value = std::max(value, combo);
-        }
-    }
     if (elixir > 9.4)
         value += (elixir - 9.4) * 4.;
     return value;
@@ -567,6 +541,16 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                     }
                 }
                 continue;
+            }
+            // Attack diagonally out of the captured lane. Score against the
+            // intended tower, even though the cell is across the centre line.
+            if (obs.own_player().crowns > 0 && push.enemy && push.enemy->tower_kind != "king") {
+                const cr::Cell corner{side ? 8 : 9, obs.owner == 0 ? 20 : 11};
+                if (obs.is_legal_cell(slot, corner[0], corner[1])) {
+                    const auto p = cell_position(obs, corner);
+                    const double tempo = stats.buildings_only.value_or(false) ? 2.5 : 1.7;
+                    add(corner, attack_value(board, ledger, *card, stats, side, elixir, cost, p) + tempo);
+                }
             }
             if (id == ZapMachine.id || stats.ranked_hitpoints.value_or(0) > 3500) {
                 const Position back{x, 3.5};

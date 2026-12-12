@@ -177,20 +177,26 @@ class S1CppAnchorTests(unittest.TestCase):
                     {"kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 3)]},
                 ])
 
-    def test_cheap_support_follows_the_surviving_front_line(self):
+    def test_captured_lane_shortcut_is_masked_and_symmetric(self):
         for bot in self.binaries:
             for seat in (0, 1):
-                with self.subTest(bot=bot, seat=seat):
-                    source = visible(seat, elixir=3.5)
-                    source.update(tick=425, phase="normal")
-                    source["time"] = {"remaining_ms": 158750, "elapsed_ms": 21250, "elixir_multiplier": 1}
-                    placement(source, seat, 0, 26000010, 1, [(3, 14), (14, 14), (3, 8), (14, 8)])
-                    self.assertEqual(self.observe(bot, seat, source), [{"kind": "wait"}])
-                    for col in (3, 14):
-                        source["entities"] = [unit(seat, True, 71, "Knight", col * 1000 + 500, 16600, 2400)]
-                        [action] = self.observe(bot, seat, source)
-                        self.assertEqual(action, {"kind": "play_card", "hand_slot": 0,
-                                                  "target_grid": [col, grid_y(seat, 14)]})
+                for captured in ("princess_left", "princess_right"):
+                    with self.subTest(bot=bot, seat=seat, captured=captured):
+                        source = visible(seat, elixir=10.)
+                        source.update(tick=4920)
+                        source["players"][seat]["crowns"] = 1
+                        source["players"][1 - seat]["crowns"] = 1
+                        for tower in source["towers"]:
+                            if tower["tower_kind"] == captured:
+                                tower.update(active=False, hitpoints=0)
+                        inside, bridge = (8, 14) if captured == "princess_left" else (9, 3)
+                        placement(source, seat, 0, 26000014, 4, [(bridge, 14)])
+                        blocked = copy.deepcopy(source)
+                        placement(source, seat, 0, 26000014, 4, [(bridge, 14), (inside, 20)])
+                        for frame, x, row in ((blocked, bridge, 14), (source, inside, 20)):
+                            [action] = self.observe(bot, seat, frame)
+                            self.assertEqual(action, {"kind": "play_card", "hand_slot": 0,
+                                                      "target_grid": [x, grid_y(seat, row)]})
 
     def test_skill_needs_available_mask_and_cost(self):
         for bot in self.binaries:

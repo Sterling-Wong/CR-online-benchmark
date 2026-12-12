@@ -232,9 +232,6 @@ cr::Action decide(const cr::Observation &obs) {
     const auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
     const auto ability = choose_ability(obs, target);
     const bool immediate = nearest < 12.;
-    // Reassess while a healthy, unescorted ally can still screen a follow-up.
-    const bool combine = !threat && frontliner && !escort && frontliner->hitpoints.value_or(0) >= 850 &&
-                         depth(obs.owner, (*frontliner->position)[1]) <= 21. && elixir >= 1.;
     const bool finish = std::ranges::any_of(obs.placements, [&](const auto &placement) {
         if (!placement || placement->effective_cost.value_or(0.) > elixir)
             return false;
@@ -244,9 +241,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    if (!combine && !immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
+    if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
-    if (!combine && !immediate && !finish && !pressured && !threat && !ability &&
+    if (!immediate && !finish && !pressured && !threat && !ability &&
         obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20) != 0)
         return cr::wait();
     // Compare the proposed play with waiting for the same short horizon.
@@ -405,12 +402,16 @@ cr::Action decide(const cr::Observation &obs) {
                 value = 7.5;
             }
         }
-        const bool reinforce = combine && card->kind == Kind::troop && id != Miner.id &&
-                               cost <= 4. && (cost <= 2. || elixir - cost >= 1.5 || memory.enemy_elixir < 3.);
-        if (reinforce) {
-            x = (*frontliner->position)[0] < 9000 ? 3.5 : 14.5;
-            y = std::clamp(depth(obs.owner, (*frontliner->position)[1]) - 1., 10.5, 14.5);
-            value = std::max(value, 5.5 - .45 * cost);
+        // The inside corner of a captured lane is closer to the remaining
+        // Princess than to the King. Only the current placement mask can open it.
+        const cr::Cell pocket{tower_x < 9. ? 9 : 8, obs.owner == 0 ? 20 : 11};
+        const bool shortcut = !threat && target->tower_kind != "king" && card->kind == Kind::troop &&
+                              id != Miner.id && obs.own_player().crowns > 0 &&
+                              obs.is_legal_cell(slot, pocket[0], pocket[1]);
+        if (shortcut && (elixir >= reserve || (stats.buildings_only.value_or(false) && elixir >= cost + 1.))) {
+            x = pocket[0] + .5;
+            y = 20.5;
+            value = std::max(value, 4. + (stats.buildings_only.value_or(false) ? 1.5 : 0.));
         }
         const double response_elixir = elixir - cost + .6 * obs.elixir_multiplier.value_or(1.);
         if (immediate && cost >= 4. && response_elixir < 3. && !answers_threat)
@@ -433,7 +434,7 @@ cr::Action decide(const cr::Observation &obs) {
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
-            if (troop && !reinforce) {
+            if (troop) {
                 for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
                                                    std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
                     cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
