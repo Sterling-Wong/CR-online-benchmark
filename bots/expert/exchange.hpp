@@ -238,6 +238,36 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
     return chosen;
 }
 
+// Keep distinct responses for each hand slot. A block that is weak alone
+// may buy enough time for the follow-up to save a tower.
+struct Line {
+    const Order* order = nullptr;
+    double value = -1e8, loss = 1e8;
+};
+struct Continuations {
+    std::array<Line, cr::hand_size> efficient, safest;
+    void offer(const Order& move, double value, double loss) {
+        auto& a = efficient[move.slot];
+        auto& b = safest[move.slot];
+        if (value > a.value)
+            a = {&move, value, loss};
+        if (loss < b.loss || (loss == b.loss && value > b.value))
+            b = {&move, value, loss};
+    }
+    std::vector<Line> candidates() const {
+        std::vector<Line> result;
+        for (int i = 0; i < cr::hand_size; ++i) {
+            if (efficient[i].order)
+                result.push_back(efficient[i]);
+            if (safest[i].order != efficient[i].order)
+                result.push_back(safest[i]);
+        }
+        std::stable_sort(result.begin(), result.end(),
+                         [](const auto& a, const auto& b) { return a.value > b.value; });
+        return result;
+    }
+};
+
 template <class Memory>
 std::optional<cr::Action> respond(const cr::Observation& o, const History& history, const Memory& m) {
     using Clock = std::chrono::steady_clock;
@@ -314,6 +344,8 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
     // Before the river, also price delaying the best intervention by two
     // decisions. Spend now if delaying costs a hit or a terminal outcome.
     double later = best;
+    Continuations continuations;
+    double residual = idle.loss[1];
     // Evaluate low-cost answers first on crowded frames.
     std::stable_sort(choices.begin(), choices.end(),
                      [](const Order& a, const Order& b) { return a.cost < b.cost; });
@@ -350,10 +382,69 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
             if (after.loss[1] <= played.loss[1] + 50. && !after.won && !played.won)
                 later = std::max(later, utility(after, m.enemy_elixir) - budget(move.cost) + 65.);
         }
+        continuations.offer(move, value, played.loss[1]);
         if (value > best) {
+            residual = played.loss[1];
             best = value;
             chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
         }
+    }
+    // Replan after the queue clears. The second action is a conditional
+    // forecast only. Its actual slot, budget and mask will be checked anew.
+    if (contact && residual >= 300. && elixir >= 2. && Clock::now() < deadline) {
+        auto shortlist = continuations.candidates();
+        const auto single = best;
+        for (auto first : shortlist)
+            for (auto next : shortlist) {
+                if (Clock::now() >= deadline)
+                    return chosen;
+                const auto& a = *first.order;
+                const auto& b = *next.order;
+                if (a.slot == b.slot || (a.spell() && b.spell()) || a.forward())
+                    continue;
+                if (!b.spell() && a.card->kind == Kind::building && a.p.gap2(b.p) < 4.)
+                    continue;
+                const double cost = a.cost + b.cost;
+                const double delay =
+                    std::max(1.25, std::ceil(4. * (cost - elixir) / std::max(.01, refill)) * .25);
+                if (delay > 2.75 || delay >= idle.end)
+                    continue;
+                auto line = f;
+                a.add(line);
+                b.add(line, delay);
+                Cast cast = a.spell() ? Cast{a.card, a.p} : b.spell() ? Cast{b.card, b.p, delay} : Cast{};
+                auto result = project(line, o, horizon, cast);
+                if (result.won < 0 || (b.forward() && result.loss[1] > first.loss + 50.))
+                    continue;
+                double value = utility(result, m.enemy_elixir) - budget(cost);
+                if (b.forward() && result.loss[0] > idle.loss[0]) {
+                    if (auto guard = reply(m, b)) {
+                        const bool pull = guard->kind == Kind::building;
+                        Point q{b.p.x < 9 ? (pull ? 7.5 : 4.5) : (pull ? 10.5 : 13.5), pull ? 21.5 : 20.5};
+                        deploy(line, *guard, guard->stats, q, guard->base_cost, false, delay + .75);
+                        auto response = project(line, o, horizon, cast);
+                        value += .75 * std::min(0., utility(response, m.enemy_elixir) +
+                                                        guard->base_cost * 195. - budget(cost) - value);
+                    }
+                }
+                // A late follow-up might have to respond to another lane.
+                value -= 100. * delay + .2 * std::clamp(single - first.value, 0., 1800.);
+                if (value <= best)
+                    continue;
+                // Re-evaluate promising continuations one reaction later. A
+                // single missed stun or pull can reverse an apparent saving.
+                auto slow = f;
+                a.add(slow);
+                b.add(slow, delay + .5);
+                if (b.spell())
+                    cast.start += .5;
+                auto late = project(slow, o, horizon, cast);
+                value += .5 * std::min(0., utility(late, m.enemy_elixir) - utility(result, m.enemy_elixir));
+                if (value > best) {
+                    best = value;
+                    chosen = cr::play(a.slot, a.cell[0], a.cell[1]);
+                }
+            }
     }
     return later > best ? cr::wait() : chosen;
 }

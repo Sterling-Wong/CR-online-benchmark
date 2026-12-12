@@ -38,6 +38,32 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_pull_depends_on_an_available_follow_up(self):
+        # Against a supported tank, a central pull can buy the time needed
+        # for a cheap distraction. Remove that slot and reprice the opener.
+        cells = [(x, y) for x in (*range(2, 10), 14) for y in (4, 6, *range(8, 15))]
+        for seat in (0, 1):
+            for name, hp, row, alternative in [
+                ("Giant", 5930, 9, 3),
+                ("HogRider", 2711, 10, 2),
+            ]:
+                with self.subTest(seat=seat, attacker=name):
+                    view = visible(seat, elixir=4.)
+                    view.update(tick=2260, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=67000, elapsed_ms=113000)
+                    view["entities"] = [
+                        unit(seat, False, 33, name, 3500, 14200, hp),
+                        unit(seat, False, 34, "Musketeer", 3800, 16400, 940),
+                    ]
+                    placement(view, seat, 0, 27000000, 3, cells)
+                    placement(view, seat, 2, 26000014, 4, cells)
+                    placement(view, seat, 3, 28000000, 4, cells)
+                    self.assertEqual(self.observe(seat, view)["hand_slot"], alternative)
+                    placement(view, seat, 1, 26000010, 1, cells)
+                    pull = self.observe(seat, view)
+                    self.assertEqual(pull["hand_slot"], 0)
+                    self.assertEqual(pull["target_grid"][1], grid_y(seat, row))
+
     def test_distinguish_carriers_ranged_children_and_death_spawns(self):
         for seat in (0, 1):
             for name, hp, y, slot in [
