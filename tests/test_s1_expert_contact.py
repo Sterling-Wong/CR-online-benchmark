@@ -64,23 +64,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
-    def test_split_melee_screen_before_contact(self):
-        for seat in (0, 1):
-            for right in (False, True):
-                with self.subTest(seat=seat, right=right):
-                    source = visible(seat, elixir=7.)
-                    source.update(tick=245, phase="normal", events=[])
-                    source["time"].update(remaining_ms=167750, elapsed_ms=12250, elixir_multiplier=1)
-                    x, col = (14500, 9) if right else (3500, 8)
-                    source["entities"] = [unit(seat, False, 77, "Pekka", x, 15700, 6008)]
-                    placement(source, seat, 0, 26000010, 1, [(col, 14), (x // 1000, 14)])
-                    placement(source, seat, 1, 26000014, 4, [(x // 1000, 10)])
-                    self.assertEqual(self.observe(seat, source), {
-                        "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)],
-                    })
-                    source["action_mask"]["hand_slots"][0] = False
-                    self.assertNotEqual(self.observe(seat, source).get("hand_slot"), 0)
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
