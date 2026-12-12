@@ -79,9 +79,46 @@ struct Strategy {
     }
 } memory;
 
+// Among public plays outside the last rotation, select a plausible
+// affordable answer. This is a branch of the forecast, never a new entity
+// in the observation or a claim about the contents of the other hand.
+const cr::cards::Card* reply_to(const cr::cards::Stats& attacker, double available) {
+    using namespace cr::cards;
+    const bool air = attacker.flying.value_or(false);
+    const bool runner = attacker.buildings_only.value_or(false);
+    const bool group = attacker.count.value_or(1) >= 3;
+    const Card* choice = nullptr;
+    double best = 0.;
+    for (const auto& [id, index] : memory.last_seen) {
+        const auto* card = find(id);
+        if (memory.enemy_plays - index < 4 || !card || card->base_cost > available ||
+            card->kind == Kind::spell || id == GoblinDrill.id || id == ElixirCollector.id)
+            continue;
+        const auto& stats = card->stats;
+        const bool pull = runner && card->kind == Kind::building;
+        const bool hits = air ? stats.targets_air.value_or(false) : stats.targets_ground.value_or(true);
+        if ((!hits && !pull) || (!pull && stats.buildings_only.value_or(false)))
+            continue;
+        const int count = stats.count.value_or(1);
+        double damage = hits ? stats.ranked_damage.value_or(0) * count *
+                               1000. / std::max(500, stats.hit_speed_ms.value_or(1000)) : 0.;
+        if (group && stats.splash.value_or(false))
+            damage *= 2.;
+        if (count >= 3 && attacker.splash.value_or(false))
+            damage *= .25;
+        const double body = stats.ranked_hitpoints.value_or(0) * count;
+        const double merit = std::min(3., damage / 200.) + std::min(2., body / 1500.) +
+                             (pull ? 2. : 0.) - .4 * card->base_cost;
+        if (merit > best) {
+            choice = card;
+            best = merit;
+        }
+    }
+    return choice;
+}
+
 assault::Plan plan;
 assault::Wave wave;
-assault::Relay relay;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -251,7 +288,7 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; relay = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
@@ -316,8 +353,6 @@ cr::Action decide(const cr::Observation &obs) {
         });
     });
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
-        if (auto response = relay.follow(obs))
-            return *response;
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
@@ -505,9 +540,12 @@ cr::Action decide(const cr::Observation &obs) {
         bool troop = card->kind == cr::cards::Kind::troop && id != Miner.id;
         if (search && value > 0 && value < 30 && (troop || card->kind == cr::cards::Kind::building) &&
             id != GoblinDrill.id) {
+            const auto* reply = troop && field.size() < 22 && !immediate
+                ? reply_to(stats, memory.enemy_elixir + .6 * obs.elixir_multiplier.value_or(1.)) : nullptr;
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
-                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
+                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle,
+                                                      y >= 12. ? reply : nullptr);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);

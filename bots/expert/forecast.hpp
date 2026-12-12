@@ -92,10 +92,14 @@ inline Field observe(const cr::Observation &o) {
 }
 // Each interval moves pieces toward actor legal opposing target, then applies
 // simultaneous damage. Ground units cross the river through actor bridge.
-inline double value(Field field, int steps) {
+inline double value(Field field, int steps, const Field& response = {}) {
     const double interval = .7;
     std::vector<double> damage(field.size());
     for (int step = 0; step < steps; ++step) {
+        if (step == 4 && !response.empty()) {
+            field.insert(field.end(), response.begin(), response.end());
+            damage.resize(field.size());
+        }
         std::fill(damage.begin(), damage.end(), 0.);
         for (std::size_t index = 0; index < field.size(); ++index) {
             auto &actor = field[index];
@@ -165,7 +169,7 @@ inline double value(Field field, int steps) {
     return score;
 }
 inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
-                       bool building, int steps, double idle) {
+                       bool building, int steps, double idle, const cr::cards::Card* reply = nullptr) {
     Field field = snapshot;
     const int count = std::clamp(s.count.value_or(1), 1, 5);
     const double health = 4.1 * s.base_hitpoints.value_or(175);
@@ -178,6 +182,22 @@ inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double 
             actor.damage_per_second = 435.;
         field.push_back(actor);
     }
-    return value(std::move(field), steps) - idle - cost * 2.12;
+    if (!reply)
+        return value(std::move(field), steps) - idle - cost * 2.12;
+    const double free = value(field, steps);
+    const auto& enemy = reply->stats;
+    const bool fixed = reply->kind == cr::cards::Kind::building;
+    const int bodies = std::clamp(enemy.count.value_or(1), 1, 5);
+    const double hp = enemy.ranked_hitpoints.value_or(600);
+    const double col = x < 9. ? (fixed ? 8.5 : 3.5) : (fixed ? 9.5 : 14.5);
+    const double depth = fixed ? 21.5 : enemy.range.value_or(0) > 3000 ? 23. : 19.5;
+    Field response;
+    for (int i = 0; i < bodies; ++i)
+        response.push_back(piece(&enemy, col + (i - .5 * (bodies - 1)) * .5, depth, hp, hp,
+                                 double(reply->base_cost) / bodies, false, fixed));
+    // Both players pay for their deployments. A response which hurts
+    // its own side is optional, so never reward it above the free attack.
+    const double defended = value(std::move(field), steps, response) + reply->base_cost * 2.12;
+    return free - .65 * std::max(0., free - defended) - idle - cost * 2.12;
 }
 } // namespace combat

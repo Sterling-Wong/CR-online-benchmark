@@ -94,30 +94,26 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
                 self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
-    def test_read_the_pull_before_supporting_a_runner(self):
+    def test_future_answer_needs_public_rotation_and_available_budget(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}
         for seat in (0, 1):
-            source = visible(seat, elixir=4.)
-            source.update(tick=155, phase="normal", events=[])
-            source["entities"] = [unit(seat, True, 17, "HogRider", 1850, 15100, 2600)]
-            placement(source, seat, 1, 26000030, 1, [(3, 14)])
-            second = copy.deepcopy(source)
-            second["tick"] += 5
-            self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, source, second), [
-                {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 14)]},
-                {"kind": "wait"},
-            ])
-            building = unit(seat, False, 42, "Cannon", 7500, 21500, 1200)
-            building["entity_kind"] = "building"
-            source["entities"].append(building)
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            placement(source, seat, 2, 28000014, 3, [(7, 21), (5, 23)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 2, "target_grid": [5, grid_y(seat, 23)],
-            })
-            source["action_mask"]["reasons"]["effective_elixir"] = 3.
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            col = 14 if seat else 3
+            for count, tick, row in [(1, 1320, 14), (4, 1320, 14), (5, 660, 14), (5, 1320, 6)]:
+                first = visible(seat, elixir=8.)
+                first.update(tick=600, phase="normal", events=[])
+                first["time"].update(elixir_multiplier=1, remaining_ms=150000, elapsed_ms=30000)
+                for i, card in enumerate([26000004, 26000010, 26000030, 28000008, 28000011][:count]):
+                    first["events"].append(dict(owner=1-seat, event_type="action_executed", card_id=card,
+                                                tick=265 + i * 80, data={"native_event_id": f"play.{i}"}))
+                second = copy.deepcopy(first)
+                second["tick"] = tick
+                second["time"].update(remaining_ms=180000-tick*50, elapsed_ms=tick*50)
+                placement(second, seat, 0, 26000000, 3, [(col, 14), (col, 9), (col, 6)])
+                actions = S1CppAnchorTests.observe(self, "expert", seat, first, second)
+                self.assertEqual(actions[-1], {
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, row)],
+                })
 
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
