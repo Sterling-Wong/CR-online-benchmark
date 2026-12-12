@@ -68,6 +68,35 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
+    def test_pair_a_shooter_behind_the_front_without_reusing_reserved_elixir(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            first = visible(seat, elixir=8.)
+            first.update(tick=245, phase="normal", events=[])
+            first["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            x = 14 if seat else 3
+            placement(first, seat, 0, 26000000, 3, [(x, 14)])
+            placement(first, seat, 1, 26000014, 4, [(x, 13)])
+            second = copy.deepcopy(first)
+            second["tick"] += 15
+            second["action_mask"]["reasons"].update(effective_elixir=5., reserved_elixir=3.)
+            second["pending_actions"].append({
+                "requested_tick": 245, "expected_execution_tick": 265, "status": "queued",
+                "action": {"owner": seat, "kind": "play_card", "hand_slot": 0,
+                           "target_grid": [x, grid_y(seat, 14)], "card_id": 26000000},
+            })
+            expected = [
+                {"kind": "play_card", "hand_slot": 0, "target_grid": [x, grid_y(seat, 14)]},
+                {"kind": "play_card", "hand_slot": 1, "target_grid": [x, grid_y(seat, 13)]},
+            ]
+            early = copy.deepcopy(second)
+            early["tick"] = 250
+            self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, first, early, second),
+                             [expected[0], {"kind": "wait"}, expected[1]])
+            second["action_mask"]["reasons"]["effective_elixir"] = 3.5
+            self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, first, second)[1], {"kind": "wait"})
+
     def test_support_advancing_defenders_only_after_contact_breaks(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}
