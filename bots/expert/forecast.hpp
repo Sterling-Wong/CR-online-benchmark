@@ -88,14 +88,10 @@ inline Field observe(const cr::Observation &o) {
 }
 // Each interval moves pieces toward actor legal opposing target, then applies
 // simultaneous damage. Ground units cross the river through actor bridge.
-inline double value(Field field, int steps, const Field *reinforcements = nullptr) {
+inline double value(Field field, int steps) {
     const double interval = .7;
     std::vector<double> damage(field.size());
     for (int step = 0; step < steps; ++step) {
-        if (step == 4 && reinforcements) {
-            field.insert(field.end(), reinforcements->begin(), reinforcements->end());
-            damage.resize(field.size());
-        }
         std::fill(damage.begin(), damage.end(), 0.);
         for (std::size_t index = 0; index < field.size(); ++index) {
             auto &actor = field[index];
@@ -165,7 +161,7 @@ inline double value(Field field, int steps, const Field *reinforcements = nullpt
     return score;
 }
 inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
-                       bool building, int steps, double idle, const Field *reply = nullptr) {
+                       bool building, int steps, double idle) {
     Field field = snapshot;
     const int count = std::clamp(s.count.value_or(1), 1, 5);
     const double health = 4.1 * s.base_hitpoints.value_or(175);
@@ -178,11 +174,6 @@ inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double 
             actor.damage_per_second = 435.;
         field.push_back(actor);
     }
-    double gain = value(field, steps) - idle;
-    if (reply && !reply->empty() && gain > cost) {
-        const double defended = value(std::move(field), steps, reply) - value(snapshot, steps, reply);
-        gain = .4 * gain + .6 * std::min(gain, defended);
-    }
-    return gain - cost * 2.12;
+    return value(std::move(field), steps) - idle - cost * 2.12;
 }
 } // namespace combat
