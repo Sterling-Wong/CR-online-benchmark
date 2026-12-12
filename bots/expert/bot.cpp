@@ -28,7 +28,42 @@ struct Strategy {
         const auto it = last_seen.find(id);
         return it != last_seen.end() && enemy_plays - it->second < 4;
     }
+    // Compare the entire incoming wave with the same visible bodies one
+    // second ago. A fresh reinforcement invalidates the clearance estimate.
+    struct HealthSample {
+        int tick = -1;
+        std::map<cr::Id, int> health;
+    };
+    std::array<HealthSample, 4> contact{};
+    bool clearing = false;
+
+    void track_contact(const cr::Observation& obs) {
+        auto& prior = contact[(obs.tick / 5) % contact.size()];
+        HealthSample now;
+        now.tick = obs.tick;
+        bool seen = false, fading = prior.tick == obs.tick - 20;
+        for (const auto& e : obs.entities) {
+            if (e.owner != 1 - obs.owner || e.entity_kind != "character" || !e.position)
+                continue;
+            const int y = obs.own_y((*e.position)[1]);
+            if (y >= 18500)
+                continue;
+            const int hp = e.hitpoints.value_or(0) + e.shield.value_or(0);
+            if (e.hitpoints && hp > 0)
+                now.health[e.entity_id] = hp;
+            if (y >= 16500)
+                continue;
+            seen = true;
+            const auto old = prior.health.find(e.entity_id);
+            if (!e.hitpoints || hp <= 0 || old == prior.health.end() || hp > 1.4 * (old->second - hp))
+                fading = false;
+        }
+        clearing = seen && fading;
+        prior = std::move(now);
+    }
+
     void update(const cr::Observation &observation) {
+        track_contact(observation);
         int elapsed = observation.tick - tick;
         tick = observation.tick;
         enemy_elixir =
@@ -194,7 +229,7 @@ std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
 // A cycle deck needs a way to convert a safe hand into tower pressure.
 // Keep this choice separate from the material score of surviving defenders.
 std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &target,
-                                   double elixir, bool supported) {
+                                   double elixir, bool supported, bool clearing = false) {
     using namespace cr::cards;
     const bool right = (*target.position)[0] > 9000;
     bool defended = false;
@@ -202,7 +237,7 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
         if (unit.owner == obs.owner || !unit.position)
             continue;
         const double y = depth(obs.owner, (*unit.position)[1]);
-        if (unit.entity_kind == "character" && y < 16.5)
+        if (!clearing && unit.entity_kind == "character" && y < 16.5)
             return std::nullopt;
         if (unit.entity_kind == "building" && y < 24.)
             defended = true;
@@ -333,6 +368,12 @@ cr::Action decide(const cr::Observation &obs) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
         if (auto play = pressure(obs, *target, elixir, escort_ready))
             return *play;
+    }
+    if (threat && memory.clearing && !finish && !ability && !active_siege &&
+        obs.phase == "normal" && obs.remaining_ms.value_or(0) > 15000 && elixir < 9.5) {
+        if (auto play = pressure(obs, *target, elixir, pushing[(*target->position)[0] > 9000] > 1.5, true))
+            return *play;
+        return cr::wait();
     }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
