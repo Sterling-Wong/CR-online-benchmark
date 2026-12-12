@@ -68,6 +68,20 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
+    def test_pull_a_visible_runner_before_starting_a_counterattack(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=8.)
+            source.update(tick=155, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=172250, elapsed_ms=7750)
+            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011, 26000038]
+            source["entities"] = [unit(seat, False, 31, "HogRider", 14500, 17500, 2711)]
+            placement(source, seat, 0, 26000021, 4, [(1, 14), (16, 14)])
+            placement(source, seat, 1, 27000000, 3, [(8, 9), (9, 9)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 1, "target_grid": [9, grid_y(seat, 9)],
+            })
+
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
