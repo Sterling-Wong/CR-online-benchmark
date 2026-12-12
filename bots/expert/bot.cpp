@@ -241,10 +241,10 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    // One cadence only. Combining modulo 15 and 20 used to postpone a
-    // quiet play until tick 60. Never leak at the cap to wait for a slot.
-    const int cadence = pressured || obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20;
-    if (!immediate && !finish && !ability && elixir < 9.95 && obs.tick % cadence != 0)
+    if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
+        return cr::wait();
+    if (!immediate && !finish && !pressured && !threat && !ability &&
+        obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20) != 0)
         return cr::wait();
     // Compare the proposed play with waiting for the same short horizon.
     // On crowded boards use the static rules to bound decision time.

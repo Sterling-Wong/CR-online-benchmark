@@ -76,6 +76,12 @@ Expert 两轮分别冻结了按已有守军补防、按投射物飞行时间预�
 
 随后用 16 台标准运行器将 Master C 对 PPO 扩大至 144 局。在完全匹配 v4 的开局上，C 得 39 胜，v4 得 47 胜，10 局改善、18 局退步，得分率差的配对 95% 区间为 −12.50 至 +1.39 个百分点。C 未复现本地收益，后续候选继续对照 v4。[云端配对复验](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48951068477)
 
+### v6 云端对照与回退
+
+[试战](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48954431200)和[六组调优](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48954666239)测试的是 `de5892c`。复用 v4 开局，每组 144 局，5 片，每机最多 4 个 worker。Expert 改为单一决策周期并在接近满费时立即评估。对 PPO 从 31 胜升至 43 胜，对 Strong 从 68 胜降至 49 胜（33 局胜转负，14 局负转胜）。按相邻档目标恢复此前的 Expert，保留实验提交供复核。
+
+Master 区分模拟终局与场面得分，修正应对单位出现时机，仅在能构造可信快攻应对时使用两步搜索。对 Strong 为 72 胜，对 PPO 为 50 胜（v4 为 47，v5 为 39），暂留作开发候选。Master 对实验版 Expert 的 88 胜不能代表回退后的对阵。Strong 对 PPO 仍为 40 胜。Master 对 PPO 记录 1 次超时，下次先用 2 个 worker 复查。强度和稳定性均未通过发布验收。
+
 ## 六锚点定标
 
 旧 3,600 局在本地运行，环境和裁判摘要与新版云端评测不同。本轮重跑 15 对 × 600 局。调优种子为 1–10000，最终定标沿用独立练习种子，正式横评在收卷后使用线上种子。以下分片数仅为命令示例，须按首批实测速率和压缩体积调整。

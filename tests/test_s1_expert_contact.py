@@ -78,20 +78,6 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 0, "target_grid": [const_lane, grid_y(seat, 8)],
                 })
 
-    def test_quiet_cadence_and_elixir_cap(self):
-        for seat in (0, 1):
-            for tick, multiplier, elixir, expected in (
-                (125, 1, 8.4, "wait"), (140, 1, 8.4, "play_card"),
-                (130, 2, 8.4, "play_card"), (125, 1, 10., "play_card"),
-            ):
-                with self.subTest(seat=seat, tick=tick, elixir=elixir):
-                    source = visible(seat, elixir=elixir)
-                    source.update(tick=tick, phase="normal")
-                    source["time"] = {"remaining_ms": 180000 - tick * 50,
-                                      "elapsed_ms": tick * 50, "elixir_multiplier": multiplier}
-                    placement(source, seat, 0, 26000010, 1, [(14 if seat else 3, 8)])
-                    self.assertEqual(self.observe(seat, source)["kind"], expected)
-
     def test_log_covers_graveyard_skeletons_below_the_aim_point(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
