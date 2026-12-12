@@ -19,6 +19,8 @@ struct Strategy {
     std::set<std::string> paid, located;
     double enemy_elixir = 6, side[2] = {};
     double bridge_plays = 0, rear_plays = 0;
+    int escort_tick = -1;
+    bool escort_right = false;
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
@@ -48,6 +50,17 @@ struct Strategy {
             const auto *c = cr::cards::find(*e.card_id);
             if (!c)
                 continue;
+            if (e.owner == observation.owner && e.event_type == "action_executed") {
+                escort_tick = -1;
+                if ((c->id == cr::cards::HogRider.id || c->id == cr::cards::RoyalHogs.id) &&
+                    e.position && observation.own_y((*e.position)[1]) >= 13500 &&
+                    std::abs((*e.position)[0] - 9000) > 3500) {
+                    // Own execution is stamped one tick after the 20-tick queue.
+                    // Aim to issue the escort 1.5 seconds after the runner.
+                    escort_tick = e.tick + 9;
+                    escort_right = (*e.position)[0] > 9000;
+                }
+            }
             if (e.owner == observation.owner && new_play &&
                 (*e.card_id == cr::cards::Miner.id || *e.card_id == cr::cards::GoblinBarrel.id ||
                  *e.card_id == cr::cards::GoblinDrill.id || *e.card_id == cr::cards::Graveyard.id))
@@ -321,6 +334,15 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto lure = assault::draw_across(obs))
             return *lure;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
+        if (obs.tick == memory.escort_tick && elixir >= 2.5 && assault::safe(obs, memory.escort_right)) {
+            const int x = memory.escort_right ? 14 : 3, y = obs.own_row(14);
+            for (int slot = 0; slot < cr::hand_size; ++slot) {
+                const auto c = assault::option(obs, slot);
+                if (c && c->cost <= 1. && (c->card->id == IceSpirits.id || c->card->id == ElectroSpirit.id) &&
+                    obs.is_legal_cell(slot, x, y))
+                    return cr::play(slot, x, y);
+            }
+        }
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = rotation.begin(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
@@ -344,15 +366,6 @@ cr::Action decide(const cr::Observation &obs) {
     const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
     const double idle = search ? combat::value(field, 16) : 0.;
-    std::optional<combat::Exchange> exchange;
-    if (search && threat && !active_siege && obs.phase == "normal" &&
-        obs.remaining_ms.value_or(0) > 20000 && !finish && !ability &&
-        std::ranges::none_of(obs.entities, [&](const auto &u) {
-            return u.owner != obs.owner && (u.name == "Graveyard_rework" ||
-                (u.entity_kind == "character" && !u.hitpoints && u.position &&
-                 obs.own_y((*u.position)[1]) < 17500));
-        }))
-        exchange.emplace(field);
     double best = 0;
     cr::Action action = cr::wait();
     const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
@@ -523,8 +536,6 @@ cr::Action decide(const cr::Observation &obs) {
             id != GoblinDrill.id) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
-                if (exchange && answers_threat)
-                    return exchange->bid(stats, id, x, y, cost, !troop);
                 const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
@@ -542,14 +553,7 @@ cr::Action decide(const cr::Observation &obs) {
                     }
                 }
             }
-            if (exchange && answers_threat) {
-                const double urgency = std::min(1., exchange->exposure / 650.);
-                const double surplus = std::max(0., elixir - 7.);
-                value = (value - 11.) * .5 + 11. * urgency + 1.2 * surplus +
-                        3. * std::clamp(merit, -3., 6.);
-            } else {
-                value += 1.25 * std::clamp(merit, -12., 12.);
-            }
+            value += 1.25 * std::clamp(merit, -12.0, 12.0);
         }
         if (value > best) {
             best = value;

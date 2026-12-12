@@ -232,18 +232,35 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
                 self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
 
-    def test_price_a_second_defender_against_the_existing_screen(self):
+    def test_one_spirit_follows_a_confirmed_runner_at_the_bridge(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests, point
+        self.binaries = {"expert": self.binary}
         for seat in (0, 1):
-            col = 14 if seat else 3
-            source = visible(seat, elixir=4.)
-            source.update(tick=320, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=164000, elapsed_ms=16000)
-            placement(source, seat, 0, 27000000, 3, [(9 if seat else 8, 10)])
-            x = col * 1000 + 500
-            source["entities"] = [unit(seat, False, 70, "Knight", x, 11500, 1800)]
-            self.assertEqual(self.observe(seat, source)["kind"], "play_card")
-            source["entities"].append(unit(seat, True, 71, "MiniPekka", x, 9700, 2000))
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            x = 14 if seat else 3
+            src = visible(seat, elixir=3.)
+            src.update(tick=325, phase="normal", events=[])
+            src["time"].update(elixir_multiplier=1, remaining_ms=163750, elapsed_ms=16250)
+            placement(src, seat, 2, 26000030, 1, [(x, 14)])
+            src["events"] = [dict(seq=1, owner=seat, event_type="action_executed", card_id=26000021,
+                                  tick=321, position=point(seat, 16500 if seat else 1500, 14500), data={})]
+            for mode in ("clear", "not_ours", "reserved", "threat", "illegal"):
+                first = copy.deepcopy(src)
+                if mode == "not_ours":
+                    first["events"][0]["owner"] = 1 - seat
+                follow = copy.deepcopy(first)
+                follow["tick"] += 5
+                if mode == "reserved":
+                    follow["action_mask"]["reasons"]["effective_elixir"] = 1.5
+                if mode == "threat":
+                    follow["entities"] = [unit(seat, False, 33, "HogRider", 3500, 15900, 2350)]
+                if mode == "illegal":
+                    placement(follow, seat, 2, 26000030, 1, [(x, 10)])
+                end = copy.deepcopy(follow)
+                end["tick"] += 5
+                play = {"kind": "play_card", "hand_slot": 2, "target_grid": [x, grid_y(seat, 14)]}
+                wait = {"kind": "wait"}
+                self.assertEqual(S1CppAnchorTests.observe(self, "expert", seat, first, follow, end),
+                                 [wait, play if mode == "clear" else wait, wait], mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
