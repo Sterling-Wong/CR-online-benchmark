@@ -6,37 +6,6 @@
 namespace expert {
 using namespace cr::cards;
 
-// Estimate a barrel's crossing from its public projectile. The hidden
-// destination is not needed. Intersect the flight line with tower depth.
-inline std::optional<cr::Action> catch_barrel(const cr::Observation& obs) {
-    for (const auto& e : obs.entities) {
-        if (e.owner == obs.owner || e.entity_kind != "projectile" || !e.position ||
-            e.name != "GoblinBarrelSpell")
-            continue;
-        const double x = (*e.position)[0] / 1000., y = obs.own_y((*e.position)[1]) / 1000.;
-        if (y > 16. || y < 9.)
-            continue;
-        const double impact = 9. + (x - 9.) * 22.5 / (29. - y);
-        if (std::abs(impact - (impact < 9. ? 3.5 : 14.5)) > 2.)
-            continue;
-        const int col = static_cast<int>(impact);
-        for (auto id : {Log.id, BarbLog.id, Arrows.id}) {
-            const int row = id == Log.id ? 3 : id == BarbLog.id ? 4 : 6;
-            if (id == BarbLog.id && y > 14.)
-                continue;
-            for (int slot = 0; slot < cr::hand_size; ++slot) {
-                const auto& p = obs.placements[slot];
-                if (!p || !obs.hand_slots[slot] || p->effective_card_id.value_or(p->visible_card_id.value_or(0)) != id ||
-                    p->effective_cost.value_or(find(id)->base_cost) > obs.effective_elixir.value_or(0.))
-                    continue;
-                if (obs.is_legal_cell(slot, col, obs.own_row(row)))
-                    return cr::play(slot, col, obs.own_row(row));
-            }
-        }
-    }
-    return std::nullopt;
-}
-
 struct SpellCast {
     cr::Cell cell;
     double value;
