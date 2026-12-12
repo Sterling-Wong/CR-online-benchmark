@@ -94,6 +94,24 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
                 self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
+    def test_uncovered_bridge_rush_before_starting_a_new_lane(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=7.)
+            source.update(tick=245, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            left, right = (14, 3) if seat else (3, 14)
+            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011, 26000038]
+            source["entities"] = [unit(seat, False, 31, "HogRider", right * 1000 + 500, 16500, 2300)]
+            placement(source, seat, 0, 26000021, 4, [(16 if seat else 1, 14)])
+            cannon = 8 if seat else 9
+            placement(source, seat, 1, 27000000, 3, [(cannon, 10)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 1, "target_grid": [cannon, grid_y(seat, 10)],
+            })
+            source["entities"].append(unit(seat, True, 32, "Knight", left * 1000 + 500, 17000, 1800))
+            self.assertEqual(self.observe(seat, source)["hand_slot"], 0)
+
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
