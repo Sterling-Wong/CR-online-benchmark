@@ -38,6 +38,40 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_unit_damage_changes_reload_estimates_in_both_seats(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        for seat in (0, 1):
+            for guarded, loss, slot in [
+                (False, 0, None), (False, 172, None), (False, 173, 2),
+                (True, 0, 1), (True, 1344, 1), (True, 1345, None),
+            ]:
+                with self.subTest(seat=seat, guarded=guarded, loss=loss):
+                    frame = visible(seat, elixir=4.)
+                    frame.update(tick=1705, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                    enemy = unit(seat, False, 30, "Pekka", 3500, 12600 if guarded else 9150,
+                                 1650 if guarded else 450)
+                    enemy["max_hitpoints"] = 5100
+                    frame["entities"] = [enemy]
+                    if guarded:
+                        guard = unit(seat, True, 31, "Knight", 3500, 10900, 500)
+                        guard["max_hitpoints"] = 2822
+                        frame["entities"].append(guard)
+                    previous = copy.deepcopy(frame)
+                    previous["tick"] -= 5
+                    previous["action_mask"]["reasons"]["effective_elixir"] = 0.
+                    previous["entities"][-1]["hitpoints"] += loss
+                    for index, card, cost in ((0, 26000025, 3), (1, 26000010, 1), (2, 28000011, 2)):
+                        placement(frame, seat, index, card, cost, [(x, y) for x in range(18) for y in range(4, 15)])
+                    # A recent tower shot delays the next bolt. A recent
+                    # hit on the Knight instead gives him time to finish.
+                    last = S1CppAnchorTests.observe(self, "expert", seat, previous, frame)[-1]
+                    if slot is None:
+                        self.assertEqual(last, {"kind": "wait"})
+                    else:
+                        self.assertEqual(last["hand_slot"], slot)
+
     def test_tower_damage_reveals_a_melee_reload_in_both_seats(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}

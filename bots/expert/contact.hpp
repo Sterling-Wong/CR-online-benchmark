@@ -57,8 +57,9 @@ inline double radius(std::string_view n) {
 struct History {
     struct Hit {
         int owner, tick;
-        cr::Id attacker;
-        Point tower, from;
+        cr::Id attacker; // -1 for a possible tower bolt.
+        Point location, from;
+        cr::Id victim; // -1 for a crown tower, identified by position.
     };
     struct Health {
         int owner;
@@ -77,6 +78,36 @@ struct History {
         for (const auto& h : impacts)
             if (o.tick - h.tick <= 40)
                 hits.push_back(h);
+        auto trace = [&](int owner, Point p, double extent, int loss, cr::Id victim, bool air) {
+            const cr::Entity* source = nullptr;
+            Point pos{};
+            for (const auto& e : o.entities) {
+                if (e.owner == owner || !e.position ||
+                    (e.entity_kind != "character" && e.entity_kind != "building") ||
+                    (e.deployment_runtime && e.deployment_runtime->remaining_native_ms.value_or(0) > 0))
+                    continue;
+                auto s = combat::profile(e.name).stats;
+                if (!s || !s->ranked_damage || (victim >= 0 && s->buildings_only.value_or(false)) ||
+                    (air ? !s->targets_air.value_or(false) : !s->targets_ground.value_or(true)))
+                    continue;
+                const int damage = *s->ranked_damage;
+                const bool charge = e.name.starts_with("DarkPrince") || e.name == "Prince" ||
+                                    e.name == "Ram" || e.name == "Assassin" ||
+                                    e.name.starts_with("MegaKnight");
+                if (loss != damage && !(charge && loss == 2 * damage))
+                    continue;
+                Point q{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+                double reach = s->range.value_or(1200) * .001 + radius(e.name) + extent;
+                if (q.gap2(p) > reach * reach)
+                    continue;
+                if (source)
+                    return;
+                source = &e;
+                pos = q;
+            }
+            if (source)
+                hits.push_back({source->owner, o.tick, source->entity_id, p, pos, victim});
+        };
         for (const auto& tower : o.towers) {
             if (!tower.active.value_or(false) || !tower.position || !tower.hitpoints)
                 continue;
@@ -87,36 +118,27 @@ struct History {
                     loss = t.hp - *tower.hitpoints;
             if (loss <= 0)
                 continue;
-            const cr::Entity* source = nullptr;
-            Point pos{};
-            for (const auto& e : o.entities) {
-                if (e.owner == tower.owner || e.entity_kind != "character" || !e.position)
-                    continue;
-                auto s = combat::profile(e.name).stats;
-                if (e.deployment_runtime && e.deployment_runtime->remaining_native_ms.value_or(0) > 0)
-                    continue;
-                if (!s || !s->ranked_damage || s->range.value_or(0) > 3000)
-                    continue;
-                const int damage = *s->ranked_damage;
-                const bool charge = e.name.starts_with("DarkPrince") || e.name == "Prince" ||
-                                    e.name == "Ram" || e.name == "Assassin" ||
-                                    e.name.starts_with("MegaKnight");
-                if (loss != damage && !(charge && loss == 2 * damage))
-                    continue;
-                Point q{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
-                if (q.gap2(p) > std::pow(.001 * s->range.value_or(1200) + radius(e.name) +
-                                             (tower.tower_kind == "king" ? 1.6 : 1.2),
-                                         2))
-                    continue;
-                if (source) {
-                    source = nullptr;
-                    break;
-                }
-                source = &e;
-                pos = q;
+            trace(tower.owner, p, tower.tower_kind == "king" ? 1.6 : 1.2, loss, -1, false);
+        }
+        // A surviving combatant also reveals the damage and rough time
+        // of the last hit. Ignore shield breaks (overkill is truncated)
+        // and treat the tower damage signature separately.
+        for (const auto& victim : o.entities) {
+            if (victim.entity_kind != "character" || !victim.position || !victim.hitpoints)
+                continue;
+            int loss = 0;
+            for (const auto& old : tracks)
+                if (old.owner == victim.owner && old.id == victim.entity_id && !old.projectile &&
+                    !(old.shield && !victim.shield.value_or(0)))
+                    loss = old.hp + old.shield - *victim.hitpoints - victim.shield.value_or(0);
+            if (loss <= 0)
+                continue;
+            Point p{(*victim.position)[0] * .001, o.own_y((*victim.position)[1]) * .001};
+            if (loss == 173) {
+                hits.push_back({1 - victim.owner, o.tick, -1, p, {}, victim.entity_id});
+                continue;
             }
-            if (source)
-                hits.push_back({source->owner, o.tick, source->entity_id, p, pos});
+            trace(victim.owner, p, radius(victim.name) + .25, loss, victim.entity_id, airborne(victim.name));
         }
         return hits;
     }
@@ -145,6 +167,7 @@ struct History {
         cr::Id id;
         Point p;
         bool projectile = false;
+        int hp = 0, shield = 0;
     };
     struct Zone {
         int owner;
@@ -204,7 +227,7 @@ struct History {
                 tracks.push_back({e.owner,
                                   e.entity_id,
                                   {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001},
-                                  e.entity_kind != "character"});
+                                  e.entity_kind != "character", e.hitpoints.value_or(0), e.shield.value_or(0)});
     }
 };
 
@@ -819,17 +842,51 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         f.push_back(a);
     }
     for (const auto& hit : prev.recent(o)) {
+        // A projectile that left the board between observations can
+        // identify a princess lock until the next release. Skip overlap
+        // with another active tower, and prefer a visible shot below.
+        if (hit.attacker < 0) {
+            for (int i = 0; i < int(f.size()); ++i) {
+                const auto& b = f[i];
+                if (b.tower || b.entity != hit.victim || b.own == (hit.owner == o.owner))
+                    continue;
+                Piece* source = nullptr;
+                for (auto& a : f) {
+                    if (!a.tower || a.own == b.own || !a.damage ||
+                        a.p.gap2(hit.location) > std::pow(a.reach(b), 2))
+                        continue;
+                    if (source || a.king) {
+                        source = nullptr;
+                        break;
+                    }
+                    source = &a;
+                }
+                if (!source)
+                    continue;
+                const double age = .05 * (o.tick - hit.tick) + .125;
+                const double release = source->period - age - std::sqrt(source->p.gap2(hit.location)) / 12.;
+                if (release >= -.125) {
+                    source->target = i;
+                    source->in_range = true;
+                    source->next = std::max(0., release);
+                }
+            }
+            continue;
+        }
         for (auto& a : f) {
             if (a.tower || a.own != (hit.owner == o.owner) || a.entity != hit.attacker ||
                 a.p.gap2(hit.from) > .36)
                 continue;
-            // Only the surrounding two 250 ms samples bracket the hit.
+            // Approximate the impact at the midpoint of the 250 ms
+            // interval. Ranged combat uses impact-to-impact timing.
             double age = .05 * (o.tick - hit.tick) + .125;
             if (age > a.period)
                 continue;
             for (int i = 0; i < int(f.size()); ++i) {
                 const auto& t = f[i];
-                if (!t.tower || t.p.gap2(hit.tower) > .01 || a.p.gap2(t.p) > std::pow(a.reach(t) + .2, 2))
+                bool matches = hit.victim < 0 ? t.tower && t.p.gap2(hit.location) < .01
+                                              : !t.tower && t.entity == hit.victim && a.own != t.own;
+                if (!matches || a.p.gap2(t.p) > std::pow(a.reach(t) + .2, 2))
                     continue;
                 a.next = a.period - age;
                 a.target = i;
@@ -954,7 +1011,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     // cycle. With no visible projectile, use the midpoint of the time
     // left after removing flight from the cycle.
     for (auto& tower : f) {
-        if (!tower.tower || !tower.damage || tower.destination >= 0)
+        if (!tower.tower || !tower.damage || tower.destination >= 0 || tower.in_range)
             continue;
         const int target = choose(tower, f, 0.);
         if (target < 0)
