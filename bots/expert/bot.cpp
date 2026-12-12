@@ -137,6 +137,7 @@ Cover coverage(const cr::Observation& obs) {
 assault::Rotation rotation;
 assault::Plan plan;
 assault::Wave wave;
+assault::Charge charge;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -306,12 +307,13 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; charge = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
     memory.update(obs);
     wave.update(obs);
+    const auto* rush = charge.update(obs);
     if (auto next = rotation.follow(obs))
         return *next;
     if (auto next = plan.follow(obs))
@@ -372,6 +374,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (rush && !finish && !ability && !immediate)
+        if (auto block = charge.block(obs, *rush))
+            return *block;
     if (!finish && !ability && !active_siege && has(IceGolemite.id))
         if (auto lure = assault::draw_across(obs))
             return *lure;
@@ -391,8 +396,6 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto order = wave.join(available, memory.enemy_elixir))
             return *order;
         if (auto order = rotation.begin(available, (*target->position)[0] > 9000, memory.enemy_elixir))
-            return *order;
-        if (auto order = assault::force_reply(available, (*target->position)[0] > 9000))
             return *order;
         if (auto order = plan.start(available, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *order;

@@ -260,21 +260,32 @@ class ExpertContactTests(unittest.TestCase):
                 play = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
                 self.assertEqual(action, {"kind": "wait"} if mode == "ready" else play, mode)
 
-    def test_bridge_probe_needs_a_clear_route_and_reaction_budget(self):
+    def test_intercept_measured_charge_before_the_tower_is_in_reach(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
         for seat in (0, 1):
-            x = 14 if seat else 3
-            src = visible(seat, elixir=6.)
-            src.update(tick=205, phase="normal", events=[])
-            src["time"].update(elixir_multiplier=1, remaining_ms=169750, elapsed_ms=10250)
-            placement(src, seat, 0, 26000000, 3, [(x, 14)])
-            for mode in ("clear", "occupied", "spent"):
-                frame = copy.deepcopy(src)
-                if mode == "occupied":
-                    frame["entities"] = [unit(seat, False, 30, "MiniPekka", 1000 * x + 500, 19000, 2250)]
-                if mode == "spent":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 5.
-                play = {"kind": "play_card", "hand_slot": 0, "target_grid": [x, grid_y(seat, 14)]}
-                self.assertEqual(self.observe(seat, frame), play if mode == "clear" else {"kind": "wait"})
+            for side in (0, 1):
+                x = 14500 if side else 3500
+                col = 10 if side else 7
+                for mode in ("rush", "walk", "other", "screen", "reserved", "gap"):
+                    first = visible(seat, elixir=3.)
+                    first.update(tick=320, phase="normal", events=[])
+                    first["time"].update(elixir_multiplier=1, remaining_ms=164000, elapsed_ms=16000)
+                    first["entities"] = [unit(seat, False, 41, "Ram", x, 15700, 2822)]
+                    frame = copy.deepcopy(first)
+                    frame["tick"] += 10 if mode == "gap" else 5
+                    frame["entities"] = [unit(seat, False, 42 if mode == "other" else 41,
+                                              "Ram", x, 15400 if mode == "walk" else 15100, 2822)]
+                    if mode == "screen":
+                        ally = unit(seat, True, 22, "Tesla", x, 10800, 1620)
+                        ally["entity_kind"] = "building"
+                        frame["entities"].append(ally)
+                    if mode == "reserved":
+                        frame["action_mask"]["reasons"]["effective_elixir"] = 2.75
+                    placement(frame, seat, 1, 27000000, 3, [(col, 10)])
+                    expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 10)]}
+                    action = S1CppAnchorTests.observe(self, "expert", seat, first, frame)[1]
+                    self.assertEqual(action, expected if mode == "rush" else {"kind": "wait"}, mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):

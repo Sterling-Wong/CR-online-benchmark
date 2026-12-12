@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <set>
 
 namespace assault {
 using namespace cr::cards;
@@ -277,54 +278,94 @@ struct Rotation {
     }
 };
 
-// Price a solo bridge threat by what happens if nobody answers it. Prefer
-// a cheap demand for a response to committing two cards on an empty lane.
-inline std::optional<cr::Action> force_reply(const cr::Observation& obs, bool right) {
-    const auto bank = obs.effective_elixir.value_or(0.);
-    if (bank < 5.5 || obs.phase != "normal" || obs.remaining_ms.value_or(0) < 30000 ||
-        std::ranges::any_of(obs.players, [](const auto& p) { return p.crowns > 0; }))
-        return std::nullopt;
-    for (const auto& u : obs.entities) {
-        if (!u.position || (u.entity_kind != "character" && u.entity_kind != "building"))
-            continue;
-        if (u.owner == obs.owner && u.entity_kind == "character")
-            return std::nullopt;
-        if (u.owner != obs.owner && obs.own_y((*u.position)[1]) <= 23500)
-            return std::nullopt;
-    }
-    const double reserve = 3. - .5 * obs.elixir_multiplier.value_or(1.);
-    double best = 0.;
-    std::optional<cr::Action> choice;
-    for (int i = 0; i < cr::hand_size; ++i) {
-        const auto a = option(obs, i);
-        if (!a || a->cost < 2. || bank - a->cost < reserve ||
-            a->card->kind != Kind::troop || a->card->id == Miner.id)
-            continue;
-        const auto& s = *a->stats;
-        const int count = s.count.value_or(1);
-        if (count > 2 || !s.targets_ground.value_or(true) || s.buildings_only.value_or(false))
-            continue;
-        const double speed = std::max(.5, s.move_speed.value_or(60) / 50.);
-        const double reach = 1.5 + s.range.value_or(1200) / 1000.;
-        const double walk = std::max(0., 7.85 - reach) / speed;
-        const int shots = int(std::ceil(s.ranked_hitpoints.value_or(0) / 173.));
-        const double alive = .8 * shots - walk - .4;
-        if (alive <= 0.)
-            continue;
-        const double interval = std::max(.5, s.hit_speed_ms.value_or(1000) / 1000.);
-        const double strikes = std::ceil(alive / interval) +
-                               (count > 1 ? std::ceil((alive + .8 * shots) / interval) : 0.);
-        const double damage = s.ranked_damage.value_or(0) * strikes;
-        const double score = std::min(2400., damage) / a->cost;
-        const int col = right ? 14 : 3;
-        const int row = obs.own_row(14);
-        if (damage >= 650. && score > best && obs.is_legal_cell(i, col, row)) {
-            choice = cr::play(i, col, row);
-            best = score;
+// Velocity is measured from consecutive public frames. An ordinary walk
+// by the same unit leaves the normal defense and counterpush logic intact.
+struct Charge {
+    struct Track { cr::Id id; int y; };
+    std::vector<Track> previous;
+    int tick = -1;
+    std::set<cr::Id> answered;
+
+    const cr::Entity* update(const cr::Observation& obs) {
+        const cr::Entity* nearest = nullptr;
+        int limit = 17501;
+        std::vector<Track> current;
+        for (const auto& u : obs.entities) {
+            if (!u.position || u.owner != 1 - obs.owner || u.entity_kind != "character" ||
+                (u.name != "Ram" && u.name != "Prince" && !u.name.starts_with("DarkPrince") &&
+                 !u.name.starts_with("BattleRam")))
+                continue;
+            const int y = obs.own_y((*u.position)[1]);
+            const auto prior = std::ranges::find(previous, u.entity_id, &Track::id);
+            current.push_back({u.entity_id, y});
+            if (tick >= 0 && obs.tick == tick + 5 && prior != previous.end() && prior->y - y >= 475 &&
+                y >= 12500 && y < limit && !answered.contains(u.entity_id)) {
+                nearest = &u;
+                limit = y;
+            }
         }
+        tick = obs.tick;
+        previous = std::move(current);
+        return nearest;
     }
-    return choice;
-}
+
+    std::optional<cr::Action> block(const cr::Observation& obs, const cr::Entity& u) {
+        const bool runner = u.name == "Ram" || u.name.starts_with("BattleRam");
+        const bool splashes = u.name.starts_with("DarkPrince");
+        const auto [x, y] = *u.position;
+        const int side = x >= 9000;
+        const int forward = obs.own_y(y);
+        for (const auto& ally : obs.entities) {
+            if (ally.owner != obs.owner || !ally.position)
+                continue;
+            const int ay = obs.own_y((*ally.position)[1]);
+            if (ay < 7000 || ay > forward || std::abs((*ally.position)[0] - x) > 5200)
+                continue;
+            if (ally.entity_kind == "building" ||
+                (!runner && ally.entity_kind == "character" && !airborne(ally.name)))
+                return std::nullopt;
+        }
+        double best = 0.;
+        std::optional<cr::Action> chosen;
+        for (int i = 0; i < cr::hand_size; ++i) {
+            const auto& p = obs.placements[i];
+            if (!p || !obs.hand_slots[i])
+                continue;
+            const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+            const auto* c = find(id);
+            if (!c)
+                continue;
+            const double cost = p->effective_cost.value_or(c->base_cost);
+            if (cost > obs.effective_elixir.value_or(0.))
+                continue;
+            const auto& s = c->stats;
+            auto offer = [&](double score, int col, int row) {
+                const int px = side ? 17 - col : col, py = obs.own_row(row);
+                if (score > best && obs.is_legal_cell(i, px, py)) {
+                    best = score;
+                    chosen = cr::play(i, px, py);
+                }
+            };
+            if (c->kind == Kind::building && cost <= 5. && id != Mortar.id && id != GoblinDrill.id) {
+                offer((runner ? 14. : 7.) - cost, 7, 10);
+                offer((runner ? 13. : 6.) - cost, 8, 10);
+            } else if (id == Log.id) {
+                offer(runner ? 7. : 4., 3, std::clamp(forward / 1000 - 5, 7, 12));
+            } else if (!runner && c->kind == Kind::troop && !s.flying.value_or(false) &&
+                       cost <= 4. && id != Miner.id) {
+                // Leave a body one tile inside the path when the command
+                // executes, after about 2.4 tiles of charged movement.
+                const int row = std::clamp((forward - 2400) / 1000, 9, 13);
+                const double score = 7. - cost + (splashes && s.ranked_hitpoints.value_or(0) >= 1200 ? 3. : 0.);
+                offer(score, 4, row);
+                offer(score - .2, 3, row);
+            }
+        }
+        if (chosen)
+            answered.insert(u.entity_id);
+        return chosen;
+    }
+};
 
 struct Plan {
     int tick = -1, gap = 0, lead_slot = -1, support_slot = -1;
