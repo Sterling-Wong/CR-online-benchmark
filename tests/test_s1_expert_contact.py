@@ -143,6 +143,22 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "play_card", "hand_slot": 2, "target_grid": [3, grid_y(seat, 10)],
             })
 
+    def test_cycle_through_one_elixir_card_without_exposing_the_cannon(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=6.)
+            source.update(tick=240, phase="normal", events=[])
+            source["time"].update(remaining_ms=168000, elapsed_ms=12000, elixir_multiplier=1)
+            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
+                                               27000000, 28000000, 28000011, 26000038]
+            col = 14 if seat else 3
+            placement(source, seat, 0, 27000000, 3, [(8, 9)])
+            placement(source, seat, 2, 26000030, 1, [(col, 14)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 2, "target_grid": [col, grid_y(seat, 14)],
+            })
+            source["action_mask"]["reasons"]["effective_elixir"] = 3.
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

@@ -21,7 +21,7 @@ inline std::optional<cr::Action> exploit_open_lane(const cr::Observation& obs, c
             other_hp = t.hitpoints.value_or(4858);
         }
     }
-    if (side < 0 || king_hp <= 0)
+    if (side < 0 || king_hp <= 0 || king_hp > other_hp)
         return std::nullopt;
     const bool urgent = obs.phase == "overtime" || obs.remaining_ms.value_or(180000) < 16000;
     const bool ahead = std::ranges::any_of(obs.players, [&](const cr::Player& player) {
