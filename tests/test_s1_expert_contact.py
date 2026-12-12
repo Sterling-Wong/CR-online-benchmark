@@ -64,6 +64,23 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
+    def test_reserve_then_pull_before_the_fast_unit_crosses(self):
+        for seat in (0, 1):
+            with self.subTest(seat=seat):
+                source = visible(seat, elixir=8.)
+                source.update(tick=120, phase="normal", events=[])
+                source["time"].update(remaining_ms=174000, elapsed_ms=6000, elixir_multiplier=1)
+                placement(source, seat, 0, 26000009, 8, [(3, 3)])
+                placement(source, seat, 1, 27000000, 3, [(7, 10), (10, 10)])
+                self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+
+                source["tick"] += 5
+                source["entities"] = [unit(seat, False, 11, "HogRider", 3500, 17200, 2711),
+                                      unit(seat, False, 12, "Skeleton", 14500, 9000, 130)]
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 1, "target_grid": [7, grid_y(seat, 10)],
+                })
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

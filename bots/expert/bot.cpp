@@ -2,18 +2,21 @@
 #include "cards.hpp"
 #include "cr_arena.hpp"
 #include "forecast.hpp"
-#include "spells.hpp"
+#include "defense.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <optional>
+#include <set>
 #include <tuple>
 
 namespace {
 // Update estimates only when a card or its placement becomes public.
 struct Strategy {
-    double enemy_elixir = 5, side[2] = {};
+    cr::Id sequence = 0;
+    std::set<std::string> paid, located;
+    double enemy_elixir = 6, side[2] = {};
     double bridge_plays = 0, rear_plays = 0;
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
@@ -35,6 +38,9 @@ struct Strategy {
         for (auto &weight : side)
             weight *= decay;
         for (const auto &e : observation.events) {
+            if (e.seq <= sequence)
+                continue;
+            sequence = e.seq;
             if (!e.card_id)
                 continue;
             bool new_play = e.event_type == "action_executed" || e.event_type == "card_revealed";
@@ -47,7 +53,8 @@ struct Strategy {
                 ++remote_plays;
             if (e.owner != 1 - observation.owner)
                 continue;
-            if (new_play) {
+            const auto& native = e.data.get("native_event_id");
+            if (new_play && (native.is_null() || paid.insert(native.as<std::string>()).second)) {
                 last_seen[*e.card_id] = ++enemy_plays;
                 double cost = std::max(1, c->base_cost);
                 const auto &visible = e.data.get("effective_cost");
@@ -57,7 +64,8 @@ struct Strategy {
             }
             if (e.position && (new_play || e.event_type == "action_position_revealed") &&
                 c->kind == cr::cards::Kind::troop && *e.card_id != cr::cards::Miner.id &&
-                std::abs((*e.position)[0] - 9000) > 1800) {
+                std::abs((*e.position)[0] - 9000) > 1800 &&
+                (native.is_null() || located.insert(native.as<std::string>()).second)) {
                 side[(*e.position)[0] > 9000] += 1.;
                 const auto y = (*e.position)[1] / 1000.;
                 const double enemy_depth = observation.owner == 0 ? 32. - y : y;
@@ -120,7 +128,7 @@ std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::T
             std::ranges::find(obs.ability_sources, a.source_entity) == obs.ability_sources.end())
             continue;
         for (const auto &u : obs.entities)
-            if (u.entity_id == a.source_entity && u.position) {
+            if (u.owner == obs.owner && u.entity_id == a.source_entity && u.position) {
                 const bool close = std::hypot((*target->position)[0] - (*u.position)[0],
                                               (*target->position)[1] - (*u.position)[1]) < 5500;
                 int count = 0;
@@ -299,6 +307,19 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability) {
+        const auto incoming = expert::approach(obs);
+        if (incoming.lead && incoming.risk() > .58 &&
+            (incoming.eta <= 3.6 || (incoming.direct && incoming.eta <= 4.8)))
+            return expert::intercept(obs, incoming, elixir);
+        if (obs.tick < 180 && obs.entities.empty() && memory.enemy_plays == 0 && elixir < 9.5 &&
+            !std::ranges::any_of(obs.placements, [](const auto& p) {
+                return p && p->effective_cost.value_or(10.) <= 1.;
+            }))
+            return cr::wait();
+        if (incoming.lead && incoming.eta > 3.6 && elixir < 9.2)
+            return cr::wait();
+    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
         (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
