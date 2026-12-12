@@ -410,6 +410,31 @@ cr::Action decide(const cr::Observation &obs) {
     const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
     const double idle = search ? combat::value(field, 16) : 0.;
+    // Keep a cheap reply affordable if the existing position can absorb
+    // this wave. A full hit from a fast runner or a fragile tower releases
+    // the reserve. Unknown bodies make the idle projection unreliable.
+    double price = 0.;
+    if (search && threat && !finish && !ability && obs.phase == "normal" &&
+        obs.remaining_ms.value_or(0) > 20000 && std::ranges::none_of(obs.entities, [&](const auto& u) {
+            return u.owner != obs.owner && u.entity_kind == "character" && !u.hitpoints &&
+                   u.position && obs.own_y((*u.position)[1]) < 17000;
+        })) {
+        auto hold = field;
+        combat::advance(hold, 6);
+        double risk = 0.;
+        for (std::size_t i = 0; i < field.size(); ++i) {
+            if (!field[i].friendly || !field[i].tower)
+                continue;
+            if (field[i].health < 1500.)
+                risk = 1.;
+            risk += (field[i].health - hold[i].health) / 500.;
+        }
+        price = 6.25 * std::clamp(1. - risk, 0., 1.);
+    }
+    const auto cash_cost = [&](double cost) {
+        const double income = .5 * obs.elixir_multiplier.value_or(1.);
+        return price * std::max(0., 3. - (elixir - cost + income));
+    };
     double best = 0;
     cr::Action action = cr::wait();
     const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
@@ -438,7 +463,7 @@ cr::Action decide(const cr::Observation &obs) {
         if (card->kind == cr::cards::Kind::spell && id != cr::cards::GoblinBarrel.id &&
                    id != cr::cards::Graveyard.id) {
             if (const auto spell = expert::spell_cast(obs, slot, *card, stats, cost)) {
-                const double gain = spell->value >= 90. ? spell->value : 7. + 4. * spell->value;
+                const double gain = spell->value >= 90. ? spell->value : 7. + 4. * spell->value - cash_cost(cost);
                 if (gain > best && (gain >= 90. || !search ||
                     expert::saves_material(field, idle, *card, stats, spell->cell[0] + .5,
                                            obs.own_row(spell->cell[1]) + .5, cost))) {
@@ -580,8 +605,7 @@ cr::Action decide(const cr::Observation &obs) {
             id != GoblinDrill.id) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
-                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle,
-                                                      answers_threat && immediate);
+                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
@@ -600,6 +624,7 @@ cr::Action decide(const cr::Observation &obs) {
             }
             value += 1.25 * std::clamp(merit, -12.0, 12.0);
         }
+        value -= cash_cost(cost);
         if (value > best) {
             best = value;
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
