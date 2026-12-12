@@ -201,17 +201,22 @@ class ExpertContactTests(unittest.TestCase):
                     expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 13)]}
                     self.assertEqual(self.observe(seat, frame), expected if mode == "approach" else {"kind": "wait"}, mode)
 
-    def test_bank_elixir_only_when_the_tower_can_clear_the_lane(self):
+    def test_ability_uses_only_our_source_with_shared_entity_ids(self):
         for seat in (0, 1):
-            source = visible(seat, elixir=5.)
-            source.update(tick=480, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=156000, elapsed_ms=24000)
-            source["entities"] = [unit(seat, False, 60, "Knight", 3500, 11900, 210)]
-            placement(source, seat, 0, 26000000, 3, [(3, 10)])
+            source = visible(seat, elixir=3.)
+            source["players"][seat]["ability_runtime_states"] = [{
+                "source_entity": 19, "ability_id": "Knight_hero_Ability", "available": True,
+                "elixir_cost": 2., "charges": 1, "attributes": {},
+            }]
+            source["action_mask"]["ability_sources"] = [19]
+            x = 14500 if seat else 3500
+            source["entities"] = [unit(seat, False, 19, "Knight", x, 23300, 1600),
+                                  unit(seat, True, 19, "KnightHero", x, 7500, 1800)]
             self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            source["entities"].append(unit(seat, False, 61, "HogRider", 3500, 14200, 2400))
+            source["entities"][1] = unit(seat, True, 19, "KnightHero", x, 22100, 1800)
             self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 10)]})
+                "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
+            })
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
