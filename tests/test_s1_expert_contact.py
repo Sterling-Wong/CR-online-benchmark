@@ -68,6 +68,25 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
+    def test_forward_deployment_depends_on_an_occupied_tower(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=4.)
+            source.update(tick=250, phase="normal", events=[])
+            source["players"][seat]["crowns"] = 1
+            source["towers"] = [t for t in source["towers"] if t["owner"] == seat or
+                                t["tower_kind"] != "princess_right"]
+            source["entities"] = [unit(seat, True, 81, "Knight", 3500, 23000, 1500)]
+            placement(source, seat, 0, 26000021, 4, [(9, 20)])
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            shot = unit(seat, False, 80, "TowerPrincessProjectile", 3500, 24500, 0)
+            shot.update(entity_kind="projectile", hitpoints=None, max_hitpoints=None)
+            source["entities"].append(shot)
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [9, grid_y(seat, 20)],
+            })
+            source["entities"][0]["hitpoints"] = 100
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

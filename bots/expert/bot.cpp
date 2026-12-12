@@ -4,6 +4,7 @@
 #include "forecast.hpp"
 #include "spells.hpp"
 #include "assault.hpp"
+#include "volley.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -312,6 +313,10 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability) {
+        if (auto strike = expert::reinforce(obs))
+            return *strike;
+    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
