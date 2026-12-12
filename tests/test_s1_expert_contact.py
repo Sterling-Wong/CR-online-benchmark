@@ -81,6 +81,25 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [7, grid_y(seat, 10)],
                 })
 
+    def test_support_a_survivor_then_use_the_open_pocket(self):
+        for seat in (0, 1):
+            with self.subTest(seat=seat):
+                source = visible(seat, elixir=6.)
+                source["entities"] = [unit(seat, True, 20, "Knight", 14500, 15000, 2200)]
+                placement(source, seat, 1, 26000014, 4, [(3, 14), (14, 14)])
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 14)],
+                })
+
+                source["players"][seat]["crowns"] = 1
+                for t in source["towers"]:
+                    if t["owner"] != seat and t["tower_kind"] == "princess_left":
+                        t.update(active=False, hitpoints=0)
+                placement(source, seat, 1, 26000014, 4, [(8, 20), (14, 14)])
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 1, "target_grid": [8, grid_y(seat, 20)],
+                })
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
