@@ -151,6 +151,43 @@ inline void advance(Field &field, int steps) {
             field[index].health -= damage[index];
     }
 }
+// Compare a short hold with a faster approach by the attackers. Require
+// all of them to be gone in both forecasts and the towers to be intact.
+inline bool holding(const Field &start, bool accelerated) {
+    auto test = start;
+    for (auto &u : test)
+        if (accelerated && u.friendly)
+            u.damage_per_second *= .65;
+        else if (accelerated) {
+            u.speed *= 1.25;
+            u.range += .85;
+        }
+    advance(test, 4);
+    for (std::size_t i = 0; i < test.size(); ++i) {
+        const auto &u = test[i];
+        if (u.friendly && u.tower && u.health < start[i].health)
+            return false;
+        if (!u.friendly && !u.building && u.health > 0 && u.y < 16.)
+            return false;
+    }
+    return true;
+}
+
+inline bool can_hold(const cr::Observation &obs, const Field &field) {
+    for (const auto &t : obs.towers)
+        if (t.owner == obs.owner && t.hitpoints.value_or(0) < 2000)
+            return false;
+    for (const auto &u : obs.entities) {
+        if (u.owner == obs.owner)
+            continue;
+        if (u.name == "Graveyard_rework" ||
+            (u.entity_kind == "character" && (!u.position ||
+             (obs.own_y((*u.position)[1]) < 18500 && !u.hitpoints))))
+            return false;
+    }
+    return holding(field, false) && holding(field, true);
+}
+
 inline double value(Field field, int steps) {
     advance(field, steps);
     double score = 0;

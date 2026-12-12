@@ -232,28 +232,28 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 6)]}
                 self.assertEqual(self.observe(seat, source), expected if hp == 780 else {"kind": "wait"})
 
-    def test_wait_for_the_first_reveal_before_committing_a_runner(self):
+    def test_save_the_cannon_only_with_a_safe_tower_and_known_runner_health(self):
         for seat in (0, 1):
-            col = 16 if seat else 1
-            source = visible(seat, elixir=8.)
-            source.update(tick=120, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=174000, elapsed_ms=6000)
-            source["players"][seat]["deck"] = [26000038, 26000021, 26000010, 26000014, 26000030,
-                                                27000000, 28000000, 28000011]
-            placement(source, seat, 1, 26000021, 4, [(col, 14)])
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            for mode in ("revealed", "full", "elapsed"):
+            col = 14 if seat else 3
+            source = visible(seat, elixir=3.)
+            source.update(tick=320, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=164000, elapsed_ms=16000)
+            placement(source, seat, 0, 27000000, 3, [(9 if seat else 8, 10)])
+            for mode in ("fading", "full", "unknown", "critical"):
                 frame = copy.deepcopy(source)
-                if mode == "revealed":
-                    frame["entities"] = [unit(seat, False, 54, "Golem", 9000, 28900, 5000)]
+                runner = unit(seat, False, 70, "HogRider", col * 1000 + 500, 11500, 125)
+                runner["max_hitpoints"] = 2711
                 if mode == "full":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 9.8
-                if mode == "elapsed":
-                    frame["tick"] = 180
-                    frame["time"].update(elapsed_ms=9000, remaining_ms=171000)
-                self.assertEqual(self.observe(seat, frame), {
-                    "kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 14)],
-                }, mode)
+                    runner["hitpoints"] = 2711
+                if mode == "unknown":
+                    runner["hitpoints"] = None
+                if mode == "critical":
+                    for tower in frame["towers"]:
+                        if tower["owner"] == seat and tower["position"][0] == col * 1000 + 500:
+                            tower["hitpoints"] = 400
+                frame["entities"] = [runner]
+                kind = "wait" if mode == "fading" else "play_card"
+                self.assertEqual(self.observe(seat, frame)["kind"], kind, mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
