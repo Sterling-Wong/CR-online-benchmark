@@ -125,6 +125,55 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
+// When an interception is already selected, compare distances at order
+// execution. A late central building can be farther than the princess tower.
+cr::Cell adjust_pull(const cr::Observation& obs, const cr::Entity& runner,
+                     cr::Cell chosen, const std::vector<cr::Cell>& cells) {
+    if (runner.name != cr::cards::HogRider.stats.unit || !runner.position ||
+        runner.hitpoints.value_or(0) < 650)
+        return chosen;
+    const bool right = (*runner.position)[0] > 9000;
+    const auto* tower = [&]() -> const cr::Tower* {
+        for (const auto& t : obs.towers)
+            if (t.owner == obs.owner && t.active.value_or(false) && t.position &&
+                t.tower_kind != "king" && ((*t.position)[0] > 9000) == right)
+                return &t;
+        return nullptr;
+    }();
+    if (!tower)
+        return chosen;
+    const double x = (*runner.position)[0] / 1000.;
+    const double y = obs.own_y((*runner.position)[1]) / 1000.;
+    const double tx = (*tower->position)[0] / 1000.;
+    const double ty = obs.own_y((*tower->position)[1]) / 1000.;
+    if (std::abs(x - tx) > 2.5 || y < 11.5 || y > 15.5)
+        return chosen;
+    const double distance = std::hypot(x - tx, y - ty);
+    const double walk = cr::cards::HogRider.stats.move_speed.value_or(120) / 50.;
+    if (distance < walk + 2.5)
+        return chosen;
+    const double px = x + (tx - x) * walk / distance;
+    const double py = y + (ty - y) * walk / distance;
+    auto margin = [&](cr::Cell c) {
+        return distance - walk - std::hypot(c[0] + .5 - px, obs.own_row(c[1]) + .5 - py);
+    };
+    if (margin(chosen) >= .65)
+        return chosen;
+    const auto original = chosen;
+    double best = 100.;
+    for (auto c : cells) {
+        const int row = obs.own_row(c[1]);
+        if (row < 9 || row > 12 || margin(c) < .65)
+            continue;
+        const double change = std::hypot(c[0] - original[0], c[1] - original[1]);
+        if (change < best) {
+            best = change;
+            chosen = c;
+        }
+    }
+    return chosen;
+}
+
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
@@ -536,5 +585,15 @@ cr::Action decide(const cr::Observation &obs) {
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
         }
     }
-    return best < 90 && ability ? *ability : assault::reinforce(obs, action);
+    if (best < 90 && ability)
+        return *ability;
+    if (threat) {
+        if (auto* play = std::get_if<cr::Play>(&action)) {
+            const auto& p = *obs.placements[play->slot];
+            const auto id = p.effective_card_id.value_or(p.visible_card_id.value_or(0));
+            if (id == Cannon.id || id == Tesla.id || id == BombTower.id)
+                play->cell = adjust_pull(obs, *threat, play->cell, obs.legal_cells(play->slot));
+        }
+    }
+    return assault::reinforce(obs, action);
 }
