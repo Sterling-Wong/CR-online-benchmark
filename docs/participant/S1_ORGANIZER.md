@@ -47,10 +47,14 @@ tar -xzf "$out/evidence.tar.gz" -C "$out"
 首批四局试战在两名 worker 上用时 30–67 秒，每组压缩证据约 0.14–0.25 MiB。复查失局后，修正了野蛮人滚桶的前向命中范围，以及 Master 在加时弱塔濒危时对另一侧后排重型投入的估值。要验证实际收益，标准调优档每组使用同一套 144 局开局，覆盖全部 24 套牌，使用双席和预留调优种子。它允许对照同一仓库中指定提交的历史 Expert、Master；代码保持独立包身份。
 
 ```bash
-dispatch '{"mode":"study","event":"s1-cpp-strength-v2","shards":4,"workers":2,"baseline_commit":"894042ed7e6978721dec01e918f02559f1823adf","storage":"log"}'
+dispatch '{"mode":"study","event":"s1-cpp-strength-v4","shards":4,"workers":2,"baseline_commit":"35c383382cdddd9b50b5bd6a0910f10d5612eef9","storage":"log"}'
 ```
 
-v2 对照运行了 6 组，共 864 局。从 v3 起，同场增加 Strong 对 PPO 的对照，指定历史基线时共有 7 组，每组 144 局。将上例的事件和基线提交分别改为本次事件 ID 和待比较的旧版提交。指定 `"only":[0]` 可先筛选每组 36 局，共 252 局。省略 `only` 会运行完整的 1,008 局。每个工作流最多并发 16 台免费标准运行器，实际启动数取决于账户当时的可用配额。每次运行的 Actions 摘要列出各组胜平负、已有样本中得分率达五成的卡组数、两席决策 P95、故障和超时。单独复验某一组可用 `"mode":"pair","pair":"master_previous/master","suite":"standard"` 并填写同一事件、分片总数、基线提交。回收总报告时向 `workspace/s1_evidence.py` 传入 `s1-<event>-reports`。各组原始回执和精选回放仍可按分片取回。三人彩排另行调度，使用不同的事件 ID 和题库。
+v2 对照运行了 6 组，共 864 局。v3 加入 Strong 对 PPO，完成 7 组 1,008 局。Expert 和 Master 分别以 86 胜 58 负、87 胜 57 负领先各自的 v2。但 Expert 对 Strong 只有 42.71%，Master 对 Expert 为 60.42%，两档都低于相邻档 75% 的下限。[v3 云端成绩](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48940943479)
+
+v4 在新开局上加入旧 Expert、旧 Master 对同一 PPO 的两组对照，并直接测量 Master 对 Strong 的表现。指定历史基线时共有 10 组，每组 144 局，可比较相同开局、相同物理席位上的版本收益。将上例的事件和基线提交分别改为本次事件 ID 和待比较的旧版提交。指定 `"only":[0]` 可先筛选每组 36 局，共 360 局。省略 `only` 会运行完整的 1,440 局。汇总包中的 `ppo-revision-comparison.json` 给出两次版本对同一 PPO 的得分率差值，按镜像和跨卡组分层、整对换边抽样计算 95% 区间。
+
+每个工作流最多并发 16 台免费标准运行器，实际启动数取决于账户当时的可用配额。每次运行的 Actions 摘要列出各组胜平负、已有样本中得分率达五成的卡组数、两席决策 P95、故障和超时。单独复验某一组可用 `"mode":"pair","pair":"master_previous/master","suite":"standard"` 并填写同一事件、分片总数、基线提交。回收总报告时向 `workspace/s1_evidence.py` 传入 `s1-<event>-reports`。各组原始回执和精选回放仍可按分片取回。三人彩排另行调度，使用不同的事件 ID 和题库。
 
 ## 六锚点定标
 

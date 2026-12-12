@@ -138,11 +138,16 @@ struct Board {
         }
 
         for (const auto& entity : obs.entities) {
-            if (!entity.position || entity.hitpoints.value_or(0) <= 0 ||
-                (entity.entity_kind != "character" && entity.entity_kind != "building"))
+            if (!entity.position || (entity.entity_kind != "character" && entity.entity_kind != "building"))
                 continue;
             const auto* stats = find_by_unit(entity.name);
-            double health = entity.hitpoints.value() + entity.shield.value_or(0);
+            const bool deploying = entity.deployment_runtime &&
+                                   entity.deployment_runtime->remaining_native_ms.value_or(0) > 0;
+            const int estimated = deploying && stats ? stats->ranked_hitpoints.value_or(0) : 0;
+            const int hitpoints = entity.hitpoints.value_or(estimated);
+            if (hitpoints <= 0)
+                continue;
+            const double health = hitpoints + entity.shield.value_or(0);
             double material = std::clamp((health / 950. + (stats ? hit_rate(*stats) : 150.) / 245.) * .85,
                                          .20, 5.);
             if (stats && stats->buildings_only.value_or(false))
@@ -511,6 +516,9 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                     Position{building ? (side ? 9.5 : 8.5) : threat.x, building ? 11.5 : forward},
                     Position{building ? (side ? 10.5 : 7.5) : inside, building ? 9.5 : forward},
                     Position{building ? (side ? 10.5 : 7.5) : x, std::max(3.5, forward - 2.)},
+                    // A cheap middle pull is also a candidate when a fast unit
+                    // is crossing and the line toward our tower is exposed.
+                    Position{side ? 9.5 : 8.5, 10.5},
                 };
                 for (auto spot : spots) {
                     if (const auto cell = nearest(obs, cells, spot, 2.8)) {
@@ -540,7 +548,10 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                     add(*cell, attack_value(board, ledger, *card, stats, side, elixir, cost, back) + 1.1);
             }
             const double rear = stats.range.value_or(0) > 3500 ? 10.5 : 12.5;
-            const std::array spots = {Position{x, 14.5}, Position{x, rear}, Position{x, 5.5}};
+            const bool wide = id == RoyalHogs.id || id == RoyalRecruits.id;
+            const std::array spots = {
+                Position{wide ? 9. : x, 14.5}, Position{x, rear}, Position{x, 5.5},
+            };
             for (auto spot : spots) {
                 if (const auto cell = nearest(obs, cells, spot, 2.8)) {
                     const auto p = cell_position(obs, *cell);

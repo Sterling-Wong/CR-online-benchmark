@@ -10,6 +10,7 @@ import tarfile
 from referee import records, s1_cloud, s1_event
 from referee.s1_event_plan import read_plan
 from s1_actions import download_job_log, gh, run_jobs
+from s1_ppo_comparison import write_comparison
 
 
 def fetch_shards(root, rows, run):
@@ -69,6 +70,7 @@ def main():
                 print("本轮仅汇总选定分片。逐卡组结果用于筛选候选版本，每组标准赛程为 144 局。\n", file=page)
             print("| 左方 / 右方 | 左胜 | 和 | 右胜 | 覆盖卡组 | 左 / 右达五成卡组数 | 左 / 右 P95 (ms) | 双方超时 / 故障 |\n|---|---:|---:|---:|---:|---:|---:|---:|", file=page)
             environments = set()
+            versions = {}
             for label, shards in groups.items():
                 ledger = root / ("ledger-" + label)
                 for row, directory in shards:
@@ -85,6 +87,9 @@ def main():
                 environments.add(records.digest(report["environment"]))
                 if len(environments) > 1:
                     raise ValueError("study matchups used different environments")
+                for name, digest in report["version_digests"].items():
+                    if versions.setdefault(name, digest) != digest:
+                        raise ValueError(f"study matchups used different versions of {name}")
                 left, right = row["pair"].split("/")
                 expected_pairs = s1_cloud.trial_jobs({left: left, right: right}, row["pair"], row["event"], suite=row["suite"])
                 expected_missing = {opts["competition"]["schedule_id"] for *_, opts in expected_pairs}
@@ -102,6 +107,9 @@ def main():
                 timing = report["decision_timings"]
                 p95 = " / ".join(f"{timing[n]['p95_us'] / 1000:.2f}" for n in (left, right) if n in timing)
                 print(f"| {left} / {right} | {wins} | {score.get('draw', 0)} | {losses} | {len(report['decks_covered'])} | {coverage} | {p95} | {sum(report['timeouts'].values())} / {sum(report['bot_faults'].values())} |", file=page)
+
+    if rows[0]["leg"] == "pair":
+        write_comparison(root, Path(os.environ["GITHUB_STEP_SUMMARY"]))
 
 
 if __name__ == "__main__":

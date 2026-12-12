@@ -1,51 +1,447 @@
-#include "contact.hpp"
-#include "tactics.hpp"
+// Expert extends the official Strong policy frozen at 7c3b6ca.
+#include "cards.hpp"
+#include "cr_arena.hpp"
+#include "forecast.hpp"
+#include "spells.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <optional>
+#include <tuple>
 
 namespace {
-s1::Ledger ledger;
-
-cr::Action choose(const s1::Board& board, const std::vector<s1::Candidate>& actions) {
-    const auto fallback = actions.empty() || actions.front().score <= 0. ? cr::wait() : actions.front().action;
-    const bool fighting = std::ranges::any_of(board.lanes, [](const auto& lane) { return lane.threat != nullptr; });
-    if (actions.empty() || actions.front().score >= 90. || !fighting || board.units.size() > 22)
-        return fallback;
-
-    const auto field = combat::observe(board.obs);
-    constexpr int steps = 13;
-    const double idle = combat::value(field, steps);
-    std::array<int, cr::hand_size> placements{};
-    cr::Action best = cr::wait();
-    double merit = 0.;
-    for (const auto& candidate : actions) {
-        if (candidate.score < -1.75)
-            break;
-        double score = candidate.score;
-        if (candidate.card && !s1::remote(candidate.card->id) && candidate.spell_damage == 0.) {
-            const auto slot = std::get<cr::Play>(candidate.action).slot;
-            // Two legal field placements per slot bound the contact simulation.
-            if (placements[slot]++ >= 2)
+// Update estimates only when a card or its placement becomes public.
+struct Strategy {
+    double enemy_elixir = 5, side[2] = {};
+    double bridge_plays = 0, rear_plays = 0;
+    bool pressured() const {
+        return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
+    }
+    int tick = 0, enemy_plays = 0, remote_plays = 0;
+    std::map<cr::Id, int> last_seen;
+    bool just_spent(cr::Id id) const {
+        const auto it = last_seen.find(id);
+        return it != last_seen.end() && enemy_plays - it->second < 4;
+    }
+    void update(const cr::Observation &observation) {
+        int elapsed = observation.tick - tick;
+        tick = observation.tick;
+        enemy_elixir =
+            std::min(10., enemy_elixir + elapsed * observation.elixir_multiplier.value_or(1.) / 56.);
+        const double decay = std::pow(.9988, elapsed);
+        bridge_plays *= decay;
+        rear_plays *= decay;
+        for (auto &weight : side)
+            weight *= decay;
+        for (const auto &e : observation.events) {
+            if (!e.card_id)
                 continue;
-            const auto point = candidate.point;
-            const bool building = candidate.card->kind == cr::cards::Kind::building;
-            const auto gain = combat::deployed(field, *candidate.stats, candidate.card->id,
-                                               point.x, point.y, candidate.cost, building, steps, idle);
-            score += .95 * std::clamp(gain, -9., 9.);
-        }
-        if (score > merit) {
-            merit = score;
-            best = candidate.action;
+            bool new_play = e.event_type == "action_executed" || e.event_type == "card_revealed";
+            const auto *c = cr::cards::find(*e.card_id);
+            if (!c)
+                continue;
+            if (e.owner == observation.owner && new_play &&
+                (*e.card_id == cr::cards::Miner.id || *e.card_id == cr::cards::GoblinBarrel.id ||
+                 *e.card_id == cr::cards::GoblinDrill.id || *e.card_id == cr::cards::Graveyard.id))
+                ++remote_plays;
+            if (e.owner != 1 - observation.owner)
+                continue;
+            if (new_play) {
+                last_seen[*e.card_id] = ++enemy_plays;
+                double cost = std::max(1, c->base_cost);
+                const auto &visible = e.data.get("effective_cost");
+                if (!visible.is_null())
+                    cost = visible.number();
+                enemy_elixir = std::max(0., enemy_elixir - cost);
+            }
+            if (e.position && (new_play || e.event_type == "action_position_revealed") &&
+                c->kind == cr::cards::Kind::troop && *e.card_id != cr::cards::Miner.id &&
+                std::abs((*e.position)[0] - 9000) > 1800) {
+                side[(*e.position)[0] > 9000] += 1.;
+                const auto y = (*e.position)[1] / 1000.;
+                const double enemy_depth = observation.owner == 0 ? 32. - y : y;
+                if (enemy_depth >= 11.5)
+                    ++bridge_plays;
+                else
+                    ++rear_plays;
+            }
         }
     }
-    return best;
-}
+} memory;
+
+double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
+const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
+                              const std::array<double, 2> &pushing) {
+    const cr::Tower *target = nullptr;
+    bool open_lane = false;
+    for (const auto &t : obs.towers)
+        if (t.owner != obs.owner && t.tower_kind != "king" && !t.active.value_or(false))
+            open_lane = true;
+    for (const auto &tower : obs.towers) {
+        if (tower.owner == obs.owner || !tower.active.value_or(false) || !tower.position)
+            continue;
+        auto priority = [&](const cr::Tower &t) {
+            const bool king = t.tower_kind == "king";
+            const bool finish_king =
+                king && open_lane && t.hitpoints.value_or(7728) < 2700 && pushing[0] + pushing[1] > 3.2;
+            return std::tuple(king && !finish_king,
+                              t.hitpoints.value_or(5000) - (finish_king ? 4500. : 0.) -
+                                  (((*t.position)[0] > 9000) == right ? 1200.0 : 0.) -
+                                  std::min(3., pushing[(*t.position)[0] > 9000]) * 100.);
+        };
+        if (!target || priority(tower) < priority(*target))
+            target = &tower;
+    }
+    return target;
 }
 
-void init(int /*seat*/) { ledger = {}; }
+std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs, double boundary) {
+    const cr::Entity *threat = nullptr;
+    double nearest = boundary;
+    for (const auto &unit : obs.entities) {
+        if (unit.owner == obs.owner || unit.entity_kind != "character" || !unit.position)
+            continue;
+        const double ahead = depth(obs.owner, (*unit.position)[1]);
+        if (ahead < nearest) {
+            nearest = ahead;
+            threat = &unit;
+        }
+    }
 
-cr::Action decide(const cr::Observation& obs) {
-    ledger.update(obs);
-    if (!obs.pending_actions.empty() || obs.effective_elixir.value_or(0.) < 1.)
+    return {threat, nearest};
+}
+
+std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
+    std::optional<cr::Action> ability;
+    for (const auto &a : obs.own_player().abilities) {
+        if (!a.available.value_or(true) || a.remaining_cooldown_ms.value_or(0) > 0 ||
+            a.charges.value_or(1) < 1 || a.elixir_cost.value_or(0.) > obs.effective_elixir.value_or(0.) ||
+            std::ranges::find(obs.ability_sources, a.source_entity) == obs.ability_sources.end())
+            continue;
+        for (const auto &u : obs.entities)
+            if (u.entity_id == a.source_entity && u.position) {
+                const bool close = std::hypot((*target->position)[0] - (*u.position)[0],
+                                              (*target->position)[1] - (*u.position)[1]) < 5500;
+                int count = 0;
+                for (const auto &e : obs.entities)
+                    if (e.owner != obs.owner && e.position && e.entity_kind == "character" &&
+                        std::hypot((*e.position)[0] - (*u.position)[0],
+                                   (*e.position)[1] - (*u.position)[1]) <= 4200)
+                        ++count;
+                bool trigger = close || count >= 2;
+                if (a.ability_id == "MightyMinerLaneSwitch")
+                    trigger = !close && count >= 2;
+                if (a.ability_id == "MiniPekkHeroAbility")
+                    trigger = true;
+                if (trigger) {
+                    ability = cr::activate_ability(a.source_entity, a.ability_id);
+
+                    break;
+                }
+            }
+    }
+    return ability;
+}
+
+std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
+                                                    const cr::cards::Stats &stats, double cost) {
+    const cr::Entity *cluster = nullptr;
+    double cluster_score = 0;
+    const double radius = stats.spell_radius.value_or(2250);
+    for (const auto &anchor : obs.entities) {
+        if (anchor.owner == obs.owner || anchor.entity_kind != "character" || !anchor.position ||
+            depth(obs.owner, (*anchor.position)[1]) > 22.0)
+            continue;
+        int count = 0;
+        double material = 0.;
+        for (const auto &e : obs.entities) {
+            if (e.owner == obs.owner || e.entity_kind != "character" || !e.position)
+                continue;
+            if (cr::cards::airborne(e.name) && !stats.targets_air.value_or(true))
+                continue;
+            if (std::hypot((*e.position)[0] - (*anchor.position)[0],
+                           (*e.position)[1] - (*anchor.position)[1]) <= radius) {
+                ++count;
+                material += std::min(750, e.hitpoints.value_or(400));
+            }
+        }
+        if (count >= 3 && material >= cost * 320) {
+            double worth = count + std::min(4., material / 650.);
+            if (worth > cluster_score) {
+                cluster_score = worth;
+                cluster = &anchor;
+            }
+        }
+    }
+
+    return {cluster, cluster_score};
+}
+
+} // namespace
+
+void init(int /*seat*/) { memory = {}; }
+
+cr::Action decide(const cr::Observation &obs) {
+    using namespace cr::cards;
+    memory.update(obs);
+    if (!obs.pending_actions.empty())
         return cr::wait();
-    const s1::Board board(obs);
-    return choose(board, s1::candidates(board, ledger));
+    const bool pressured = memory.pressured();
+    const double elixir = obs.effective_elixir.value_or(0.);
+    bool right = obs.owner == 1;
+    const double revealed = memory.side[0] + memory.side[1];
+    const int favored_lane = memory.side[1] > memory.side[0];
+    if (revealed >= 2.2 && memory.side[favored_lane] > revealed * .69)
+        right = !favored_lane;
+    const auto &deck = obs.own_player().deck;
+    const auto has = [&](cr::Id id) { return std::ranges::find(deck, id) != deck.end(); };
+    const bool siege_deck = has(Xbow.id) || has(Mortar.id);
+    const bool heavy = has(Golem.id) || has(LavaHound.id) || has(GoblinGiant.id) || has(ElixirGolem.id);
+    const bool cycle_deck = has(HogRider.id) || has(Wallbreakers.id) || has(GoblinBarrel.id);
+    const cr::Entity *active_siege = nullptr;
+    if (siege_deck)
+        for (const auto &e : obs.entities)
+            if (e.owner == obs.owner && e.position && e.entity_kind == "building" &&
+                (e.name == Xbow.stats.unit || e.name == Mortar.stats.unit) &&
+                depth(obs.owner, (*e.position)[1]) > 10)
+                active_siege = &e;
+    const cr::Entity *frontliner = nullptr, *sparky = nullptr;
+    bool escort = false;
+    std::array<double, 2> pushing{};
+    for (const auto &e : obs.entities)
+        if (e.owner == obs.owner && e.position && e.entity_kind == "character") {
+            if (e.name == ZapMachine.stats.unit)
+                sparky = &e;
+            if (depth(obs.owner, (*e.position)[1]) > 10) {
+                pushing[(*e.position)[0] > 9000] += std::min(2.5, e.hitpoints.value_or(500) / 600.);
+                if (e.max_hitpoints.value_or(0) > 1350)
+                    frontliner = &e;
+            }
+        }
+    if (frontliner)
+        for (const auto &e : obs.entities)
+            if (e.owner == obs.owner && e.entity_id != frontliner->entity_id && e.position &&
+                e.entity_kind == "character" &&
+                std::hypot((*e.position)[0] - (*frontliner->position)[0],
+                           (*e.position)[1] - (*frontliner->position)[1]) < 4000)
+                escort = true;
+    const auto *target = choose_tower(obs, right, pushing);
+    if (!target)
+        return cr::wait();
+    const auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
+    const auto ability = choose_ability(obs, target);
+    const bool immediate = nearest < 12.;
+    const bool finish = std::ranges::any_of(obs.placements, [&](const auto &placement) {
+        if (!placement || placement->effective_cost.value_or(0.) > elixir)
+            return false;
+        const auto *card = find(placement->effective_card_id.value_or(placement->visible_card_id.value_or(0)));
+        return card && card->ranked_crown_damage > 0 && std::ranges::any_of(obs.towers, [&](const auto &tower) {
+            return tower.owner != obs.owner && tower.active.value_or(false) && tower.hitpoints &&
+                   *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
+        });
+    });
+    if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
+        return cr::wait();
+    if (!immediate && !finish && !pressured && !threat && !ability &&
+        obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20) != 0)
+        return cr::wait();
+    // Compare the proposed play with waiting for the same short horizon.
+    // On crowded boards use the static rules to bound decision time.
+    const auto field = combat::observe(obs);
+    const bool search = field.size() < 36;
+    const double idle = search ? combat::value(field, 16) : 0.;
+    double best = 0;
+    cr::Action action = cr::wait();
+    const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
+                           (pressured && memory.enemy_elixir < 4 ? .65 : 0.);
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto &placement = obs.placements[slot];
+        if (!placement || !obs.hand_slots[slot])
+            continue;
+        const auto id = placement->effective_card_id.value_or(placement->visible_card_id.value_or(0));
+        const auto *card = cr::cards::find(id);
+        if (!card)
+            continue;
+        const double cost = placement->effective_cost.value_or(card->base_cost);
+        if (cost > elixir)
+            continue;
+        const auto *variant = find_stats(id, placement->form_code.value_or(0));
+        const auto &stats = variant ? *variant : card->stats;
+        const double tower_x = (*target->position)[0] / 1000.0;
+        const double tower_y = depth(obs.owner, (*target->position)[1]);
+        double x = tower_x, y = 9;
+        double value = elixir >= reserve ? 3.0 - slot * .3 - cost * 0.04 : -1.;
+        bool answers_threat = false;
+        const bool rear_cycle = !pressured && !threat && !frontliner && card->kind == Kind::troop &&
+                                cost <= 2. && !stats.buildings_only.value_or(false) &&
+                                stats.ranked_hitpoints.value_or(0) < 1000;
+        if (card->kind == cr::cards::Kind::spell && id != cr::cards::GoblinBarrel.id &&
+                   id != cr::cards::Graveyard.id) {
+            if (const auto spell = expert::spell_cast(obs, slot, *card, stats, cost)) {
+                const double gain = spell->value >= 90. ? spell->value : 7. + 4. * spell->value;
+                if (gain > best) {
+                    best = gain;
+                    action = cr::play(slot, spell->cell[0], spell->cell[1]);
+                }
+                continue;
+            }
+            if (expert::rolling(id))
+                continue;
+            if (!stats.splash.value_or(false))
+                continue;
+            const auto [cluster, cluster_score] = splash_target(obs, stats, cost);
+            if (!cluster)
+                continue;
+            x = (*cluster->position)[0] / 1000.;
+            y = depth(obs.owner, (*cluster->position)[1]);
+            value = 16. + cluster_score - cost * .15;
+        } else if (card->kind == cr::cards::Kind::building && id != cr::cards::GoblinDrill.id) {
+            if (threat) {
+                x = (*threat->position)[0] < 9000 ? 8.5 : 9.5;
+                y = 10.;
+                value = 12.5;
+                answers_threat = true;
+            } else if ((id == Mortar.id || id == Xbow.id) && elixir >= 7.7) {
+                x = tower_x;
+                y = 14.5;
+                value = 5.6;
+            } else if ((id == GoblinHut.id || id == FirespiritHut.id || id == ElixirCollector.id) &&
+                       elixir >= 8.8) {
+                x = tower_x < 9. ? 6.5 : 11.5;
+                y = id == ElixirCollector.id ? 4.5 : 8.5;
+                value = 4.7;
+            } else
+                continue;
+        } else if (threat && id != Miner.id && !stats.buildings_only.value_or(false) &&
+                   card->kind == cr::cards::Kind::troop) {
+            x = (*threat->position)[0] / 1000.0;
+            y = std::max(3.0, nearest - 2);
+            const bool can_hit = !cr::cards::airborne(threat->name) || stats.targets_air.value_or(false);
+            answers_threat = can_hit;
+            value = can_hit ? 12. - cost * .5 - slot * .1 : -1.;
+            if (pressured && can_hit) {
+                const auto *victim = combat::profile(threat->name).stats;
+                if (victim && !victim->targets_air.value_or(false) && stats.flying.value_or(false))
+                    value += 1.4;
+                if (victim && victim->splash.value_or(false) && stats.count.value_or(1) >= 3)
+                    value -= 1.3;
+                if (stats.splash.value_or(false) && obs.entities.size() >= 12)
+                    value += .8;
+            }
+            if (can_hit && cost <= 2 && !stats.flying.value_or(false) && nearest > 9 && nearest < 14) {
+                x = x < 9 ? 9.5 : 8.5;
+                y = 10.5;
+            }
+            if (can_hit && stats.range.value_or(0) > 3500) {
+                y = std::max(3., nearest - 3.7);
+                x += x < 9 ? 1.4 : -1.4;
+            }
+        } else if (id == cr::cards::Miner.id || id == cr::cards::GoblinDrill.id ||
+                   card->kind == cr::cards::Kind::spell) {
+            y = tower_y + (memory.remote_plays % 2 ? .7 : -.7);
+            x = tower_x + (memory.remote_plays % 2 ? -1.4 : 1.4);
+            if (!threat && frontliner)
+                value += 1.3;
+            if ((id == GoblinBarrel.id || id == GoblinDrill.id) && memory.just_spent(Log.id) &&
+                elixir >= 6)
+                value += 1.2;
+            if (id == Graveyard.id && frontliner && elixir >= 6.8)
+                value += 1.5;
+        } else if (!threat) {
+            if (placement->form_code.value_or(0) > 0)
+                value += .55;
+            if (heavy && stats.base_hitpoints.value_or(0) > 850 && !frontliner)
+                y = 3.5;
+            if (cycle_deck && memory.enemy_elixir < 5.5 && stats.buildings_only.value_or(false)) {
+                y = 14.5;
+                value += 1.0;
+            }
+            if (pressured) {
+                const bool finisher =
+                    stats.buildings_only.value_or(false) || id == Assassin.id || id == RamRider.id;
+                if (finisher && elixir >= reserve) {
+                    y = 14.5;
+                    value += 1.6;
+                    if (memory.enemy_elixir < 4.5)
+                        value += .9;
+                } else if (!stats.buildings_only.value_or(false) && !frontliner && elixir >= 8.8) {
+                    y = stats.range.value_or(1000) > 3000 ? 9.5 : 13.5;
+                }
+            }
+            if (frontliner && !escort && !stats.buildings_only.value_or(false) && cost <= 5) {
+                double forward = depth(obs.owner, (*frontliner->position)[1]);
+                if (forward >= 9 && elixir >= 5.) {
+                    x = (*frontliner->position)[0] / 1000.;
+                    y = std::clamp(forward - 1.8, 4., 14.5);
+                    value = 4. + 1.0 + cost * .2;
+                }
+            }
+            if (active_siege && !stats.buildings_only.value_or(false) && elixir >= 5.3) {
+                for (const auto &e : obs.entities)
+                    if (e.owner != obs.owner && e.position && e.entity_kind == "character" &&
+                        std::hypot((*e.position)[0] - (*active_siege->position)[0],
+                                   (*e.position)[1] - (*active_siege->position)[1]) < 5000 &&
+                        (!airborne(e.name) || stats.targets_air.value_or(false))) {
+                        x = (*active_siege->position)[0] / 1000.;
+                        y = std::min(14.5, depth(obs.owner, (*active_siege->position)[1]) + 1.5);
+                        value = 8. - cost * .22;
+                        break;
+                    }
+            }
+            if (stats.buildings_only.value_or(false) && memory.just_spent(Cannon.id) &&
+                memory.enemy_elixir < 5.5 && elixir >= 6.5)
+                value += .85;
+            if (id == ZapMachine.id && !sparky && elixir >= 7.7) {
+                y = 3.5;
+                value = 5.9;
+            }
+            if (sparky && id == GoblinGiant.id) {
+                x = (*sparky->position)[0] / 1000.;
+                y = std::min(14.5, depth(obs.owner, (*sparky->position)[1]) + 3.0);
+                value = 7.5;
+            }
+        }
+        const double response_elixir = elixir - cost + .6 * obs.elixir_multiplier.value_or(1.);
+        if (immediate && cost >= 4. && response_elixir < 3. && !answers_threat)
+            continue;
+        const auto cells = obs.legal_cells(slot);
+        auto distance = [=](cr::Cell c) {
+            double cy = obs.owner == 0 ? c[1] + 0.5 : cr::rows - c[1] - 0.5;
+            return std::hypot(c[0] + 0.5 - x, cy - y);
+        };
+        auto cell = std::ranges::min_element(cells, {}, distance);
+        if (cell == cells.end())
+            continue;
+        value -= .05 * distance(*cell);
+        bool troop = card->kind == cr::cards::Kind::troop && id != Miner.id;
+        if (search && value > 0 && value < 30 && (troop || card->kind == cr::cards::Kind::building) &&
+            id != GoblinDrill.id) {
+            auto evaluate = [&](cr::Cell q) {
+                double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
+                const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
+                return value - (rear_cycle && y > 12. ? 2. : 0.);
+            };
+            double merit = evaluate(*cell);
+            if (troop) {
+                for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
+                                                   std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
+                    cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
+                    if (q == *cell || !obs.is_legal_cell(slot, q[0], q[1]))
+                        continue;
+                    auto v = evaluate(q) - .8;
+                    if (v > merit) {
+                        cell = std::ranges::find(cells, q);
+                        merit = v;
+                    }
+                }
+            }
+            value += 1.25 * std::clamp(merit, -12.0, 12.0);
+        }
+        if (value > best) {
+            best = value;
+            action = cr::play(slot, (*cell)[0], (*cell)[1]);
+        }
+    }
+    return best < 90 && ability ? *ability : action;
 }

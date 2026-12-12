@@ -1,4 +1,4 @@
-// Short-horizon combat estimate adapted from the official Strong package (7c3b6ca).
+// Contact model reused from the official Strong package at 7c3b6ca.
 #pragma once
 #include "cards.hpp"
 #include "cr_arena.hpp"
@@ -84,7 +84,6 @@ inline Field observe(const cr::Observation &o) {
                                   e.max_hitpoints.value_or(*e.hitpoints) + e.shield.value_or(0), v,
                                   e.owner == o.owner, e.entity_kind == "building"));
         }
-    std::ranges::stable_sort(field, {}, &Fighter::friendly);
     return field;
 }
 // Each interval moves pieces toward actor legal opposing target, then applies
@@ -165,7 +164,7 @@ inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double 
                        bool building, int steps, double idle) {
     Field field = snapshot;
     const int count = std::clamp(s.count.value_or(1), 1, 5);
-    const double health = s.ranked_hitpoints ? *s.ranked_hitpoints : 4.1 * s.base_hitpoints.value_or(175);
+    const double health = 4.1 * s.base_hitpoints.value_or(175);
     for (int index = 0; index < count; ++index) {
         auto actor = piece(&s, x + (index % 3 - 1) * .48, y - (index / 3) * .54, health, health,
                            cost / count, true, building);

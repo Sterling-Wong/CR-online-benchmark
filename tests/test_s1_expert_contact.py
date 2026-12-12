@@ -41,10 +41,11 @@ class ExpertContactTests(unittest.TestCase):
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
-                # Pilot frame 268a77e7 @245. Synthetic alternatives expose the reserve decision.
+                # Pilot frame 268a77e7 @245. Place the frame on a quiet decision interval
+                # so the with-threat and safe controls both offer an offensive decision.
                 source = visible(seat, elixir=10.)
-                source.update(tick=245, phase="normal")
-                source["time"] = {"remaining_ms": 167750, "elapsed_ms": 12250, "elixir_multiplier": 1}
+                source.update(tick=240, phase="normal")
+                source["time"] = {"remaining_ms": 168000, "elapsed_ms": 12000, "elixir_multiplier": 1}
                 source["entities"] = [
                     unit(seat, True, 11, "Bomber", 3270, 19555, 140),
                     unit(seat, False, 33, "MiniPekkaHero", 14739, 11591, 2097),
@@ -68,11 +69,41 @@ class ExpertContactTests(unittest.TestCase):
             with self.subTest(seat=seat):
                 # p17 Expert opened with bridge Skeletons in four featured v2 losses.
                 source = visible(seat, elixir=8.4)
-                source.update(tick=125, phase="normal")
-                source["time"] = {"remaining_ms": 173750, "elapsed_ms": 6250, "elixir_multiplier": 1}
-                placement(source, seat, 0, 26000010, 1, [(3, 14), (3, 12), (3, 8), (3, 5)])
+                source.update(tick=120, phase="normal")
+                source["time"] = {"remaining_ms": 174000, "elapsed_ms": 6000, "elixir_multiplier": 1}
+                const_lane = 14 if seat == 1 else 3
+                placement(source, seat, 0, 26000010, 1,
+                          [(const_lane, row) for row in (14, 12, 8, 5)])
                 self.assertEqual(self.observe(seat, source), {
-                    "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 8)],
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [const_lane, grid_y(seat, 8)],
+                })
+
+    def test_log_covers_graveyard_skeletons_below_the_aim_point(self):
+        for seat in (0, 1):
+            with self.subTest(seat=seat):
+                # Public Strong–PPO frame 527cb1067 @2120.
+                source = visible(seat, elixir=4.)
+                source.update(tick=2120, phase="normal")
+                source["time"] = {"remaining_ms": 74000, "elapsed_ms": 106000, "elixir_multiplier": 1}
+                source["entities"] = [
+                    unit(seat, False, 60, "Graveyard_rework_Skeleton", 4390, 4455, 130),
+                    unit(seat, False, 61, "Graveyard_rework_Skeleton", 4600, 3585, 130),
+                    unit(seat, False, 62, "Graveyard_rework_Skeleton", 4170, 2847, 130),
+                ]
+                placement(source, seat, 0, 28000011, 2, [(4, 2), (4, 5)])
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [4, grid_y(seat, 2)],
+                })
+
+    def test_fireball_prefers_damage_to_both_support_and_tower(self):
+        for seat in (0, 1):
+            with self.subTest(seat=seat):
+                source = visible(seat, elixir=8.)
+                source["tick"] = 4920
+                source["entities"] = [unit(seat, False, 70, "Wizard", 14500, 23500, 500)]
+                placement(source, seat, 0, 28000000, 4, [(14, 21), (14, 24)])
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 24)],
                 })
 
 

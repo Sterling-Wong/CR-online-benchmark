@@ -78,9 +78,10 @@ if mode == "pilot":
     legs = [("pair", p) for p in comparisons] + [("smoke", "")]
 elif mode == "study":
     if baseline:
-        comparisons += ["expert_previous/expert", "master_previous/master"]
+        comparisons += ["expert_previous/expert", "master_previous/master",
+                        "expert_previous/moonlight_ppo_basic_128", "master_previous/moonlight_ppo_basic_128"]
     # Keep a same-opening Strong/PPO control for the S1 ladder check.
-    legs = [("pair", p) for p in [*comparisons, "strong/moonlight_ppo_basic_128"]]
+    legs = [("pair", p) for p in [*comparisons, "strong/moonlight_ppo_basic_128", "strong/master"]]
 else:
     legs = [(mode, pair)]
 
