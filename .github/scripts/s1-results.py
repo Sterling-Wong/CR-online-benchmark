@@ -9,32 +9,27 @@ import tarfile
 
 from referee import records, s1_cloud, s1_event
 from referee.s1_event_plan import read_plan
+from s1_actions import download_job_log, gh, run_jobs
 
 
-def gh(*args, **kwargs):
-    return subprocess.run(["gh", *args], check=True, **kwargs)
-
-
-def fetch_shards(root, rows):
-    repo, run = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
-    names = gh("api", "--paginate", f"repos/{repo}/actions/runs/{run}/jobs?per_page=100",
-               "--jq", '.jobs[] | [.id,.name] | @tsv', capture_output=True, text=True).stdout
-    job_ids = {}
-    for line in names.splitlines():
-        job_id, name = line.split("\t", 1)
-        job_ids[name.rsplit(" / ", 1)[-1]] = job_id
+def fetch_shards(root, rows, run):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    jobs = run_jobs(repo, run)
     for row in rows:
         name = f"s1-{row['event']}-{row['label']}-{row['index']}-of-{row['count']}"
         directory = root / name
         directory.mkdir()
         bundle = directory / "evidence.tar.gz"
+        key = f"{row['label']} · {row['index']}/{row['count']}"
+        job_id, conclusion = jobs.get(key, (None, None))
+        if conclusion != "success":
+            raise ValueError(f"source shard did not succeed: {key}")
         if row["storage"] == "artifact":
             gh("run", "download", run, "-R", repo, "-n", name, "-D", str(directory))
         else:
-            key = f"{row['label']} · {row['index']}/{row['count']}"
-            with (directory / "job.log").open("w+b") as log:
-                gh("api", f"repos/{repo}/actions/jobs/{job_ids[key]}/logs", stdout=log)
-                log.seek(0)
+            log_path = directory / "job.log"
+            download_job_log(repo, job_id, log_path)
+            with log_path.open("rb") as log:
                 subprocess.run([sys.executable, "workspace/s1_evidence.py", name, bundle], stdin=log, check=True)
         with tarfile.open(bundle) as archive:
             archive.extractall(directory, filter="data")
@@ -46,10 +41,14 @@ def main():
     result = root / "reports"
     result.mkdir(parents=True)
     rows = json.loads(os.environ["MATRIX"])["include"]
+    report_run = os.environ.get("REPORT_RUN")
+    run = report_run or os.environ["GITHUB_RUN_ID"]
     groups = defaultdict(list)
-    for row, directory in fetch_shards(root, rows):
+    for row, directory in fetch_shards(root, rows, run):
         groups[row["label"]].append((row, directory))
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as page:
+        if report_run:
+            print(f"已读取原运行 `{report_run}` 的分片回执，本次只重建报告。\n", file=page)
         if rows[0]["leg"] == "rehearsal":
             plan = None
             for _, directory in groups["rehearsal"]:

@@ -105,6 +105,13 @@ python -m referee.s1_event plan --event "$event" --mode official \
 dispatch "{\"mode\":\"rehearsal\",\"event\":\"rehearsal-v1\",\"shards\":8,\"only\":[2],\"resume\":[$RUN_ID],\"storage\":\"log\"}"
 ```
 
+若同一次 `study` 或 `rehearsal` 的对局分片全部成功，只有汇总失败，可在同一分支用 `report_run` 指定原运行。原运行须已结束。汇总使用原提交和原输入重建矩阵，读取原回执和回放。新运行只生成验证报告和 Actions 摘要。
+
+```bash
+dispatch "{\"mode\":\"rehearsal\",\"report_run\":$RUN_ID}"
+# 研究对比的源 run 使用 mode=study
+```
+
 将各分片解压到 `$stage/incoming/<分片>/`，从云端回收该场实际绑定的计划。先比对各片计划，再导入、查看缺片并重建独立榜单。彩排省略最后两项校准参数。
 
 ```bash

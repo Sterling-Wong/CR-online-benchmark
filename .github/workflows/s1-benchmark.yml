@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       settings:
-        description: 'JSON with mode, event, pair, shards, only, resume and workers'
+        description: 'JSON with mode, event, pair, shards, only, resume, workers or report_run'
         required: true
         default: '{"mode":"pilot"}'
         type: string
@@ -22,22 +22,28 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       summarize: ${{ steps.matrix.outputs.summarize }}
+      report_run: ${{ steps.matrix.outputs.report_run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 0
       - id: matrix
         env:
           SETTINGS: ${{ inputs.settings }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/s1-matrix.py
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        if: steps.matrix.outputs.report_run == ''
         with:
           path: ${{ runner.temp }}/crforge
           key: crforge-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/assets.lock.json', 'engine/patches/**', 'engine/build.py') }}
       - name: Warm and verify the common CRForge build before assigning games
+        if: steps.matrix.outputs.report_run == ''
         run: bash .github/scripts/prepare-crforge.sh
   games:
     needs: plan
+    if: needs.plan.outputs.report_run == ''
     name: ${{ matrix.label }} · ${{ matrix.index }}/${{ matrix.count }}
     runs-on: ubuntu-24.04
     timeout-minutes: 345
@@ -94,7 +100,10 @@ jobs:
   summarize:
     name: Verify all shards and build the scorecard
     needs: [plan, games]
-    if: needs.plan.outputs.summarize == 'true'
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.summarize == 'true'
+      && (needs.games.result == 'success'
+      || (needs.plan.outputs.report_run != '' && needs.games.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -104,6 +113,7 @@ jobs:
       - name: Reconcile every receipt and generate results
         env:
           MATRIX: ${{ needs.plan.outputs.matrix }}
+          REPORT_RUN: ${{ needs.plan.outputs.report_run }}
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
         run: python3.12 .github/scripts/s1-results.py
