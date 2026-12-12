@@ -134,6 +134,119 @@ Cover coverage(const cr::Observation& obs) {
     return result;
 }
 
+// Price both bridges against an affordable interception. A hypothetical
+// defender exists for this comparison only and never enters the ledger.
+const cr::cards::Card* interception(const assault::Choice& attack) {
+    using namespace cr::cards;
+    const bool air = attack.stats->flying.value_or(false);
+    const bool runner = attack.stats->buildings_only.value_or(false);
+    const bool swarm = attack.stats->count.value_or(1) >= 3;
+    auto eligible = [&](const Card& card) {
+        return memory.enemy_elixir + .7 >= card.base_cost && !memory.just_spent(card.id);
+    };
+    const Card* reply = nullptr;
+    double best = 0.;
+    for (const auto& [id, seen] : memory.last_seen) {
+        const auto* c = find(id);
+        if (!c || !eligible(*c) || c->kind == Kind::spell)
+            continue;
+        const auto& s = c->stats;
+        const bool building = c->kind == Kind::building;
+        if (building && (!runner || id == GoblinDrill.id || id == ElixirCollector.id))
+            continue;
+        if (!building && (s.buildings_only.value_or(false) || (air && !s.targets_air.value_or(false))))
+            continue;
+        const double rate = s.ranked_damage.value_or(0) * s.count.value_or(1) * 1000. /
+                            std::max(800, s.hit_speed_ms.value_or(1200));
+        double grade = rate / 250. + std::min(1., s.ranked_hitpoints.value_or(0) / 1400.);
+        if (swarm && s.splash.value_or(false))
+            grade += 1.5;
+        if (building)
+            grade += 2.;
+        grade -= .32 * c->base_cost;
+        if (grade > best) {
+            best = grade;
+            reply = c;
+        }
+    }
+    if (reply || memory.last_seen.size() >= 8)
+        return reply;
+    const auto& fallback = air ? Musketeer : runner ? Cannon : swarm ? Valkyrie : Knight;
+    return eligible(fallback) ? &fallback : nullptr;
+}
+
+std::optional<cr::Action> contest(const cr::Observation& obs, bool preferred) {
+    using namespace cr::cards;
+    const double bank = obs.effective_elixir.value_or(0.);
+    if (bank < 6. || obs.phase != "normal" || obs.remaining_ms.value_or(0) < 20000 ||
+        obs.entities.size() > 12 || std::ranges::any_of(obs.players, [](const auto& p) { return p.crowns > 0; }))
+        return std::nullopt;
+    for (const auto& e : obs.entities)
+        if (e.owner != obs.owner && e.position && obs.own_y((*e.position)[1]) < 17500)
+            return std::nullopt;
+    std::vector<assault::Choice> choices;
+    for (int i = 0; i < cr::hand_size; ++i) {
+        const auto option = assault::option(obs, i);
+        if (option && option->card->kind == Kind::troop && option->card->id != Miner.id)
+            choices.push_back(*option);
+    }
+    if (choices.size() < 2)
+        return std::nullopt;
+
+    // This search uses native movement (20 ticks per second).
+    // The legacy contact model expresses speed as units / 60.
+    constexpr double pace = 60. / 50.;
+    auto arrival = combat::observe(obs);
+    combat::advance(arrival, 3, pace);
+    const double idle = combat::value(arrival, 16, pace);
+    double best = bank > 9.35 ? -100. : 0.;
+    std::optional<cr::Action> move;
+
+    for (const auto& a : choices) {
+        const auto& c = *a.card;
+        const auto& s = *a.stats;
+        const auto* answer = interception(a);
+        const bool rush = s.buildings_only.value_or(false) && c.id != IceGolemite.id;
+        const bool heavy = rush && s.move_speed.value_or(60) <= 60 && a.cost >= 5.;
+        for (bool right : {preferred, !preferred}) {
+            const auto col = [right](int x) { return right ? 17 - x : x; };
+            for (bool rear : {false, true}) {
+                if (rear && rush && !heavy)
+                    continue;
+                const int x = col(rear && heavy ? 8 : !rear && c.id == HogRider.id ? 1 : 3);
+                const int y = rear ? (heavy ? 0 : 8) : 14;
+                if (!obs.is_legal_cell(a.slot, x, obs.own_row(y)))
+                    continue;
+                auto line = arrival;
+                combat::deploy(line, s, c.id, x + .5, y + .5, a.cost, false);
+                combat::advance(line, 2, pace);
+                const double open = combat::value(line, 14, pace) - idle;
+                double gain = open;
+                if (answer && !rear) {
+                    const bool building = answer->kind == Kind::building;
+                    const bool ranged = answer->stats.range.value_or(0) >= 3500;
+                    const int dx = building ? 8 : ranged ? 5 : 3;
+                    const double dy = building ? 22.5 : ranged ? 24.5 : 20.5;
+                    combat::deploy(line, answer->stats, answer->id, col(dx) + .5, dy,
+                                   answer->base_cost, building, false);
+                    const double defended = combat::value(std::move(line), 14, pace) - idle + 2.12 * answer->base_cost;
+                    gain -= .72 * std::max(0., open - defended);
+                }
+                const double reserve = (memory.enemy_elixir < 3. ? 1. : 3.) - .5 * obs.elixir_multiplier.value_or(1.);
+                const double shortfall = std::max(0., reserve + a.cost - bank);
+                const double score = std::clamp(gain, -20., 25.) - 2.12 * a.cost - 2.5 * shortfall +
+                                     (right == preferred ? .45 : 0.) + (rush ? 1.5 : 0.) +
+                                     (rear && heavy ? 3. : 0.) + (a.cost <= 1. ? 1. : 0.);
+                if (score > best) {
+                    best = score;
+                    move = cr::play(a.slot, x, obs.own_row(y));
+                }
+            }
+        }
+    }
+    return move;
+}
+
 assault::Rotation rotation;
 assault::Plan plan;
 assault::Wave wave;
@@ -399,6 +512,10 @@ cr::Action decide(const cr::Observation &obs) {
             if (auto play = pressure(available, *target, elixir, escort_ready, cover.cost))
                 return *play;
         }
+        // Price a new push only when no existing attack needs its support.
+        if (!frontliner && !sparky)
+            if (auto order = contest(available, (*target->position)[0] > 9000))
+                return *order;
     }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();

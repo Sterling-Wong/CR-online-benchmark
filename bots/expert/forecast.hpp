@@ -92,7 +92,7 @@ inline Field observe(const cr::Observation &o) {
 }
 // Each interval moves pieces toward actor legal opposing target, then applies
 // simultaneous damage. Ground units cross the river through actor bridge.
-inline void advance(Field &field, int steps) {
+inline void advance(Field &field, int steps, double pace = 1.) {
     const double interval = .7;
     std::vector<double> damage(field.size());
     for (int step = 0; step < steps; ++step) {
@@ -142,7 +142,7 @@ inline void advance(Field &field, int steps) {
                 }
                 const double dx = target_x - actor.x, dy = target_y - actor.y,
                              d = std::max(.01, std::hypot(dx, dy)),
-                             move = std::min(d, interval * actor.speed);
+                             move = std::min(d, interval * actor.speed * pace);
                 actor.x += dx / d * move;
                 actor.y += dy / d * move;
             }
@@ -151,8 +151,8 @@ inline void advance(Field &field, int steps) {
             field[index].health -= damage[index];
     }
 }
-inline double value(Field field, int steps) {
-    advance(field, steps);
+inline double value(Field field, int steps, double pace = 1.) {
+    advance(field, steps, pace);
     double score = 0;
     for (const auto &actor : field) {
         double v = 0;
@@ -167,20 +167,24 @@ inline double value(Field field, int steps) {
     }
     return score;
 }
-inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
-                       bool building, int steps, double idle) {
-    Field field = snapshot;
+inline void deploy(Field &field, const Stats &s, cr::Id id, double x, double y, double cost,
+                   bool building, bool own = true) {
     const int count = std::clamp(s.count.value_or(1), 1, 5);
     const double health = 4.1 * s.base_hitpoints.value_or(175);
     for (int index = 0; index < count; ++index) {
         auto actor = piece(&s, x + (index % 3 - 1) * .48, y - (index / 3) * .54, health, health,
-                           cost / count, true, building);
+                           cost / count, own, building);
         if (id == cr::cards::ZapMachine.id)
             actor.damage_per_second = 410.;
         if (id == cr::cards::InfernoTower.id || id == cr::cards::InfernoDragon.id)
             actor.damage_per_second = 435.;
         field.push_back(actor);
     }
+}
+inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
+                       bool building, int steps, double idle) {
+    Field field = snapshot;
+    deploy(field, s, id, x, y, cost, building);
     return value(std::move(field), steps) - idle - cost * 2.12;
 }
 } // namespace combat
