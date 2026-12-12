@@ -19,8 +19,6 @@ struct Strategy {
     std::set<std::string> paid, located;
     double enemy_elixir = 6, side[2] = {};
     double bridge_plays = 0, rear_plays = 0;
-    int punish_until = -1;
-    bool open_right = false;
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
@@ -72,10 +70,6 @@ struct Strategy {
                 side[(*e.position)[0] > 9000] += 1.;
                 const auto y = (*e.position)[1] / 1000.;
                 const double enemy_depth = observation.owner == 0 ? 32. - y : y;
-                if (c->base_cost >= 4 && enemy_depth < 16.) {
-                    punish_until = e.tick + 30;
-                    open_right = (*e.position)[0] < 9000;
-                }
                 if (enemy_depth >= 11.5)
                     ++bridge_plays;
                 else
@@ -88,6 +82,7 @@ struct Strategy {
 assault::Rotation rotation;
 assault::Plan plan;
 assault::Wave wave;
+assault::Turnover turnover;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -257,7 +252,7 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; turnover = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
@@ -327,14 +322,11 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto lure = assault::draw_across(obs))
             return *lure;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
-        if (obs.tick <= memory.punish_until && memory.enemy_elixir <= 3.)
-            if (auto rush = assault::counter_lane(obs, memory.open_right)) {
-                memory.punish_until = -1;
-                return *rush;
-            }
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = rotation.begin(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
+            return *attack;
+        if (auto attack = turnover.choose(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;

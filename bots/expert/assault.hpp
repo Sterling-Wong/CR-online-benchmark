@@ -31,49 +31,6 @@ inline std::optional<Choice> option(const cr::Observation& obs, int slot) {
     return Choice{slot, card, form ? form : &card->stats, cost};
 }
 
-// Punish a recent expensive commitment only while a cheap runner can
-// enter the other lane and we can still afford a response on this one.
-inline std::optional<cr::Action> counter_lane(const cr::Observation& obs, bool right) {
-    const auto balance = obs.effective_elixir.value_or(0.);
-    if (balance < 4.5 || obs.phase != "normal")
-        return std::nullopt;
-    int open = 0, guarded = 0;
-    for (const auto& t : obs.towers)
-        if (t.owner != obs.owner && t.tower_kind != "king" && t.position && t.active.value_or(false))
-            (((*t.position)[0] > 9000) == right ? open : guarded) = t.hitpoints.value_or(0);
-    if (!open || !guarded || open - guarded > 1200)
-        return std::nullopt;
-    bool screen = false;
-    for (const auto& u : obs.entities) {
-        if (!u.position || (u.entity_kind != "character" && u.entity_kind != "building"))
-            continue;
-        const bool same = ((*u.position)[0] > 9000) == right;
-        const int y = obs.own_y((*u.position)[1]);
-        if (u.owner == obs.owner) {
-            if (y > 14000 && u.hitpoints.value_or(0) >= 600)
-                return std::nullopt;
-            if (!same && y < 14000 && u.hitpoints.value_or(0) >= 700)
-                screen = true;
-        } else if (y < 15000 || (y < 23000 && (same || u.entity_kind == "building"))) {
-            return std::nullopt;
-        }
-    }
-    const auto row = obs.own_row(14);
-    for (auto id : {HogRider.id, RamRider.id, BattleRam.id, RoyalHogs.id, Balloon.id,
-                    Wallbreakers.id, SkeletonBalloon.id, Assassin.id, Ghost.id}) {
-        for (int slot = 0; slot < cr::hand_size; ++slot) {
-            const auto c = option(obs, slot);
-            if (!c || c->card->id != id || balance - c->cost < (screen ? 1. : 2.5))
-                continue;
-            const int x = id == HogRider.id ? 1 : id == RoyalHogs.id ? 2 : 3;
-            const int col = right ? 17 - x : x;
-            if (obs.is_legal_cell(slot, col, row))
-                return cr::play(slot, col, row);
-        }
-    }
-    return std::nullopt;
-}
-
 // Once an attack has been chosen on the open side, shorten its walk
 // to an existing push. Keep defensive orders and the other lane intact.
 inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {
@@ -316,6 +273,112 @@ struct Rotation {
                 return cr::play(slot, x, y);
             }
         }
+        return std::nullopt;
+    }
+};
+
+// Run a cheap rotation around a repeatable tower threat. Reserve the
+// cheapest useful answer in hand and look ahead to the next visible draw.
+// An engaged lane stays with the contact policy.
+struct Turnover {
+    int last_cycle = -100;
+    int last_attack = -100;
+    bool attack_right = false;
+    cr::Id runner = 0;
+
+    static bool core(cr::Id id) {
+        return id == HogRider.id || id == RoyalHogs.id || id == GoblinDrill.id ||
+               id == Xbow.id || id == RoyalGiant.id || id == GoblinBarrel.id ||
+               id == Wallbreakers.id;
+    }
+
+    std::optional<cr::Action> choose(const cr::Observation& obs, bool right, double opponent) {
+        const auto& player = obs.own_player();
+        if (player.crowns || obs.phase != "normal" || obs.remaining_ms.value_or(0) < 18000)
+            return std::nullopt;
+        int cheap = 0;
+        bool threat = false;
+        for (auto id : player.deck) {
+            const auto* c = find(id);
+            cheap += c && c->kind == Kind::troop && c->base_cost == 1;
+            threat |= core(id);
+        }
+        if (!threat || cheap < 2 || !safe(obs, right))
+            return std::nullopt;
+        const double bank = obs.effective_elixir.value_or(0.);
+        double answer = 5.;
+        int cycle = -1;
+        bool spirit = false;
+        const Card* attack = nullptr;
+        int slot = -1;
+        double price = 0.;
+        for (int i = 0; i < cr::hand_size; ++i) {
+            const auto& p = obs.placements[i];
+            if (!p)
+                continue;
+            const auto* c = find(p->effective_card_id.value_or(p->visible_card_id.value_or(0)));
+            if (!c)
+                continue;
+            const auto cost = p->effective_cost.value_or(c->base_cost);
+            if (core(c->id)) {
+                if (!attack || cost < price) {
+                    attack = c;
+                    slot = i;
+                    price = cost;
+                }
+            } else if (c->kind == Kind::troop && cost == 1. && obs.hand_slots[i]) {
+                if (cycle < 0 || c->id != Skeletons.id) {
+                    cycle = i;
+                    spirit = c->id != Skeletons.id;
+                }
+            } else if (c->kind == Kind::building || (c->kind == Kind::troop && cost >= 2.))
+                answer = std::min(answer, cost);
+        }
+        const bool advantage = opponent <= 3.;
+        const double reserve = advantage ? 1. : std::min(3.5, answer) - .5 * obs.elixir_multiplier.value_or(1.);
+        const bool joining = last_attack > last_cycle && obs.tick - last_attack <= 55 &&
+            std::ranges::any_of(obs.events, [&](const auto& e) {
+                return e.tick >= last_attack && e.owner == obs.owner && e.card_id == runner &&
+                       e.event_type == "action_executed";
+            });
+        if (attack && obs.hand_slots[slot] && bank >= price + reserve && !joining) {
+            int x = 3, y = 14;
+            if (attack->id == HogRider.id)
+                x = 1;
+            if (attack->id == RoyalHogs.id)
+                x = 2;
+            if (attack->id == GoblinBarrel.id)
+                y = 25;
+            if (attack->id == GoblinDrill.id)
+                y = 23;
+            if (attack->id == Xbow.id) {
+                x = 2;
+                y = 12;
+            }
+            x = right ? 17 - x : x;
+            if (obs.is_legal_cell(slot, x, obs.own_row(y))) {
+                last_attack = obs.tick;
+                attack_right = right;
+                runner = attack->id;
+                return cr::play(slot, x, obs.own_row(y));
+            }
+        }
+        if (cycle >= 0 && obs.tick >= last_cycle + 55 && bank >= reserve + 1.) {
+            if (joining && !safe(obs, attack_right))
+                return std::nullopt;
+            if (attack && !joining && bank < price + reserve)
+                return cr::wait();
+            const bool push = joining || spirit || advantage;
+            const int col = push ? 3 : 8, row = obs.own_row(push ? 14 : 8);
+            const int x = (joining ? attack_right : right) ? 17 - col : col;
+            if (obs.is_legal_cell(cycle, x, row)) {
+                last_cycle = obs.tick;
+                return cr::play(cycle, x, row);
+            }
+        }
+        // Keep a near-ready win condition funded through the next draw.
+        if (bank < 7. && (attack || core(player.next_card.value_or(0))))
+            return cr::wait();
         return std::nullopt;
     }
 };
