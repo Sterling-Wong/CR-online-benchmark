@@ -191,49 +191,10 @@ std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
     return {cluster, cluster_score};
 }
 
-// A defending unit can buy time to start a counterattack before the
-// attackers disappear. Price the tower damage from waiting on this lane.
-bool covered_lane(const cr::Observation& obs) {
-    if (obs.effective_elixir.value_or(0.) < 4. || obs.phase != "normal" ||
-        obs.remaining_ms.value_or(0) < 20000 || obs.entities.size() > 22)
-        return false;
-    bool defended = false, incoming = false;
-    for (const auto& u : obs.entities) {
-        if (!u.position || (u.entity_kind != "character" && u.entity_kind != "building"))
-            continue;
-        const int depth = obs.own_y((*u.position)[1]);
-        if (depth > 17500)
-            continue;
-        const auto* s = combat::profile(u.name).stats;
-        if (u.owner == obs.owner) {
-            if (s && !s->buildings_only.value_or(false) && u.hitpoints.value_or(0) >= 300 &&
-                s->ranked_damage.value_or(0) > 0 && depth >= 5000)
-                defended = true;
-        } else if (u.entity_kind == "character") {
-            if (!s || !u.hitpoints || u.name.starts_with("Ghost") ||
-                u.name.starts_with("Assassin") || u.name.starts_with("MegaKnight"))
-                return false;
-            incoming = true;
-        }
-    }
-    if (!defended || !incoming)
-        return false;
-    const auto field = combat::observe(obs);
-    // Give incoming troops the faster approach when checking the reserve.
-    auto rush = field;
-    for (auto& u : rush)
-        if (!u.friendly)
-            u.speed *= 1.2;
-    double normal_loss = 0., early_loss = 0.;
-    combat::value(field, 9, &normal_loss);
-    combat::value(std::move(rush), 9, &early_loss);
-    return std::max(normal_loss, early_loss) <= 180.;
-}
-
 // A cycle deck needs a way to convert a safe hand into tower pressure.
 // Keep this choice separate from the material score of surviving defenders.
 std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &target,
-                                   double elixir, bool supported, bool covered) {
+                                   double elixir, bool supported) {
     using namespace cr::cards;
     const bool right = (*target.position)[0] > 9000;
     bool defended = false;
@@ -241,13 +202,13 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
         if (unit.owner == obs.owner || !unit.position)
             continue;
         const double y = depth(obs.owner, (*unit.position)[1]);
-        if (!covered && unit.entity_kind == "character" && y < 16.5)
+        if (unit.entity_kind == "character" && y < 16.5)
             return std::nullopt;
         if (unit.entity_kind == "building" && y < 24.)
             defended = true;
     }
     const double reserve = obs.elixir_multiplier.value_or(1.) > 1 ? 1.5 : 2.5;
-    const bool opening = !covered && (supported || memory.enemy_elixir < 4.);
+    const bool opening = supported || memory.enemy_elixir < 4.;
     int priority = 0;
     std::optional<cr::Action> choice;
     for (int slot = 0; slot < cr::hand_size; ++slot) {
@@ -367,13 +328,11 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
     }
-    if (!finish && !ability && !active_siege && target->tower_kind != "king" &&
+    if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
         (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
-        const bool covered = threat && covered_lane(obs);
-        if (!threat || covered)
-            if (auto play = pressure(obs, *target, elixir, escort_ready, covered))
-                return *play;
+        if (auto play = pressure(obs, *target, elixir, escort_ready))
+            return *play;
     }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();

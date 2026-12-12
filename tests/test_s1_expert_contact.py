@@ -218,23 +218,6 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
-    def test_start_pressure_while_a_defender_finishes_the_trade(self):
-        for seat in (0, 1):
-            source = visible(seat, elixir=6.6)
-            source.update(tick=245, phase="normal", events=[])
-            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
-            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
-                                                27000000, 28000000, 28000011, 26000038]
-            col = 16 if seat else 1
-            placement(source, seat, 0, 26000021, 4, [(col, 14)])
-            source["entities"] = [unit(seat, False, 31, "Knight", 3500, 10800, 850)]
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-            source["entities"].append(unit(seat, True, 40, "MiniPekka", 3500, 10100, 1850))
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]})
-            source["entities"].append(unit(seat, False, 32, "HogRider", 14500, 12000, 2500))
-            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
