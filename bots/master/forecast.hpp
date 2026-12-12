@@ -147,8 +147,10 @@ inline void apply_spell_damage(const Candidate& cast, const Field& field, std::v
             !spell_hits(card, cast.point, target.point, radius, target.tower ? .55 : 0.))
             continue;
         double starts = spell_delay(card);
-        if (card.id == Log.id)
-            starts += std::max(0., target.point.y - cast.point.y) / 5.5;
+        if (card.id == Log.id || card.id == BarbLog.id) {
+            const double edge = target.tower ? 1.5 : .35;
+            starts += std::max(0., target.point.y - cast.point.y - .6 - edge) / 4.;
+        }
         const double dealt = target.tower ? card.ranked_crown_damage : cast.spell_damage;
         if (card.id == Poison.id) {
             const double before = std::clamp(time - starts, 0., 8.);

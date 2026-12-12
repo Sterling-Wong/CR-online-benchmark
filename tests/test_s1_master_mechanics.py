@@ -34,6 +34,9 @@ cr::Action decide(const cr::Observation& obs) {
     tower.tower = false;
     assert(reach(shooter, tower) < 25.5 - shooter.point.y);
 
+    assert(spell_hits(Log, {3.5, 14.5}, {3.5, 25.5}, 1.95, .9));
+    assert(!spell_hits(Log, {3.5, 13.5}, {3.5, 25.5}, 1.95, .9));
+    assert(!spell_hits(BarbLog, {3.5, 14.5}, {3.5, 25.5}, 1.3, .9));
     auto pending = obs;
     cr::Entity archer{};
     archer.name = "EliteArcherHero";

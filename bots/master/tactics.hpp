@@ -262,14 +262,11 @@ inline double spell_damage(const Card& card, const Stats& stats) {
 }
 
 inline bool spell_hits(const Card& card, Position point, Position target, double radius, double padding = 0.) {
-    if (card.id == Log.id)
-        return std::abs(point.x - target.x) <= radius + padding && target.y >= point.y - .35 - padding &&
-               target.y <= point.y + 8.5 + padding;
-    if (card.id == BarbLog.id) {
-        // CRForge BarbLogProjectileRolling has a 4.5-tile path and 0.6-tile depth radius.
+    if (card.id == Log.id || card.id == BarbLog.id) {
+        const double path = card.id == Log.id ? 10.1 : 4.5;
         const double forward = target.y - point.y;
         return std::abs(point.x - target.x) <= radius + padding &&
-               forward >= -.6 - padding && forward <= 5.1 + padding;
+               forward >= -.6 - padding && forward <= path + .6 + padding;
     }
     const double reach = radius + padding;
     return distance_squared(point, target) <= reach * reach;
@@ -463,11 +460,19 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
                 if (tower.owner == obs.owner || !tower.position || !tower.active.value_or(false))
                     continue;
                 auto p = position(obs, *tower.position);
+                if (id == Log.id) {
+                    // The frontmost legal row can reach a princess tower.
+                    // One row farther back cannot. Score every unit in the path.
+                    if (const auto cell = nearest(obs, cells, {p.x, p.y - 11.}, 1.5)) {
+                        const auto start = cell_position(obs, *cell);
+                        add(*cell, spell_score(board, ledger, *card, stats, start, cost, damage), damage);
+                    }
+                    continue;
+                }
                 cast(p);
                 // Cast just in front of the Princess Tower to catch support troops.
                 p.y -= 1.55;
-                if (id != Log.id)
-                    cast(p);
+                cast(p);
             }
             int considered = 0;
             for (const auto& unit : board.units) {

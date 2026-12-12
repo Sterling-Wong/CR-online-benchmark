@@ -119,6 +119,17 @@ class S1CppAnchorTests(unittest.TestCase):
                         {"kind": "play_card", "hand_slot": 2, "target_grid": [3, grid_y(seat, 25)]},
                     ])
 
+    def test_master_finishes_with_a_log_only_from_the_front_row(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=2., enemy_left_hp=56)
+            placement(source, seat, 1, 28000011, 2, [(3, 13), (3, 14)])
+            short = copy.deepcopy(source)
+            placement(short, seat, 1, 28000011, 2, [(3, 13)])
+            self.assertEqual(self.observe("master", seat, short, source), [
+                {"kind": "wait"},
+                {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 14)]},
+            ])
+
     def test_air_defense_and_repeated_public_events(self):
         for bot in self.binaries:
             for seat in (0, 1):
