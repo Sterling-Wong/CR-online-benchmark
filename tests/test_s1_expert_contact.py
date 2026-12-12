@@ -64,29 +64,21 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 1, "target_grid": [14, grid_y(seat, 9)],
                 })
 
-    def test_bridge_pull_precedes_tower_lock(self):
+    def test_opening_distinguishes_tower_runners_from_rear_support(self):
         for seat in (0, 1):
-            for right in (False, True):
-                with self.subTest(seat=seat, right=right):
-                    source = visible(seat, elixir=4.0)
-                    source.update(tick=245, phase="normal")
-                    source["time"].update(remaining_ms=167750, elapsed_ms=12250, elixir_multiplier=1)
-                    x = 9 if right else 8
-                    source["entities"] = [unit(seat, False, 30, "HogRider",
-                                               14500 if right else 3500, 15700, 2711)]
-                    placement(source, seat, 0, 27000000, 3, [(x, 9), (x, 10)])
-                    self.assertEqual(self.observe(seat, source), {
-                        "kind": "play_card", "hand_slot": 0, "target_grid": [x, grid_y(seat, 9)],
-                    })
-                    covered = unit(seat, True, 31, "Cannon", 1000 * x + 500, 9500, 950)
-                    covered["entity_kind"] = "building"
-                    source["entities"].append(covered)
-                    self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-                    source["entities"].pop()
-                    placement(source, seat, 0, 27000000, 3, [(x, 10)])
-                    self.assertEqual(self.observe(seat, source)["target_grid"], [x, grid_y(seat, 10)])
-                    source["action_mask"]["reasons"]["effective_elixir"] = 2.5
-                    self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            with self.subTest(seat=seat):
+                x = 14 if seat else 3
+                source = visible(seat, elixir=8.25)
+                source.update(tick=120, events=[], phase="normal")
+                source["time"].update(elixir_multiplier=1, remaining_ms=174000, elapsed_ms=6000)
+                placement(source, seat, 0, 26000009, 8, [(x, 1), (x, 14)])
+                self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+                source["tick"] = 210
+                source["action_mask"]["reasons"]["effective_elixir"] = 9.75
+                self.assertEqual(self.observe(seat, source)["target_grid"], [x, grid_y(seat, 1)])
+                col = 16 if seat else 1
+                placement(source, seat, 1, 26000021, 4, [(col, 14)])
+                self.assertEqual(self.observe(seat, source)["target_grid"], [col, grid_y(seat, 14)])
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
