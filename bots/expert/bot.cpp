@@ -98,7 +98,7 @@ const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
                 king && open_lane && t.hitpoints.value_or(7728) < 2700 && pushing[0] + pushing[1] > 3.2;
             return std::tuple(king && !finish_king,
                               t.hitpoints.value_or(5000) - (finish_king ? 4500. : 0.) -
-                                  (((*t.position)[0] > 9000) == right ? 1200.0 : 0.) -
+                                  (((*t.position)[0] > 9000) == right ? 450.0 : 0.) -
                                   std::min(3., pushing[(*t.position)[0] > 9000]) * 100.);
         };
         if (!target || priority(tower) < priority(*target))
@@ -300,6 +300,14 @@ cr::Action decide(const cr::Observation &obs) {
     const auto *target = choose_tower(obs, right, pushing);
     if (!target)
         return cr::wait();
+    // If one princess tower is already a few hits closer to falling,
+    // keep distant counterpressure on that lane. Defensive deployments
+    // on the threatened lane still compete on their full contact value.
+    const bool focus = target->tower_kind != "king" && target->hitpoints &&
+        std::ranges::any_of(obs.towers, [&](const auto& t) {
+            return t.owner == target->owner && t.active.value_or(false) && t.tower_kind != "king" &&
+                   t.hitpoints && *t.hitpoints >= *target->hitpoints + 900;
+        });
     const auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
     const auto ability = choose_ability(obs, target);
     const bool immediate = nearest < 12.;
@@ -501,7 +509,11 @@ cr::Action decide(const cr::Observation &obs) {
             auto evaluate = [&](cr::Cell q) {
                 double x = q[0] + .5, y = obs.owner == 0 ? q[1] + .5 : 32. - q[1] - .5;
                 const double value = combat::deployed(field, stats, id, x, y, cost, !troop, 16, idle);
-                return value - (rear_cycle && y > 12. ? 2. : 0.);
+                const bool off_lane = (x > 9.) != (tower_x > 9.);
+                const bool defending = threat && ((*threat->position)[0] > 9000) == (x > 9.) &&
+                                       answers_threat && y <= nearest;
+                const double split = focus && troop && off_lane && y > 11. && !defending ? 10. : 0.;
+                return value - split - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
             if (troop) {

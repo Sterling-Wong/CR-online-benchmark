@@ -68,6 +68,20 @@ class ExpertContactTests(unittest.TestCase):
                 actions = S1CppAnchorTests.observe(self, "expert", seat, first, frame)
                 self.assertEqual(actions, [expected, follow if frame is joined else {"kind": "wait"}])
 
+    def test_cycle_prefers_the_damaged_tower_from_either_seat(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=7.)
+            source.update(tick=315, phase="normal", events=[])
+            source["players"][seat]["deck"] = [26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011, 26000038]
+            for tower in source["towers"]:
+                if tower["owner"] != seat and tower["tower_kind"] == ("princess_left" if seat else "princess_right"):
+                    tower["hitpoints"] -= 1000
+            placement(source, seat, 0, 26000021, 4, [(1, 14), (16, 14)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [1 if seat else 16, grid_y(seat, 14)],
+            })
+
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
