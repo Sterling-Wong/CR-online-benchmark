@@ -11,6 +11,7 @@ using cr::cards::Stats;
 struct Fighter {
     double x, y, health, max_health, damage_per_second, range, speed, min_range, value;
     bool friendly, flying, air, ground, only_buildings, splash, building, tower, king;
+    double radius = .5;
 };
 using Field = std::vector<Fighter>;
 struct Profile {
@@ -36,6 +37,30 @@ inline Profile profile(std::string_view name) {
     auto it = catalogue.find(name);
     return it == catalogue.end() ? Profile{nullptr, 1.6} : it->second;
 }
+// S1 collision radii, in tiles. Most troop bodies have radius 0.5.
+inline double radius(std::string_view unit, bool building) {
+    if (building) {
+        if (unit.starts_with("Tesla")) return .5;
+        if (unit.starts_with("Cannon") || unit == "Xbow") return .6;
+        return 1.;
+    }
+    if (unit == "Golem" || unit.starts_with("Pekka") || unit.starts_with("GoblinGiant") ||
+        unit == "LavaHound" || unit == "Bowler" || unit.starts_with("RoyalGiant") ||
+        unit == "MegaKnight" || unit == "Giant")
+        return .75;
+    if (unit == "HogRider" || unit.starts_with("MegaMinion") || unit == "Assassin" ||
+        unit == "ElectroDragon" || unit == "MiniZapMachine" || unit.starts_with("Ghost") ||
+        unit == "RoyalHog" || unit == "Ram" || unit == "Hunter" || unit == "Prince")
+        return .6;
+    if (unit.starts_with("Wallbreaker") || unit == "IceSpirits" || unit == "HealSpirit" ||
+        unit == "FireSpirits" || unit == "ElectroSpirit")
+        return .4;
+    if (unit == "IceGolemite") return .7;
+    if (unit == "ZapMachine") return 1.;
+    if (unit == "SkeletonDragon") return .9;
+    if (unit == "GoldenKnight") return .8;
+    return .5;
+}
 inline Fighter piece(const Stats *s, double x, double y, double health, double full, double value,
                      bool own, bool building) {
     Fighter u{x,   y,     health, full, 135,   1.2,   1.,       0.,    value,
@@ -45,6 +70,7 @@ inline Fighter piece(const Stats *s, double x, double y, double health, double f
                                   ? 4.1 * s->base_damage_per_second.value()
                                   : 4.1 * s->base_damage.value_or(60) * 1000. /
                                         std::max(500, s->hit_speed_ms.value_or(1200));
+        u.radius = radius(s->unit, building);
         u.range = s->range.value_or(1250) / 1000.;
         u.min_range = s->minimum_range.value_or(0) / 1000.;
         u.speed = std::clamp(s->move_speed.value_or(60) / 60., .4, 2.3);
@@ -78,7 +104,7 @@ inline Field observe(const cr::Observation &o) {
             field.push_back({(*t.position)[0] / 1000., forward((*t.position)[1]),
                              double(t.hitpoints.value_or(4000)), double(t.max_hitpoints.value_or(4858)),
                              rate, king ? 7.0 : 7.5, 0, 0, 0, own, false, true, true, false, false, true,
-                             true, king});
+                             true, king, king ? 1.4 : 1.});
         }
     for (const auto &e : o.entities)
         if (e.position && e.hitpoints && (e.entity_kind == "character" || e.entity_kind == "building")) {
@@ -113,7 +139,7 @@ inline double value(Field field, int steps) {
                              distance = std::sqrt(dx * dx + dy * dy);
                 if (!target.building && distance > std::max(actor.range + 1., 5.3))
                     continue;
-                if ((actor.speed == 0 && (distance > actor.range + .7 || distance < actor.min_range)) ||
+                if ((actor.speed == 0 && (distance > actor.range + actor.radius + target.radius || distance < actor.min_range)) ||
                     distance >= nearest_distance)
                     continue;
                 nearest_distance = distance;
@@ -123,7 +149,7 @@ inline double value(Field field, int steps) {
             if (best < 0)
                 continue;
             const auto &target = field[best];
-            if (actual <= actor.range + (target.building ? 1.05 : .35) && actual >= actor.min_range) {
+            if (actual <= actor.range + actor.radius + target.radius && actual >= actor.min_range) {
                 damage[best] += actor.damage_per_second * interval;
                 if (actor.splash)
                     for (std::size_t candidate = 0; candidate < field.size(); ++candidate) {
