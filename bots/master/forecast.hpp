@@ -75,6 +75,51 @@ inline bool awake(const cr::Tower& tower, const Board& board) {
     });
 }
 
+// A visible crown projectile constrains the current lock. Match a live
+// body ahead of the projectile to the ray from the closest firing tower.
+inline void read_volley(Field& field, const cr::Observation& obs) {
+    for (const auto& e : obs.entities) {
+        if (!e.position || e.entity_kind != "projectile" ||
+            (e.name != "TowerPrincessProjectile" && e.name != "KingProjectile"))
+            continue;
+        const bool king = e.name == "KingProjectile";
+        const auto shot = position(obs, *e.position);
+        Fighter* source = nullptr;
+        double best = 8.5 * 8.5;
+        for (auto& actor : field) {
+            if (!actor.tower || actor.king != king || actor.own != (e.owner == obs.owner))
+                continue;
+            const double d = distance_squared(shot, actor.point);
+            if (d < best) {
+                best = d;
+                source = &actor;
+            }
+        }
+        if (!source || best < .25)
+            continue;
+        const double travel = std::sqrt(best);
+        const double dx = (shot.x - source->point.x) / travel;
+        const double dy = (shot.y - source->point.y) / travel;
+        int selected = -1;
+        double error = 1.;
+        for (std::size_t i = 0; i < field.size(); ++i) {
+            const auto& u = field[i];
+            if (u.tower || u.own == source->own || distance_squared(u.point, source->point) > 70.)
+                continue;
+            const double x = u.point.x - shot.x, y = u.point.y - shot.y;
+            const double ahead = dx * x + dy * y;
+            const double miss = std::abs(x * dy - y * dx) + .04 * std::max(0., ahead);
+            if (ahead >= -.25 && miss < error) {
+                selected = int(i);
+                error = miss;
+            }
+        }
+        if (selected < 0)
+            continue;
+        source->target = selected;
+    }
+}
+
 inline Field observe(const Board& board) {
     Field field;
     field.reserve(board.units.size() + 6);
@@ -105,6 +150,7 @@ inline Field observe(const Board& board) {
             fighter.damage = 385.;
         field.push_back(fighter);
     }
+    read_volley(field, board.obs);
     return field;
 }
 
