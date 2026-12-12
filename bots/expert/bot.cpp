@@ -18,7 +18,6 @@ struct Strategy {
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
-    bool opened = false;
     int tick = 0, enemy_plays = 0, remote_plays = 0;
     std::map<cr::Id, int> last_seen;
     bool just_spent(cr::Id id) const {
@@ -42,8 +41,6 @@ struct Strategy {
             const auto *c = cr::cards::find(*e.card_id);
             if (!c)
                 continue;
-            if (e.owner == observation.owner && new_play)
-                opened = true;
             if (e.owner == observation.owner && new_play &&
                 (*e.card_id == cr::cards::Miner.id || *e.card_id == cr::cards::GoblinBarrel.id ||
                  *e.card_id == cr::cards::GoblinDrill.id || *e.card_id == cr::cards::Graveyard.id))
@@ -239,60 +236,6 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
     return choice;
 }
 
-// First deployment on an empty field. Reserve reactive cards until a target
-// appears. Fast tower runners can lead early, while rear units build a push.
-std::optional<cr::Action> opening(const cr::Observation &obs, bool right, double elixir) {
-    using namespace cr::cards;
-    if (memory.opened || memory.enemy_plays || !obs.entities.empty() || obs.tick > 220 ||
-        obs.phase != "normal")
-        return std::nullopt;
-    int best = 0;
-    cr::Action action = cr::wait();
-    for (int slot = 0; slot < cr::hand_size; ++slot) {
-        const auto &p = obs.placements[slot];
-        if (!p || !obs.hand_slots[slot])
-            continue;
-        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
-        const auto *card = find(id);
-        if (!card || p->effective_cost.value_or(card->base_cost) > elixir)
-            continue;
-        auto propose = [&](int rank, int x, int y, double ready) {
-            if (rank <= best || elixir < ready)
-                return;
-            const int col = right ? 17 - x : x;
-            for (int offset : {0, 1, -1, 2, -2}) {
-                int row = y + offset;
-                if (row >= 0 && row < cr::rows && obs.is_legal_cell(slot, col, obs.own_row(row))) {
-                    action = cr::play(slot, col, obs.own_row(row));
-                    best = rank;
-                    return;
-                }
-            }
-        };
-        if (id == Wallbreakers.id)
-            propose(10, 3, 14, 8.5);
-        else if (id == GoblinBarrel.id)
-            propose(9, 3, 25, 8.85);
-        else if (id == HogRider.id)
-            propose(9, 1, 14, 9.);
-        else if (id == RoyalHogs.id)
-            propose(8, 2, 14, 9.25);
-        else if (id == Miner.id)
-            propose(8, 1, 23, 9.25);
-        else if (id == Skeletons.id) {
-            propose(7, 8, 0, 9.);
-            propose(1, 3, 8, 8.);
-        }
-        else if (card->kind == Kind::troop && id != Balloon.id && id != RoyalGiant.id) {
-            const int cost = card->base_cost;
-            propose(cost <= 2 ? 6 : cost <= 4 ? 5 : 4, cost >= 5 ? 3 : 6, 1, cost <= 2 ? 9. : 9.6);
-        }
-    }
-    if (!best && elixir >= 9.85)
-        return std::nullopt;
-    return action;
-}
-
 } // namespace
 
 void init(int /*seat*/) { memory = {}; }
@@ -356,10 +299,6 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
-    if (!finish && !ability) {
-        if (auto play = opening(obs, right, elixir))
-            return *play;
-    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
         (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;

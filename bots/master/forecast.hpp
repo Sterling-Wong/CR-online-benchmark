@@ -416,6 +416,32 @@ inline const Card* observed_reply(const Ledger& ledger, const Candidate& candida
     return best;
 }
 
+// During the first cycle, score a plausible affordable defense alongside
+// the unopposed line. A hypothetical reply never enters the public ledger.
+inline const Card* unseen_reply(const Ledger& ledger, const Candidate& attack) {
+    if (ledger.seen.size() >= 8 || ledger.upper < 3. || attack.point.y < 12. ||
+        attack.card->kind != Kind::troop || remote(attack.card->id))
+        return nullptr;
+    const auto available = [&](const Card& c) {
+        return !ledger.seen.contains(c.id) && c.base_cost <= ledger.upper;
+    };
+    if (attack.stats->flying.value_or(false))
+        return available(Musketeer) ? &Musketeer : nullptr;
+    if (attack.stats->buildings_only.value_or(false))
+        return available(Cannon) ? &Cannon : nullptr;
+    if (attack.stats->count.value_or(1) >= 3 && available(Valkyrie))
+        return &Valkyrie;
+    return available(Knight) ? &Knight : nullptr;
+}
+
+inline Position intercept_point(const Card& reply, Position attack) {
+    if (reply.kind == Kind::building)
+        return {attack.x < 9. ? 8.5 : 9.5, 22.5};
+    if (reply.stats.range.value_or(0) >= 3500)
+        return {attack.x < 9. ? 5.5 : 12.5, 24.5};
+    return {lane_x(lane(attack)), 20.5};
+}
+
 inline bool staging_tank(const Candidate& candidate) {
     return candidate.card && candidate.card->kind == Kind::troop && candidate.cost >= 5. &&
            candidate.stats->buildings_only.value_or(false) && candidate.stats->move_speed.value_or(60) <= 75 &&
@@ -591,9 +617,13 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                         gain += .40 * std::max(0., *planned - gain);
                 }
                 const auto* reply = candidate.spell_damage <= 0. ? observed_reply(ledger, candidate) : nullptr;
+                const bool hypothetical = !reply && !cast && !board.late &&
+                    !board.lanes[0].threat && !board.lanes[1].threat;
+                if (hypothetical)
+                    reply = unseen_reply(ledger, candidate);
                 if (reply && gain > 0.) {
                     const double y = std::clamp(candidate.point.y + 4.8, 18.5, 24.);
-                    const Position p{candidate.point.x, y};
+                    const Position p = hypothetical ? intercept_point(*reply, candidate.point) : Position{candidate.point.x, y};
                     // Subtract the reply's value in the waiting line as well.
                     auto idle_reply = initial;
                     auto play_reply = with_play;
@@ -606,7 +636,7 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
                     if (!defended || !idle_defended)
                         return evaluated ? decision : fallback;
                     const double countered = *defended - *idle_defended;
-                    gain -= .33 * std::max(0., gain - countered);
+                    gain -= (hypothetical ? .55 : .33) * std::max(0., gain - countered);
                 }
                 if (remote(candidate.card->id))
                     gain *= .74;  // Sampled spawns cannot model an unrevealed counter.

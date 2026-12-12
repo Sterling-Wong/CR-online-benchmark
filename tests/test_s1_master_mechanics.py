@@ -26,6 +26,24 @@ cr::Action decide(const cr::Observation& obs) {
     assert(std::abs(next_swing(1., 8., 1.25) - 8.85) < 1e-6);
     assert(deployment_time(Golem.id) == 4. && deployment_time(Knight.id) == 2.);
 
+    Ledger opening;
+    Candidate rush{cr::play(0, 1, 14), &HogRider, &HogRider.stats, {1.5, 14.5}, 3., 4.};
+    assert(unseen_reply(opening, rush) == &Cannon && opening.seen.empty());
+    assert(intercept_point(Cannon, rush.point).x == 8.5);
+    assert(intercept_point(Cannon, {16.5, 14.5}).x == 9.5);
+    opening.upper = 2.;
+    assert(!unseen_reply(opening, rush));
+    opening.upper = 6.;
+    opening.seen[Cannon.id] = ++opening.plays;
+    assert(!unseen_reply(opening, rush) && !observed_reply(opening, rush));
+    opening.plays += 4;
+    assert(observed_reply(opening, rush) && observed_reply(opening, rush)->id == Cannon.id);
+    rush.card = &Balloon;
+    rush.stats = &Balloon.stats;
+    assert(unseen_reply(opening, rush) == &Musketeer);
+    rush.point.y = 3.5;
+    assert(!unseen_reply(opening, rush));
+
     Field recruits;
     deploy(recruits, RoyalRecruits.stats, RoyalRecruits.id, {7.5, 13.5}, 7., true, false,
            deployment_time(RoyalRecruits.id), queue_seconds);
