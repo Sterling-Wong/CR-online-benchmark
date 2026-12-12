@@ -18,6 +18,7 @@ struct Strategy {
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
+    int last_screen = -100;
     int tick = 0, enemy_plays = 0, remote_plays = 0;
     std::map<cr::Id, int> last_seen;
     bool just_spent(cr::Id id) const {
@@ -41,6 +42,9 @@ struct Strategy {
             const auto *c = cr::cards::find(*e.card_id);
             if (!c)
                 continue;
+            if (e.owner == observation.owner && e.event_type == "action_executed" && e.position &&
+                c->kind != cr::cards::Kind::spell && observation.own_y((*e.position)[1]) < 12000)
+                last_screen = std::max(last_screen, int(e.tick));
             if (e.owner == observation.owner && new_play &&
                 (*e.card_id == cr::cards::Miner.id || *e.card_id == cr::cards::GoblinBarrel.id ||
                  *e.card_id == cr::cards::GoblinDrill.id || *e.card_id == cr::cards::Graveyard.id))
@@ -314,7 +318,18 @@ cr::Action decide(const cr::Observation &obs) {
     // On crowded boards use the static rules to bound decision time.
     const auto field = combat::observe(obs);
     const bool search = field.size() < 36;
-    const double idle = search ? combat::value(field, 16) : 0.;
+    double home_loss = 0.;
+    const double idle = search ? combat::value(field, 16, &home_loss) : 0.;
+    // After committing a screen, compare holding with a second immediate
+    // response. Do not pay another defensive premium for a cleared threat.
+    const bool covered = threat && search && !finish && !ability && elixir < 7. &&
+                         obs.tick - memory.last_screen <= 50 && home_loss < 1. &&
+                         std::ranges::none_of(obs.entities, [&](const auto &e) {
+                             return e.owner != obs.owner && e.entity_kind == "character" &&
+                                    !e.hitpoints && e.position && obs.own_y((*e.position)[1]) < 17500;
+                         });
+    if (covered)
+        return cr::wait();
     double best = 0;
     cr::Action action = cr::wait();
     const double reserve = (obs.elixir_multiplier.value_or(1) > 1 ? 5.5 : 7.) -
