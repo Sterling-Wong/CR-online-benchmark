@@ -194,6 +194,41 @@ class S1CppAnchorTests(unittest.TestCase):
                 {"kind": "wait"},
             ])
 
+    def test_master_two_card_plan_follows_execution_and_yields_to_defense(self):
+        for seat in (0, 1):
+            for side in (0, 1):
+                with self.subTest(seat=seat, side=side):
+                    first = visible(seat, elixir=9.)
+                    first.update(tick=240, phase="normal", events=[])
+                    first["time"].update(elixir_multiplier=1, remaining_ms=168000, elapsed_ms=12000)
+                    x = 14 if side else 3
+                    y = 16 if side else 1
+                    for tower in first["towers"]:
+                        if tower["owner"] != seat and tower["position"][0] == x * 1000 + 500:
+                            tower.update(hitpoints=3900)
+                    placement(first, seat, 0, 26000035, 4, [(x, 14)])
+                    placement(first, seat, 1, 26000006, 5, [(y, 14)])
+                    second = copy.deepcopy(first)
+                    second.update(tick=265, events=[dict(owner=seat, event_type="action_executed",
+                                                        card_id=26000035, tick=261, data={},
+                                                        position=point(seat, x * 1000 + 500, 14500))])
+                    second["action_mask"]["hand_slots"][0] = False
+                    second["action_mask"]["reasons"]["effective_elixir"] = 5.
+                    final = copy.deepcopy(second)
+                    final.update(tick=270)
+                    original = {"kind": "play_card", "hand_slot": 0, "target_grid": [x, grid_y(seat, 14)]}
+                    launch = {"kind": "play_card", "hand_slot": 1, "target_grid": [y, grid_y(seat, 14)]}
+                    self.assertEqual(self.observe("master", seat, first, second, final),
+                                     [original, {"kind": "wait"}, launch])
+                    blocked = copy.deepcopy(final)
+                    blocked["action_mask"]["hand_slots"][1] = False
+                    self.assertEqual(self.observe("master", seat, first, second, blocked)[-1],
+                                     {"kind": "wait"})
+                    final["entities"] = [unit(seat, False, 25, "Balloon", 3500, 10500, 2650)]
+                    placement(final, seat, 2, 26000014, 4, [(3, 8)])
+                    action = self.observe("master", seat, first, second, final)[-1]
+                    self.assertEqual(action.get("hand_slot"), 2)
+
     def test_skill_needs_available_mask_and_cost(self):
         for bot in self.binaries:
             with self.subTest(bot=bot):

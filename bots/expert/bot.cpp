@@ -236,6 +236,51 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
     return choice;
 }
 
+// A central pull must be ordered before the attacker locks on to the tower.
+// Test the crossing and legal footprint before the normal combat cadence.
+std::optional<cr::Action> intercept(const cr::Observation &obs) {
+    using namespace cr::cards;
+    const auto [unit, y] = nearest_threat(obs, 16.6);
+    if (!unit || y < 10.5 || unit->hitpoints.value_or(1) <= 0)
+        return std::nullopt;
+    const auto *s = find_by_unit(unit->name);
+    if (!s || !s->buildings_only.value_or(false))
+        return std::nullopt;
+    const bool right = (*unit->position)[0] >= 9000;
+    const bool air = s->flying.value_or(false);
+    const double x = (*unit->position)[0] / 1000.;
+    for (const auto &e : obs.entities) {
+        if (e.owner != obs.owner || !e.position || e.entity_kind != "building" ||
+            e.hitpoints.value_or(500) < 350)
+            continue;
+        const double row = depth(obs.owner, (*e.position)[1]);
+        if (row > 8. && row < 15. && std::abs((*e.position)[0] / 1000. - x) < 6.)
+            return std::nullopt;
+    }
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto &p = obs.placements[slot];
+        if (!p || !obs.hand_slots[slot])
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        if (id != Cannon.id && id != BombTower.id && id != Tombstone.id && id != Tesla.id &&
+            id != InfernoTower.id && id != GoblinCage.id && id != GoblinHut.id)
+            continue;
+        if (p->effective_cost.value_or(find(id)->base_cost) > obs.effective_elixir.value_or(0.))
+            continue;
+        const int col = air ? 7 : 8;
+        const int row = id == Tesla.id && unit->name == HogRider.stats.unit && y > 14. ? 13 :
+                        id == InfernoTower.id || id == Tesla.id || s->range.value_or(0) >= 4000 ? 10 : 9;
+        for (auto cell : {cr::Cell{col, row}, cr::Cell{col, 10}, cr::Cell{col - 1, 10}}) {
+            if (right)
+                cell[0] = 17 - cell[0];
+            cell[1] = obs.own_row(cell[1]);
+            if (obs.is_legal_cell(slot, cell[0], cell[1]))
+                return cr::play(slot, cell[0], cell[1]);
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 void init(int /*seat*/) { memory = {}; }
@@ -304,6 +349,10 @@ cr::Action decide(const cr::Observation &obs) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
         if (auto play = pressure(obs, *target, elixir, escort_ready))
             return *play;
+    }
+    if (!finish && !ability) {
+        if (auto pull = intercept(obs))
+            return *pull;
     }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
