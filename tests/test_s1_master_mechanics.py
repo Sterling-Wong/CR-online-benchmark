@@ -109,7 +109,7 @@ cr::Action decide(const cr::Observation& obs) {
     for (int step = 0; step < 14; ++step) {
         if (step == 5)
             targets[2].point.y = 16.;
-        apply_spell_damage(quake, targets, losses, hit, step * simulation_step);
+        apply_spell_damage(quake, targets, losses, hit, step * simulation_step, (step + 1) * simulation_step);
         if (step == 3)
             assert(losses[1] == 0.);
         if (step == 4)
@@ -117,6 +117,14 @@ cr::Action decide(const cr::Observation& obs) {
     }
     assert(losses[0] == Earthquake.ranked_crown_damage);
     assert(losses[1] == 1365. && losses[2] == 130.);
+
+    const auto fire = impacts(Fireball, {3.5, 25.5}, tower.point, true);
+    assert(fire.through(2.9) == 0 && fire.through(2.95) == 1);
+    const auto poison = impacts(Poison, {3.5, 25.5}, tower.point, true);
+    assert(poison.through(2.45) == 0 && poison.through(2.5) == 1);
+    assert(poison.lethal(200., 264.) == 8.5);
+    const auto arrows = impacts(Arrows, {3.5, 25.5}, tower.point, true);
+    assert(arrows.through(arrows.first + .2) == 2 && arrows.through(arrows.first + .4) == 3);
 
     Field recruits;
     deploy(recruits, RoyalRecruits.stats, RoyalRecruits.id, {7.5, 13.5}, 7., true, false,
@@ -130,13 +138,15 @@ cr::Action decide(const cr::Observation& obs) {
     std::vector<bool> struck(1);
     Candidate cast{cr::play(0, 3, 12), &Fireball, &Fireball.stats, {3.5, 12.5}, 0., 4.,
                    static_cast<double>(Fireball.stats.ranked_damage.value())};
-    apply_spell_damage(cast, field, damage, struck, .4);
+    apply_spell_damage(cast, field, damage, struck, .4, .8);
+    assert(damage[0] == 0. && !struck[0]);
+    apply_spell_damage(cast, field, damage, struck, 1.6, 1.8);
     assert(damage[0] == 0. && !struck[0]);
     field[0].point = {3.5, 7.5};
-    apply_spell_damage(cast, field, damage, struck, 1.6);
+    apply_spell_damage(cast, field, damage, struck, 1.6, 2.);
     assert(damage[0] == 0. && !struck[0]);
     field[0].point = {3.5, 12.5};
-    apply_spell_damage(cast, field, damage, struck, 1.6);
+    apply_spell_damage(cast, field, damage, struck, 1.6, 2.);
     assert(damage[0] == cast.spell_damage && struck[0]);
 
     field[0].point = {3.5, 12.5};
@@ -184,6 +194,26 @@ cr::Action decide(const cr::Observation& obs) {
     view.phase = "normal";
     const Board regulation(view);
     assert(value({home, away}, regulation, deadline, 4).value() > -finish_value);
+    // A hit just after the phase boundary misses the overtime tiebreak,
+    // but must survive the transition from tied regulation to overtime.
+    {
+        auto last = obs;
+        last.remaining_ms = 2900;
+        auto ours = home, theirs = away;
+        ours.point = {3.5, 6.5};
+        theirs.point = {3.5, 25.5};
+        ours.health = 100.;
+        theirs.health = 200.;
+        ours.delay = theirs.delay = 6.;
+        auto last_cast = cast;
+        last_cast.point = theirs.point;
+        last.phase = "overtime";
+        assert(value({ours, theirs}, Board(last), deadline, 10, &last_cast) == -finish_value);
+        last.phase = "normal";
+        for (auto& player : last.players)
+            player.crowns = 0;
+        assert(value({ours, theirs}, Board(last), deadline, 10, &last_cast) == finish_value);
+    }
     view.remaining_ms = 1500;
     assert(value({home, away}, Board(view), deadline, 4) == -finish_value);
     view.remaining_ms = 100;

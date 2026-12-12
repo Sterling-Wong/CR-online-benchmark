@@ -325,6 +325,46 @@ inline auto lightning_targets(const Board& board, Position point, double radius)
     return targets;
 }
 
+// Times from issuing the order, including the twenty-tick queue. Projectile
+// spells travel from the king to the aim point, even for an off-centre hit.
+namespace forecast {
+inline constexpr double queue_seconds = 1.;
+struct Impacts {
+    double first;
+    int count = 1;
+    double spacing = 1.;
+
+    int through(double seconds) const {
+        return std::clamp(1 + int(std::floor((seconds - first + 1e-6) / spacing)), 0, count);
+    }
+    double lethal(double hp, double total) const {
+        return first + spacing * (std::ceil(hp * count / total) - 1.);
+    }
+};
+
+inline Impacts impacts(const Card& card, Position point, Position target, bool tower, int rank = 0) {
+    const auto id = card.id;
+    const int speed = id == Fireball.id ? 600 : id == Rocket.id ? 350 :
+                      id == Snowball.id ? 800 : id == Arrows.id ? 1100 : 0;
+    if (speed) {
+        const double distance = std::sqrt(distance_squared(point, {9., 3.}));
+        const double flight = std::ceil(distance * 1000. / speed) / 20.;
+        return {queue_seconds + flight, id == Arrows.id ? 3 : 1, .2};
+    }
+    if (id == Poison.id)
+        return {queue_seconds + 1.5, 8};
+    if (id == Earthquake.id)
+        return {queue_seconds + 1., 3};
+    if (id == Lightning.id)
+        return {queue_seconds + .5 * (rank + 1)};
+    if (id == Log.id || id == BarbLog.id) {
+        const double edge = tower ? 1.5 : .35;
+        return {queue_seconds + .25 + std::max(0., target.y - point.y - .6 - edge) / 4.};
+    }
+    return {queue_seconds + .25};
+}
+} // namespace forecast
+
 inline double spell_score(const Board& board, const Ledger& ledger, const Card& card,
                           const Stats& stats, Position point, double cost, double damage) {
     const double radius = stats.spell_radius.value_or(2000) / 1000.;
@@ -347,14 +387,21 @@ inline double spell_score(const Board& board, const Ledger& ledger, const Card& 
         if (tower.owner == board.obs.owner || !tower.position || !tower.active.value_or(false) ||
             !tower.hitpoints || !spell_hits(card, point, position(board.obs, *tower.position), radius, .9))
             continue;
-        if (card.id == Lightning.id && std::ranges::find(hits, &tower, &LightningTarget::tower) == hits.end())
-            continue;
+        int rank = 0;
+        if (card.id == Lightning.id) {
+            const auto hit = std::ranges::find(hits, &tower, &LightningTarget::tower);
+            if (hit == hits.end())
+                continue;
+            rank = int(hit - hits.begin());
+        }
         const bool king = tower.tower_kind == "king";
         const bool awake = !king || tower.hitpoints != tower.max_hitpoints ||
                            board.obs.own_player().crowns > 0;
-        const double crown_damage = card.ranked_crown_damage;
+        const auto timing = forecast::impacts(card, point, position(board.obs, *tower.position), true, rank);
+        const double seconds = board.obs.remaining_ms.value_or(180000) / 1000.;
+        const double crown_damage = double(card.ranked_crown_damage) * timing.through(seconds) / timing.count;
         if (crown_damage > 0 && *tower.hitpoints <= crown_damage)
-            return king ? 180. : 100.;
+            return (king ? 180. : 100.) - timing.lethal(*tower.hitpoints, card.ranked_crown_damage);
         if (!awake)
             value -= 4.5;
         else {

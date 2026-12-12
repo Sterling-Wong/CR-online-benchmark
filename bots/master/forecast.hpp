@@ -134,19 +134,10 @@ inline void move(Fighter& actor, Position goal, double interval) {
 
 inline constexpr double simulation_step = .4;
 inline constexpr int local_steps = 20;
-inline constexpr double queue_seconds = 1.; // 20 ticks before the native play is executed.
 inline constexpr double activation_wait = queue_seconds + 1.;
 
-inline double spell_delay(const Card& card) {
-    if (card.id == Rocket.id)
-        return queue_seconds + 1.55;
-    if (card.id == Fireball.id || card.id == Arrows.id)
-        return queue_seconds + .6;
-    return queue_seconds + .25;
-}
-
 inline void apply_spell_damage(const Candidate& cast, const Field& field, std::vector<double>& damage,
-                               std::vector<bool>& struck, double time) {
+                               std::vector<bool>& struck, double time, double end) {
     const auto& card = *cast.card;
     const auto& stats = *cast.stats;
     const double radius = stats.spell_radius.value_or(2000) / 1000.;
@@ -156,29 +147,15 @@ inline void apply_spell_damage(const Candidate& cast, const Field& field, std::v
             (target.flying && !stats.targets_air.value_or(false)) ||
             !spell_hits(card, cast.point, target.point, radius, target.tower ? .55 : 0.))
             continue;
-        double starts = spell_delay(card);
-        if (card.id == Log.id || card.id == BarbLog.id) {
-            const double edge = target.tower ? 1.5 : .35;
-            starts += std::max(0., target.point.y - cast.point.y - .6 - edge) / 4.;
-        }
+        const auto timing = impacts(card, cast.point, target.point, target.tower);
+        // Half-open intervals count a pulse on the shared boundary only once.
+        const int hits = timing.through(end) - timing.through(time);
+        if (hits <= 0)
+            continue;
         const double dealt = target.tower ? card.ranked_crown_damage
                                           : unit_damage(card, cast.spell_damage, target.building);
-        if (card.id == Earthquake.id) {
-            // The three one-second pulses can catch different targets.
-            // Use half-open intervals to count a boundary hit exactly once.
-            for (int pulse = 1; pulse <= 3; ++pulse) {
-                const double at = queue_seconds + pulse;
-                if (time + 1e-6 < at && time + simulation_step + 1e-6 >= at)
-                    damage[i] += dealt / 3.;
-            }
-        } else if (card.id == Poison.id) {
-            const double before = std::clamp(time - starts, 0., 8.);
-            const double after = std::clamp(time + simulation_step - starts, 0., 8.);
-            damage[i] += dealt * ((after - before) / 8.);
-        } else if (time <= starts && time + simulation_step >= starts) {
-            damage[i] += dealt;
-            struck[i] = true;
-        }
+        damage[i] += dealt * hits / timing.count;
+        struck[i] = timing.through(end) == timing.count;
     }
 }
 
@@ -257,7 +234,7 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
     int lead = margin;
     bool sudden = obs.phase == "overtime";
     const int remaining_ms = obs.remaining_ms.value_or(180000);
-    double time = 0.;
+    double time = 0., spell_time = 0.;
     for (int step = 0; step < steps; ++step, time += interval) {
         if (Clock::now() >= deadline)
             return std::nullopt;
@@ -327,8 +304,15 @@ inline std::optional<double> value(Field field, const Board& board, Deadline dea
                 }
             }
         }
-        if (cast)
-            apply_spell_damage(*cast, field, damage, struck, time);
+        if (cast) {
+            // Resolve up to the clock boundary first. If a tied regulation
+            // continues, the next interval picks up the unspent fraction.
+            double end = time + interval;
+            if (!sudden || obs.phase == "overtime")
+                end = std::min(end, remaining_ms / 1000.);
+            apply_spell_damage(*cast, field, damage, struck, spell_time, end);
+            spell_time = end;
+        }
         std::array<int, 2> crowns_lost{};
         std::array<bool, 2> wake{};
         for (std::size_t i = 0; i < field.size(); ++i) {
@@ -685,23 +669,16 @@ inline cr::Action last_chance(const Board& board, const std::vector<Candidate>& 
             const double radius = c.stats->spell_radius.value_or(2000) / 1000.;
             if (!spell_hits(*c.card, c.point, goal, radius, .9))
                 continue;
-            double delay = spell_delay(*c.card);
+            int rank = 0;
             if (id == Lightning.id) {
                 const auto hits = lightning_targets(board, c.point, radius);
                 const auto hit = std::ranges::find(hits, tower, &LightningTarget::tower);
                 if (hit == hits.end())
                     continue;
-                delay = queue_seconds + .5 * (1 + (hit - hits.begin()));
+                rank = int(hit - hits.begin());
             }
-            if (id == Log.id)
-                delay += std::max(0., goal.y - c.point.y - 1.) / 4.;
-            if (seconds < delay)
-                continue;
-            damage = c.card->ranked_crown_damage;
-            if (id == Poison.id || id == Earthquake.id) {
-                const int waves = id == Poison.id ? 8 : 3;
-                damage *= std::min(1., (1. + std::floor(seconds - delay)) / waves);
-            }
+            const auto timing = impacts(*c.card, c.point, goal, true, rank);
+            damage = double(c.card->ranked_crown_damage) * timing.through(seconds) / timing.count;
         } else if (remote(id)) {
             if (seconds >= 3. && distance_squared(c.point, goal) <= 12.25)
                 damage = id == Miner.id ? 62. : 200.;
