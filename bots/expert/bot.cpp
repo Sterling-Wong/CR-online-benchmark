@@ -180,32 +180,6 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
-bool guard_ready(const cr::Observation& obs, const cr::Entity& threat, double elixir) {
-    using namespace cr::cards;
-    // Siege buildings have a long setup and are usually our only way to
-    // pressure a tower. Save them if a regular guard can take this contact.
-    for (int slot = 0; slot < cr::hand_size; ++slot) {
-        const auto& p = obs.placements[slot];
-        if (!p || !obs.hand_slots[slot])
-            continue;
-        const auto* c = find(p->effective_card_id.value_or(p->visible_card_id.value_or(0)));
-        if (!c || c->kind == Kind::spell || c->id == Xbow.id || c->id == Mortar.id ||
-            c->stats.buildings_only.value_or(false) || c->id == Miner.id)
-            continue;
-        const double cost = p->effective_cost.value_or(c->base_cost);
-        if (cost > elixir || cost > 4. || cost < 2.)
-            continue;
-        const auto* incoming = combat::profile(threat.name).stats;
-        const bool pull = c->kind == Kind::building && incoming && incoming->buildings_only.value_or(false);
-        if (pull || ((!airborne(threat.name) || c->stats.targets_air.value_or(false)) &&
-                        (c->kind == Kind::troop || c->stats.ranked_damage.value_or(0) > 0))) {
-            if (!obs.legal_cells(slot).empty())
-                return true;
-        }
-    }
-    return false;
-}
-
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
     std::optional<cr::Action> ability;
     for (const auto &a : obs.own_player().abilities) {
@@ -418,6 +392,8 @@ cr::Action decide(const cr::Observation &obs) {
             return *order;
         if (auto order = rotation.begin(available, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *order;
+        if (auto order = assault::force_reply(available, (*target->position)[0] > 9000))
+            return *order;
         if (auto order = plan.start(available, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *order;
         if (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id)) {
@@ -485,8 +461,6 @@ cr::Action decide(const cr::Observation &obs) {
             value = 16. + cluster_score - cost * .15;
         } else if (card->kind == cr::cards::Kind::building && id != cr::cards::GoblinDrill.id) {
             if (threat) {
-                if ((id == Mortar.id || id == Xbow.id) && guard_ready(obs, *threat, elixir))
-                    continue;
                 x = (*threat->position)[0] < 9000 ? 8.5 : 9.5;
                 y = 10.;
                 value = 12.5;

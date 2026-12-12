@@ -277,6 +277,55 @@ struct Rotation {
     }
 };
 
+// Price a solo bridge threat by what happens if nobody answers it. Prefer
+// a cheap demand for a response to committing two cards on an empty lane.
+inline std::optional<cr::Action> force_reply(const cr::Observation& obs, bool right) {
+    const auto bank = obs.effective_elixir.value_or(0.);
+    if (bank < 5.5 || obs.phase != "normal" || obs.remaining_ms.value_or(0) < 30000 ||
+        std::ranges::any_of(obs.players, [](const auto& p) { return p.crowns > 0; }))
+        return std::nullopt;
+    for (const auto& u : obs.entities) {
+        if (!u.position || (u.entity_kind != "character" && u.entity_kind != "building"))
+            continue;
+        if (u.owner == obs.owner && u.entity_kind == "character")
+            return std::nullopt;
+        if (u.owner != obs.owner && obs.own_y((*u.position)[1]) <= 23500)
+            return std::nullopt;
+    }
+    const double reserve = 3. - .5 * obs.elixir_multiplier.value_or(1.);
+    double best = 0.;
+    std::optional<cr::Action> choice;
+    for (int i = 0; i < cr::hand_size; ++i) {
+        const auto a = option(obs, i);
+        if (!a || a->cost < 2. || bank - a->cost < reserve ||
+            a->card->kind != Kind::troop || a->card->id == Miner.id)
+            continue;
+        const auto& s = *a->stats;
+        const int count = s.count.value_or(1);
+        if (count > 2 || !s.targets_ground.value_or(true) || s.buildings_only.value_or(false))
+            continue;
+        const double speed = std::max(.5, s.move_speed.value_or(60) / 50.);
+        const double reach = 1.5 + s.range.value_or(1200) / 1000.;
+        const double walk = std::max(0., 7.85 - reach) / speed;
+        const int shots = int(std::ceil(s.ranked_hitpoints.value_or(0) / 173.));
+        const double alive = .8 * shots - walk - .4;
+        if (alive <= 0.)
+            continue;
+        const double interval = std::max(.5, s.hit_speed_ms.value_or(1000) / 1000.);
+        const double strikes = std::ceil(alive / interval) +
+                               (count > 1 ? std::ceil((alive + .8 * shots) / interval) : 0.);
+        const double damage = s.ranked_damage.value_or(0) * strikes;
+        const double score = std::min(2400., damage) / a->cost;
+        const int col = right ? 14 : 3;
+        const int row = obs.own_row(14);
+        if (damage >= 650. && score > best && obs.is_legal_cell(i, col, row)) {
+            choice = cr::play(i, col, row);
+            best = score;
+        }
+    }
+    return choice;
+}
+
 struct Plan {
     int tick = -1, gap = 0, lead_slot = -1, support_slot = -1;
     cr::Id support_id = 0;

@@ -260,20 +260,21 @@ class ExpertContactTests(unittest.TestCase):
                 play = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
                 self.assertEqual(action, {"kind": "wait"} if mode == "ready" else play, mode)
 
-    def test_siege_commitment_depends_on_an_available_interceptor(self):
+    def test_bridge_probe_needs_a_clear_route_and_reaction_budget(self):
         for seat in (0, 1):
-            src = visible(seat, elixir=6.8)
-            src.update(tick=930, phase="normal", events=[])
-            src["time"].update(elixir_multiplier=1, remaining_ms=133500, elapsed_ms=46500)
-            src["players"][seat]["deck"] = [27000008, 26000000, 26000001, 27000006, 26000010,
-                                            26000084, 28000000, 28000011]
-            src["entities"] = [unit(seat, False, 13, "Valkyrie", 14500, 11500, 2400)]
-            placement(src, seat, 0, 27000008, 6, [(9, 9)])
-            placement(src, seat, 1, 26000000, 3, [(14, 10)])
-            for available in (True, False):
-                src["action_mask"]["hand_slots"][1] = available
-                action = self.observe(seat, src)
-                self.assertEqual(action["hand_slot"], 1 if available else 0)
+            x = 14 if seat else 3
+            src = visible(seat, elixir=6.)
+            src.update(tick=205, phase="normal", events=[])
+            src["time"].update(elixir_multiplier=1, remaining_ms=169750, elapsed_ms=10250)
+            placement(src, seat, 0, 26000000, 3, [(x, 14)])
+            for mode in ("clear", "occupied", "spent"):
+                frame = copy.deepcopy(src)
+                if mode == "occupied":
+                    frame["entities"] = [unit(seat, False, 30, "MiniPekka", 1000 * x + 500, 19000, 2250)]
+                if mode == "spent":
+                    frame["action_mask"]["reasons"]["effective_elixir"] = 5.
+                play = {"kind": "play_card", "hand_slot": 0, "target_grid": [x, grid_y(seat, 14)]}
+                self.assertEqual(self.observe(seat, frame), play if mode == "clear" else {"kind": "wait"})
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
