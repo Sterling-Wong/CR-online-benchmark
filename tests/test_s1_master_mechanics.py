@@ -135,7 +135,12 @@ cr::Action decide(const cr::Observation& obs) {
     assert(value({home, away}, board, deadline, 4) == -finish_value);
     view.phase = "normal";
     const Board regulation(view);
-    assert(value({home, away}, regulation, deadline, 4).value() > -finish_value);
+    Exposure loss;
+    assert(value({home, away}, regulation, deadline, 4, nullptr, &loss).value() > -finish_value);
+    assert(loss.loses_tower && loss.damage == 1.);
+    Exposure safe;
+    assert(value({home}, regulation, deadline, 4, nullptr, &safe));
+    assert(!safe.loses_tower && safe.damage == 0.);
     view.remaining_ms = 1500;
     assert(value({home, away}, Board(view), deadline, 4) == -finish_value);
     view.remaining_ms = 100;
