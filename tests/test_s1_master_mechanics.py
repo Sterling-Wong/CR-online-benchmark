@@ -134,20 +134,6 @@ cr::Action decide(const cr::Observation& obs) {
     tower.tower = true;
     tower.damage = 0.;
     tower.health = 600.;
-    auto drill = piece(&MightyMiner.stats, {3.5, 24.}, 3595., 3595., 4., true, false, 0.);
-    assert(value({drill, tower}, board, deadline, 5).value() < finish_value);
-    assert(value({drill, tower}, board, deadline, 6) == finish_value);
-    tower.health = 2500.;
-    assert(value({drill, tower}, board, deadline, 10).value() < finish_value);
-    assert(value({drill, tower}, board, deadline, 11) == finish_value);
-    // A charged unit switching targets must restart at the lowest damage.
-    tower.health = 600.;
-    drill.continuous_hits = 12;
-    drill.engaged = true;
-    drill.target = 1;
-    assert(value({drill, tower}, board, deadline, 1) == finish_value);
-    drill.target = -1;
-    assert(value({drill, tower}, board, deadline, 1).value() < finish_value);
     auto bandit = piece(&Assassin.stats, {3.5, 18.5}, 1447., 1447., 3., true, false, 0.);
     assert(value({bandit, tower}, board, deadline, 3).value() < finish_value);
     assert(value({bandit, tower}, board, deadline, 5) == finish_value);

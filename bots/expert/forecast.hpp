@@ -90,11 +90,27 @@ inline Field observe(const cr::Observation &o) {
         }
     return field;
 }
+inline double position_score(const Field& field) {
+    double score = 0;
+    for (const auto &actor : field) {
+        double v = 0;
+        if (actor.tower) {
+            v = std::max(0., actor.health) / 125. + (actor.health > 0 ? (actor.king ? 65. : 12.) : 0.);
+        } else if (actor.health > 0) {
+            const double forward = actor.friendly ? actor.y : 32. - actor.y;
+            v = actor.value * 2.2 * (.2 + .8 * actor.health / std::max(1., actor.max_health)) *
+                (.75 + std::clamp(forward / 24., 0., 1.));
+        }
+        score += actor.friendly ? v : -v;
+    }
+    return score;
+}
 // Each interval moves pieces toward actor legal opposing target, then applies
 // simultaneous damage. Ground units cross the river through actor bridge.
 inline double value(Field field, int steps) {
     const double interval = .7;
     std::vector<double> damage(field.size());
+    double total = 0.;
     for (int step = 0; step < steps; ++step) {
         std::fill(damage.begin(), damage.end(), 0.);
         for (std::size_t index = 0; index < field.size(); ++index) {
@@ -149,21 +165,20 @@ inline double value(Field field, int steps) {
         }
         for (std::size_t index = 0; index < field.size(); ++index)
             field[index].health -= damage[index];
+        // A fresh card can join the fight during this horizon. Compare
+        // the first trade, the surviving counterpush and the final contact
+        // on the same clock for every candidate, including waiting.
+        const int elapsed = step + 1;
+        if (elapsed == steps)
+            total += .5 * position_score(field);
+        if (elapsed == (2 * steps + 4) / 5)
+            total += .2 * position_score(field);
+        if (elapsed == (2 * steps + 2) / 3)
+            total += .3 * position_score(field);
     }
-    double score = 0;
-    for (const auto &actor : field) {
-        double v = 0;
-        if (actor.tower) {
-            v = std::max(0., actor.health) / 125. + (actor.health > 0 ? (actor.king ? 65. : 12.) : 0.);
-        } else if (actor.health > 0) {
-            const double forward = actor.friendly ? actor.y : 32. - actor.y;
-            v = actor.value * 2.2 * (.2 + .8 * actor.health / std::max(1., actor.max_health)) *
-                (.75 + std::clamp(forward / 24., 0., 1.));
-        }
-        score += actor.friendly ? v : -v;
-    }
-    return score;
+    return total;
 }
+
 inline double deployed(const Field &snapshot, const Stats &s, cr::Id id, double x, double y, double cost,
                        bool building, int steps, double idle) {
     Field field = snapshot;
