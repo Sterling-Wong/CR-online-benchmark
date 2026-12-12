@@ -31,6 +31,49 @@ inline std::optional<Choice> option(const cr::Observation& obs, int slot) {
     return Choice{slot, card, form ? form : &card->stats, cost};
 }
 
+// Punish a recent expensive commitment only while a cheap runner can
+// enter the other lane and we can still afford a response on this one.
+inline std::optional<cr::Action> counter_lane(const cr::Observation& obs, bool right) {
+    const auto balance = obs.effective_elixir.value_or(0.);
+    if (balance < 4.5 || obs.phase != "normal")
+        return std::nullopt;
+    int open = 0, guarded = 0;
+    for (const auto& t : obs.towers)
+        if (t.owner != obs.owner && t.tower_kind != "king" && t.position && t.active.value_or(false))
+            (((*t.position)[0] > 9000) == right ? open : guarded) = t.hitpoints.value_or(0);
+    if (!open || !guarded || open - guarded > 1200)
+        return std::nullopt;
+    bool screen = false;
+    for (const auto& u : obs.entities) {
+        if (!u.position || (u.entity_kind != "character" && u.entity_kind != "building"))
+            continue;
+        const bool same = ((*u.position)[0] > 9000) == right;
+        const int y = obs.own_y((*u.position)[1]);
+        if (u.owner == obs.owner) {
+            if (y > 14000 && u.hitpoints.value_or(0) >= 600)
+                return std::nullopt;
+            if (!same && y < 14000 && u.hitpoints.value_or(0) >= 700)
+                screen = true;
+        } else if (y < 15000 || (y < 23000 && (same || u.entity_kind == "building"))) {
+            return std::nullopt;
+        }
+    }
+    const auto row = obs.own_row(14);
+    for (auto id : {HogRider.id, RamRider.id, BattleRam.id, RoyalHogs.id, Balloon.id,
+                    Wallbreakers.id, SkeletonBalloon.id, Assassin.id, Ghost.id}) {
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            const auto c = option(obs, slot);
+            if (!c || c->card->id != id || balance - c->cost < (screen ? 1. : 2.5))
+                continue;
+            const int x = id == HogRider.id ? 1 : id == RoyalHogs.id ? 2 : 3;
+            const int col = right ? 17 - x : x;
+            if (obs.is_legal_cell(slot, col, row))
+                return cr::play(slot, col, row);
+        }
+    }
+    return std::nullopt;
+}
+
 // Once an attack has been chosen on the open side, shorten its walk
 // to an existing push. Keep defensive orders and the other lane intact.
 inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {
