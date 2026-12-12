@@ -23,6 +23,25 @@ class S1MasterForecastTests(unittest.TestCase):
         subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
         cls.binaries = {"master": binary}
 
+    def test_spend_two_spells_when_no_single_play_can_tie_regulation(self):
+        for seat in (0, 1):
+            first = anchors.visible(seat, elixir=6., enemy_left_hp=320)
+            first.update(tick=3540, phase="normal", events=[])
+            first["time"].update(elixir_multiplier=2, remaining_ms=3000, elapsed_ms=177000)
+            first["players"][1 - seat]["crowns"] = 1
+            anchors.placement(first, seat, 0, 28000000, 4, [(3, 25)])
+            anchors.placement(first, seat, 1, 28000008, 2, [(3, 25)])
+            second = anchors.visible(seat, elixir=2.6, enemy_left_hp=320)
+            second.update(tick=3565, phase="normal", events=[])
+            second["time"].update(elixir_multiplier=2, remaining_ms=1750, elapsed_ms=178250)
+            second["players"][1 - seat]["crowns"] = 1
+            anchors.placement(second, seat, 1, 28000008, 2, [(3, 25)])
+            actions = anchors.S1CppAnchorTests.observe(self, "master", seat, first, second)
+            self.assertEqual(actions, [
+                {"kind": "play_card", "hand_slot": slot, "target_grid": [3, anchors.grid_y(seat, 25)]}
+                for slot in (0, 1)
+            ])
+
     def test_supported_graveyard_respects_opposite_lane_defense(self):
         for seat in (0, 1):
             for scenario, expected in (("idle", None), ("supported", 0), ("defend", 1)):

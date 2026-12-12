@@ -655,6 +655,66 @@ inline bool preserves_reserve(const Board& board, const cr::Tower* vulnerable, c
     return elixir - candidate.cost + reaction_income >= 3.;
 }
 
+// A one-card forecast can mark every line as a loss even if successive
+// hits would tie the game. Keep pressure on the same low tower until a
+// hit is visible, recomputing from currently affordable orders each time.
+inline cr::Action last_chance(const Board& board, const std::vector<Candidate>& actions) {
+    const auto& obs = board.obs;
+    const double seconds = obs.remaining_ms.value_or(180000) / 1000.;
+    if (obs.phase != "normal" || seconds > local_steps * simulation_step)
+        return cr::wait();
+    const auto enemy = std::ranges::find(obs.players, 1 - obs.owner, &cr::Player::owner);
+    if (enemy == obs.players.end() || enemy->crowns <= obs.own_player().crowns)
+        return cr::wait();
+    const cr::Tower* tower = nullptr;
+    for (const auto& t : obs.towers)
+        if (t.owner != obs.owner && t.position && t.active.value_or(false) && t.hitpoints.value_or(0) > 0 &&
+            (!tower || t.hitpoints < tower->hitpoints))
+            tower = &t;
+    if (!tower)
+        return cr::wait();
+    const auto goal = position(obs, *tower->position);
+    double best = 0.;
+    cr::Action play = cr::wait();
+    for (const auto& c : actions) {
+        if (!c.card || !c.stats)
+            continue;
+        const auto id = c.card->id;
+        double damage = 0.;
+        if (c.spell_damage > 0.) {
+            const double radius = c.stats->spell_radius.value_or(2000) / 1000.;
+            if (!spell_hits(*c.card, c.point, goal, radius, .9))
+                continue;
+            double delay = spell_delay(*c.card);
+            if (id == Log.id)
+                delay += std::max(0., goal.y - c.point.y - 1.) / 4.;
+            if (seconds < delay)
+                continue;
+            damage = c.card->ranked_crown_damage;
+            if (id == Poison.id || id == Earthquake.id) {
+                const int waves = id == Poison.id ? 8 : 3;
+                damage *= std::min(1., (1. + std::floor(seconds - delay)) / waves);
+            }
+        } else if (remote(id)) {
+            if (seconds >= 3. && distance_squared(c.point, goal) <= 12.25)
+                damage = id == Miner.id ? 62. : 200.;
+        } else if (c.card->kind == Kind::troop && c.point.y >= 12.) {
+            const double walk = std::sqrt(distance_squared(c.point, goal)) - 1.5 -
+                                c.stats->range.value_or(1200) / 1000.;
+            const double reach_time = deployment_time(id) + .4 +
+                std::max(0., walk) * 50. / std::max(1, c.stats->move_speed.value_or(60));
+            if (reach_time < seconds)
+                damage = c.stats->ranked_damage.value_or(0) *
+                         (c.stats->buildings_only.value_or(false) ? .7 : .25);
+        }
+        if (damage > best) {
+            best = damage;
+            play = c.action;
+        }
+    }
+    return play;
+}
+
 inline cr::Action choose(const Board& board, const Ledger& ledger, const std::vector<Candidate>& actions) {
     const auto* vulnerable = vulnerable_tower(board, ledger);
     const auto eligible = [&](const Candidate& candidate) {
@@ -749,6 +809,8 @@ inline cr::Action choose(const Board& board, const Ledger& ledger, const std::ve
             decision = candidate.action;
         }
     }
+    if (*idle == -finish_value && std::holds_alternative<cr::Wait>(decision))
+        return last_chance(board, actions);
     return decision;
 }
 }  // namespace s1::forecast
