@@ -180,33 +180,30 @@ std::pair<const cr::Entity *, double> nearest_threat(const cr::Observation &obs,
     return {threat, nearest};
 }
 
-// A deployed siege weapon or a long-range shooter can attack a tower
-// without crossing the usual contact boundary. Check the actual range
-// and leave an existing ground screen in charge of that engagement.
-const cr::Entity* unopposed_shooter(const cr::Observation& obs) {
-    for (const auto& u : obs.entities) {
-        if (u.owner == obs.owner || !u.position ||
-            (u.entity_kind != "character" && u.entity_kind != "building"))
+bool guard_ready(const cr::Observation& obs, const cr::Entity& threat, double elixir) {
+    using namespace cr::cards;
+    // Siege buildings have a long setup and are usually our only way to
+    // pressure a tower. Save them if a regular guard can take this contact.
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto& p = obs.placements[slot];
+        if (!p || !obs.hand_slots[slot])
             continue;
-        const auto* stats = combat::profile(u.name).stats;
-        if (!stats || stats->range.value_or(0) <= 7500 || !stats->targets_ground.value_or(false))
+        const auto* c = find(p->effective_card_id.value_or(p->visible_card_id.value_or(0)));
+        if (!c || c->kind == Kind::spell || c->id == Xbow.id || c->id == Mortar.id ||
+            c->stats.buildings_only.value_or(false) || c->id == Miner.id)
             continue;
-        auto reaches = [&](cr::Point p, double padding) {
-            const double distance = std::hypot((*u.position)[0] - p[0], (*u.position)[1] - p[1]);
-            return distance >= stats->minimum_range.value_or(0) && distance <= *stats->range + padding;
-        };
-        const bool exposed = std::ranges::any_of(obs.towers, [&](const auto& t) {
-            return t.owner == obs.owner && t.position && t.active.value_or(false) && reaches(*t.position, 1500.);
-        });
-        if (exposed && std::ranges::none_of(obs.entities, [&](const auto& ally) {
-                return ally.owner == obs.owner && ally.position &&
-                       (ally.entity_kind == "building" || ally.entity_kind == "character") &&
-                       ally.hitpoints.value_or(0) > 300 && !cr::cards::airborne(ally.name) &&
-                       reaches(*ally.position, 350.);
-            }))
-            return &u;
+        const double cost = p->effective_cost.value_or(c->base_cost);
+        if (cost > elixir || cost > 4. || cost < 2.)
+            continue;
+        const auto* incoming = combat::profile(threat.name).stats;
+        const bool pull = c->kind == Kind::building && incoming && incoming->buildings_only.value_or(false);
+        if (pull || ((!airborne(threat.name) || c->stats.targets_air.value_or(false)) &&
+                        (c->kind == Kind::troop || c->stats.ranked_damage.value_or(0) > 0))) {
+            if (!obs.legal_cells(slot).empty())
+                return true;
+        }
     }
-    return nullptr;
+    return false;
 }
 
 std::optional<cr::Action> choose_ability(const cr::Observation &obs, const cr::Tower *target) {
@@ -389,14 +386,9 @@ cr::Action decide(const cr::Observation &obs) {
     const auto *target = choose_tower(obs, right, pushing);
     if (!target)
         return cr::wait();
-    auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
-    const auto* shooter = threat ? nullptr : unopposed_shooter(obs);
-    if (shooter) {
-        threat = shooter;
-        nearest = depth(obs.owner, (*shooter->position)[1]);
-    }
+    const auto [threat, nearest] = nearest_threat(obs, pressured ? 15.1 : 12.);
     const auto ability = choose_ability(obs, target);
-    const bool immediate = shooter || nearest < 12.;
+    const bool immediate = nearest < 12.;
     const bool finish = std::ranges::any_of(obs.placements, [&](const auto &placement) {
         if (!placement || placement->effective_cost.value_or(0.) > elixir)
             return false;
@@ -493,6 +485,8 @@ cr::Action decide(const cr::Observation &obs) {
             value = 16. + cluster_score - cost * .15;
         } else if (card->kind == cr::cards::Kind::building && id != cr::cards::GoblinDrill.id) {
             if (threat) {
+                if ((id == Mortar.id || id == Xbow.id) && guard_ready(obs, *threat, elixir))
+                    continue;
                 x = (*threat->position)[0] < 9000 ? 8.5 : 9.5;
                 y = 10.;
                 value = 12.5;
@@ -511,7 +505,7 @@ cr::Action decide(const cr::Observation &obs) {
         } else if (threat && id != Miner.id && !stats.buildings_only.value_or(false) &&
                    card->kind == cr::cards::Kind::troop) {
             x = (*threat->position)[0] / 1000.0;
-            y = shooter ? 14.5 : std::max(3.0, nearest - 2);
+            y = std::max(3.0, nearest - 2);
             const bool can_hit = !cr::cards::airborne(threat->name) || stats.targets_air.value_or(false);
             answers_threat = can_hit;
             value = can_hit ? 12. - cost * .5 - slot * .1 : -1.;
@@ -618,7 +612,7 @@ cr::Action decide(const cr::Observation &obs) {
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
-            if (troop && !shooter) {
+            if (troop) {
                 for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
                                                    std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
                     cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};

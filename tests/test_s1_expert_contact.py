@@ -260,30 +260,20 @@ class ExpertContactTests(unittest.TestCase):
                 play = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 14)]}
                 self.assertEqual(action, {"kind": "wait"} if mode == "ready" else play, mode)
 
-    def test_screen_a_shooter_outside_the_river_contact_boundary(self):
+    def test_siege_commitment_depends_on_an_available_interceptor(self):
         for seat in (0, 1):
-            source = visible(seat, elixir=4.)
-            source.update(tick=2000, phase="normal", events=[])
-            source["time"].update(elapsed_ms=100000, remaining_ms=80000, elixir_multiplier=1)
-            for tower in source["towers"]:
-                if tower["owner"] == seat and tower["tower_kind"] == "princess_left":
-                    tower["hitpoints"] = 1900
-            placement(source, seat, 0, 26000000, 3, [(3, 14), (3, 13), (4, 13), (4, 11), (14, 14)])
-            for name, y, defend in [("Xbow", 18500, True), ("Mortar_EV1", 18500, True),
-                                    ("Princess", 16500, True), ("Xbow", 23500, False), ("Cannon", 18500, False)]:
-                with self.subTest(seat=seat, name=name, y=y):
-                    shooter = unit(seat, False, 10, name, 3500, y, 417 if name == "Princess" else 2556)
-                    if name != "Princess":
-                        shooter["entity_kind"] = "building"
-                    source["entities"] = [shooter]
-                    action = self.observe(seat, source)
-                    if defend:
-                        self.assertEqual(action["kind"], "play_card")
-                        self.assertLess(action["target_grid"][0], 9)
-                        source["entities"].append(unit(seat, True, 11, "Knight", 3500, 13500, 1800))
-                        self.assertEqual(self.observe(seat, source), {"kind": "wait"})
-                    else:
-                        self.assertEqual(action, {"kind": "wait"})
+            src = visible(seat, elixir=6.8)
+            src.update(tick=930, phase="normal", events=[])
+            src["time"].update(elixir_multiplier=1, remaining_ms=133500, elapsed_ms=46500)
+            src["players"][seat]["deck"] = [27000008, 26000000, 26000001, 27000006, 26000010,
+                                            26000084, 28000000, 28000011]
+            src["entities"] = [unit(seat, False, 13, "Valkyrie", 14500, 11500, 2400)]
+            placement(src, seat, 0, 27000008, 6, [(9, 9)])
+            placement(src, seat, 1, 26000000, 3, [(14, 10)])
+            for available in (True, False):
+                src["action_mask"]["hand_slots"][1] = available
+                action = self.observe(seat, src)
+                self.assertEqual(action["hand_slot"], 1 if available else 0)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
