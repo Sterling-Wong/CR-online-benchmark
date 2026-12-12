@@ -67,6 +67,60 @@ inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {
     return action;
 }
 
+// A building-only decoy keeps walking after it draws melee attention.
+// Estimate the crossing at order execution, before the decoy can move.
+inline std::optional<cr::Action> draw_across(const cr::Observation& obs) {
+    int slot = -1;
+    for (int i = 0; i < cr::hand_size; ++i) {
+        auto c = option(obs, i);
+        if (c && c->card->id == IceGolemite.id)
+            slot = i;
+    }
+    if (slot < 0)
+        return std::nullopt;
+    const cr::Entity* enemy = nullptr;
+    int nearest = 17400;
+    for (const auto& u : obs.entities) {
+        if (!u.position || u.owner == obs.owner || u.entity_kind != "character")
+            continue;
+        const int y = obs.own_y((*u.position)[1]);
+        if (y < nearest) {
+            nearest = y;
+            enemy = &u;
+        }
+    }
+    if (!enemy || nearest < 13700 || enemy->hitpoints.value_or(0) < 850)
+        return std::nullopt;
+    const auto* s = combat::profile(enemy->name).stats;
+    if (!s || s->buildings_only.value_or(false) || s->flying.value_or(false) ||
+        s->range.value_or(5000) > 1800 || !s->targets_ground.value_or(true) ||
+        enemy->name.starts_with("MegaKnight") || enemy->name.starts_with("Assassin"))
+        return std::nullopt;
+    const bool right = (*enemy->position)[0] > 9000;
+    const double x = (*enemy->position)[0] / 1000.;
+    const double y = nearest / 1000. - s->move_speed.value_or(60) / 50.;
+    const double to_tower = std::hypot(x - (right ? 14.5 : 3.5), y - 6.5);
+    if (to_tower < 5.7 || std::abs(x - 9.) < 3.)
+        return std::nullopt;
+    for (const auto& u : obs.entities) {
+        if (!u.position || u.owner != obs.owner || airborne(u.name) ||
+            (u.entity_kind != "character" && u.entity_kind != "building"))
+            continue;
+        if (std::hypot((*u.position)[0] / 1000. - x, obs.own_y((*u.position)[1]) / 1000. - y) < 5.8)
+            return std::nullopt;
+    }
+    const double sight = enemy->name.starts_with("Pekka") ? 5. : 5.5;
+    for (int col : {9, 8}) {
+        const int cx = right ? 17 - col : col;
+        const int row = std::clamp(int(y), 11, 14);
+        const double distance = std::hypot(cx + .5 - x, row + .5 - y);
+        if (distance < std::min(sight + .7, to_tower - .4) &&
+            obs.is_legal_cell(slot, cx, obs.own_row(row)))
+            return cr::play(slot, cx, obs.own_row(row));
+    }
+    return std::nullopt;
+}
+
 inline bool safe(const cr::Observation& obs, bool right) {
     for (const auto& unit : obs.entities) {
         if (!unit.position || unit.owner == obs.owner)

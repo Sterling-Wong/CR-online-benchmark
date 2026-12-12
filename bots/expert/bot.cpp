@@ -317,6 +317,9 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability && !active_siege && has(IceGolemite.id))
+        if (auto lure = assault::draw_across(obs))
+            return *lure;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;

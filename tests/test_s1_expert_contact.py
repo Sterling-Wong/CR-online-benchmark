@@ -174,6 +174,33 @@ class ExpertContactTests(unittest.TestCase):
                     "target_grid": [col, grid_y(seat, 20 if mode == "covered" else 14)],
                 }, mode)
 
+    def test_decoy_crosses_away_from_melee_without_pulling_runners(self):
+        for seat in (0, 1):
+            for right in (False, True):
+                src = visible(seat, elixir=3.)
+                src.update(tick=245, phase="normal", events=[])
+                src["players"][seat]["deck"] = [26000038, 26000021, 26000010, 26000014, 26000030,
+                                                27000000, 28000000, 28000011]
+                src["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+                x = 14500 if right else 3500
+                col = 8 if right else 9
+                src["entities"] = [unit(seat, False, 67, "MiniPekka", x, 15200, 1900)]
+                placement(src, seat, 0, 26000038, 2, [(8, 13), (9, 13)])
+                for mode in ("approach", "rush", "near", "guarded", "short", "masked"):
+                    frame = copy.deepcopy(src)
+                    if mode == "rush":
+                        frame["entities"][0]["name"] = "HogRider"
+                    if mode == "near":
+                        frame["entities"][0] = unit(seat, False, 67, "MiniPekka", x, 13000, 1900)
+                    if mode == "guarded":
+                        frame["entities"].append(unit(seat, True, 88, "Knight", x, 12200, 1600))
+                    if mode == "short":
+                        frame["action_mask"]["reasons"]["effective_elixir"] = 1.9
+                    if mode == "masked":
+                        placement(frame, seat, 0, 26000038, 2, [(3, 13)])
+                    expected = {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 13)]}
+                    self.assertEqual(self.observe(seat, frame), expected if mode == "approach" else {"kind": "wait"}, mode)
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
