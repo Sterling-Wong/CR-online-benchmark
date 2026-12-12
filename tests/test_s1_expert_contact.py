@@ -152,35 +152,27 @@ class ExpertContactTests(unittest.TestCase):
                             "target_grid": [outer, grid_y(seat, 14)]}
                 self.assertEqual(actions[1], expected if mode == "drawn" else {"kind": "wait"}, mode)
 
-    def test_continue_cheap_wave_from_execution_only_once(self):
-        from tests.test_s1_cpp_anchors import S1CppAnchorTests, point
-        self.binaries = {"expert": self.binary}
+    def test_existing_attack_joins_an_open_flank_only_under_cover(self):
         for seat in (0, 1):
-            x = 3 if seat else 14
-            src = visible(seat, elixir=3.)
-            src.update(tick=245, phase="normal", events=[
-                dict(owner=seat, event_type="action_executed", card_id=26000021,
-                     tick=240, data={"native_event_id": "crforge.own.1"},
-                     position=point(seat, x * 1000 + 500, 14500))])
-            src["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
-            placement(src, seat, 2, 26000010, 1, [(x, 14)])
-            for mode in ("ready", "busy", "late", "reserve", "enemy", "mask"):
+            col = 14 if seat else 3
+            src = visible(seat, elixir=9.)
+            src.update(tick=1200, phase="normal", events=[])
+            src["time"].update(elixir_multiplier=1, remaining_ms=120000, elapsed_ms=60000)
+            src["towers"] = [t for t in src["towers"] if t["owner"] == seat or
+                             t["position"][0] != col * 1000 + 500]
+            src["players"][seat]["crowns"] = 1
+            src["entities"] = [unit(seat, True, 61, "Knight", col * 1000 + 500, 23700, 2000)]
+            placement(src, seat, 0, 26000014, 4, [(col, 14), (col, 20)])
+            for mode in ("covered", "exposed", "masked"):
                 frame = copy.deepcopy(src)
-                if mode == "busy":
-                    frame["entities"] = [unit(seat, False, 88, "Knight", 3500, 14300, 1700)]
-                if mode == "reserve":
-                    frame["action_mask"]["reasons"]["effective_elixir"] = 2.
-                if mode == "late":
-                    frame["events"][0]["tick"] = 200
-                if mode == "enemy":
-                    frame["events"][0]["owner"] = 1 - seat
-                if mode == "mask":
-                    placement(frame, seat, 2, 26000010, 1, [(x, 11)])
-                dup = copy.deepcopy(frame)
-                dup["tick"] += 5
-                a = S1CppAnchorTests.observe(self, "expert", seat, frame, dup)
-                expected = {"kind": "play_card", "hand_slot": 2, "target_grid": [x, grid_y(seat, 14)]}
-                self.assertEqual(a, [expected if mode == "ready" else {"kind": "wait"}, {"kind": "wait"}], mode)
+                if mode == "exposed":
+                    frame["entities"].clear()
+                if mode == "masked":
+                    placement(frame, seat, 0, 26000014, 4, [(col, 14)])
+                self.assertEqual(self.observe(seat, frame), {
+                    "kind": "play_card", "hand_slot": 0,
+                    "target_grid": [col, grid_y(seat, 20 if mode == "covered" else 14)],
+                }, mode)
 
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):

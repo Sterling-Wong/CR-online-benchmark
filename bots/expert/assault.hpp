@@ -31,6 +31,42 @@ inline std::optional<Choice> option(const cr::Observation& obs, int slot) {
     return Choice{slot, card, form ? form : &card->stats, cost};
 }
 
+// Once an attack has been chosen on the open side, shorten its walk
+// to an existing push. Keep defensive orders and the other lane intact.
+inline cr::Action reinforce(const cr::Observation& obs, cr::Action action) {
+    const auto* play = std::get_if<cr::Play>(&action);
+    if (!play || obs.own_player().crowns != 1 || obs.own_row(play->cell[1]) < 12 ||
+        obs.own_row(play->cell[1]) >= 16 || std::abs(play->cell[0] - 8.5) < 3.)
+        return action;
+    const auto card = option(obs, play->slot);
+    if (!card || card->card->kind != Kind::troop || card->card->id == Miner.id)
+        return action;
+    const bool right = play->cell[0] >= 9;
+    for (const auto& t : obs.towers)
+        if (t.owner != obs.owner && t.position && t.active.value_or(false) && t.tower_kind != "king" &&
+            ((*t.position)[0] >= 9000) == right)
+            return action;
+    bool joined = false;
+    for (const auto& u : obs.entities) {
+        if (!u.position || u.entity_kind != "character" || ((*u.position)[0] >= 9000) != right)
+            continue;
+        const int y = obs.own_y((*u.position)[1]);
+        if (u.owner != obs.owner && y < 18500)
+            return action;
+        if (u.owner == obs.owner && y >= 19000 && u.hitpoints.value_or(0) > 400)
+            joined = true;
+    }
+    if (joined) {
+        const int row = obs.own_row(20);
+        for (int col : {3, 4, 2}) {
+            const int x = right ? 17 - col : col;
+            if (obs.is_legal_cell(play->slot, x, row))
+                return cr::play(play->slot, x, row);
+        }
+    }
+    return action;
+}
+
 inline bool safe(const cr::Observation& obs, bool right) {
     for (const auto& unit : obs.entities) {
         if (!unit.position || unit.owner == obs.owner)
@@ -182,58 +218,6 @@ struct Rotation {
                 *this = {obs.tick, next, side};
                 return cr::play(slot, x, y);
             }
-        }
-        return std::nullopt;
-    }
-};
-
-// Feed a quick wave from actual executions. After each deployment the
-// next card must independently pass the budget and exposure checks.
-struct Stream {
-    cr::Id seq = 0;
-    int first = -100, last = -100, sent = -100;
-    bool right = false;
-
-    void observe(const cr::Observation& obs) {
-        for (const auto& e : obs.events) {
-            if (e.seq <= seq)
-                continue;
-            seq = e.seq;
-            if (e.owner != obs.owner || e.event_type != "action_executed" || !e.card_id)
-                continue;
-            const auto* c = find(*e.card_id);
-            if (!e.position || !c || c->kind != Kind::troop ||
-                obs.own_y((*e.position)[1]) < 12500 || std::abs((*e.position)[0] - 9000) < 3000) {
-                first = -100;
-                continue;
-            }
-            const bool side = (*e.position)[0] > 9000;
-            if (e.tick - last > 55 || side != right || first < 0)
-                first = c->base_cost >= 2 ? e.tick : -100;
-            last = e.tick;
-            right = side;
-        }
-    }
-
-    std::optional<cr::Action> feed(const cr::Observation& obs) {
-        if (first < 0 || obs.tick - first > 65 || obs.tick - last > 22 || sent >= last)
-            return std::nullopt;
-        for (const auto& u : obs.entities)
-            if (u.owner != obs.owner && u.position && u.entity_kind == "character" &&
-                obs.own_y((*u.position)[1]) < 15500)
-                return std::nullopt;
-        const int row = obs.own_row(14);
-        for (int slot = 0; slot < cr::hand_size; ++slot) {
-            const auto c = option(obs, slot);
-            if (!c || c->cost > 1. || c->card->kind != Kind::troop ||
-                obs.effective_elixir.value_or(0.) - c->cost < 1.5)
-                continue;
-            const int col = c->card->id == Skeletons.id ? 3 : 2;
-            const int x = right ? 17 - col : col;
-            if (!obs.is_legal_cell(slot, x, row))
-                continue;
-            sent = obs.tick;
-            return cr::play(slot, x, row);
         }
         return std::nullopt;
     }

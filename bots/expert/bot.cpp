@@ -80,7 +80,6 @@ struct Strategy {
 } memory;
 
 assault::Rotation rotation;
-assault::Stream stream;
 assault::Plan plan;
 assault::Wave wave;
 
@@ -252,13 +251,12 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; stream = {}; rotation = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; wave = {}; rotation = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
     memory.update(obs);
     wave.update(obs);
-    stream.observe(obs);
     if (auto next = rotation.follow(obs))
         return *next;
     if (auto next = plan.follow(obs))
@@ -320,8 +318,6 @@ cr::Action decide(const cr::Observation &obs) {
         });
     });
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
-        if (auto attack = stream.feed(obs))
-            return *attack;
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = rotation.begin(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
@@ -537,5 +533,5 @@ cr::Action decide(const cr::Observation &obs) {
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
         }
     }
-    return best < 90 && ability ? *ability : action;
+    return best < 90 && ability ? *ability : assault::reinforce(obs, action);
 }
