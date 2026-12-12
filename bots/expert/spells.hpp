@@ -88,13 +88,41 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
 
     const double radius = stats.spell_radius.value_or(2000) / 1000.;
     const bool late = obs.phase == "overtime" || obs.remaining_ms.value_or(180000) < 18000;
+    // Resolve successive strikes on the current snapshot. Troops, buildings
+    // and crown towers all compete for the same three hits.
+    auto lightning_targets = [&](double x, double y) {
+        std::array<const SpellTarget*, 3> hits{};
+        auto distance = [&](const SpellTarget& t) {
+            return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y);
+        };
+        auto offer = [&](const SpellTarget& t) {
+            if (!contact(card.id, x, y, t, radius))
+                return;
+            const auto* next = &t;
+            for (auto& hit : hits) {
+                if (!hit || next->health > hit->health ||
+                    (next->health == hit->health && distance(*next) < distance(*hit)))
+                    std::swap(next, hit);
+                if (!next)
+                    break;
+            }
+        };
+        for (const auto& unit : units)
+            offer(unit);
+        for (const auto& tower : towers)
+            offer(tower);
+        return hits;
+    };
     std::optional<SpellCast> best;
     for (auto cell : obs.legal_cells(slot)) {
         const double x = cell[0] + .5, y = obs.own_row(cell[1]) + .5;
         double value = -cost;
-        std::array<std::pair<double, double>, 3> lightning{};
+        std::array<const SpellTarget*, 3> hits{};
+        if (card.id == Lightning.id)
+            hits = lightning_targets(x, y);
         for (const auto& unit : units) {
-            if (!contact(card.id, x, y, unit, radius))
+            if (card.id == Lightning.id ? std::ranges::find(hits, &unit) == hits.end()
+                                        : !contact(card.id, x, y, unit, radius))
                 continue;
             const double landing = (card.id == Poison.id && !unit.stationary) ? .52 : 1.;
             const double fraction = std::min(1., direct * landing / unit.health);
@@ -102,30 +130,19 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
             // more than clipping a support unit still across the river.
             const double ground_defense = unit.urgent ? 3.2 : unit.y < 12. ? 1.45 : unit.y < 17. ? 1.18 : .86;
             const double worth = ground_defense * unit.value * fraction * (fraction == 1. ? 1.13 : .83);
-            if (card.id == Lightning.id) {
-                auto minimum = std::ranges::min_element(lightning);
-                if (minimum->first < unit.health)
-                    *minimum = {unit.health, worth};
-            } else {
-                value += worth;
-            }
-        }
-        for (auto [_, worth] : lightning)
             value += worth;
+        }
         for (auto [gx, gy] : graveyards) {
             const double dx = gx - x, dy = gy - y;
             if (dx * dx + dy * dy < radius * radius)
                 value += 2.2;
         }
         for (const auto& tower : towers) {
-            if (!contact(card.id, x, y, tower, radius))
+            if (card.id == Lightning.id ? std::ranges::find(hits, &tower) == hits.end()
+                                        : !contact(card.id, x, y, tower, radius))
                 continue;
             const double crown = card.ranked_crown_damage;
             if (crown <= 0.)
-                continue;
-            const bool diverted = card.id == Lightning.id &&
-                std::ranges::all_of(lightning, [&](auto hit) { return hit.first >= tower.health; });
-            if (diverted)
                 continue;
             if (tower.health <= crown) {
                 value = tower.king ? 105. : 100.;

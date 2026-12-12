@@ -686,6 +686,13 @@ inline cr::Action last_chance(const Board& board, const std::vector<Candidate>& 
             if (!spell_hits(*c.card, c.point, goal, radius, .9))
                 continue;
             double delay = spell_delay(*c.card);
+            if (id == Lightning.id) {
+                const auto hits = lightning_targets(board, c.point, radius);
+                const auto hit = std::ranges::find(hits, tower, &LightningTarget::tower);
+                if (hit == hits.end())
+                    continue;
+                delay = queue_seconds + .5 * (1 + (hit - hits.begin()));
+            }
             if (id == Log.id)
                 delay += std::max(0., goal.y - c.point.y - 1.) / 4.;
             if (seconds < delay)

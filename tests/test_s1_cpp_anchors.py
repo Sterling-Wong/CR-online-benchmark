@@ -119,6 +119,28 @@ class S1CppAnchorTests(unittest.TestCase):
                         {"kind": "play_card", "hand_slot": 2, "target_grid": [3, grid_y(seat, 25)]},
                     ])
 
+    def test_lightning_ranks_live_targets_before_claiming_a_finish(self):
+        for bot in self.binaries:
+            for seat in (0, 1):
+                for count, col, row, blocked in [(2, 3, 25, False), (3, 3, 25, True), (2, 6, 27, True)]:
+                    with self.subTest(bot=bot, seat=seat, count=count, col=col):
+                        source = visible(seat, enemy_left_hp=60)
+                        source["events"] = []
+                        # From the middle the King also takes a bolt.
+                        source["entities"] = [
+                            unit(seat, False, 70 + i, "Knight", col * 1000 + 200 + 450 * i,
+                                 row * 1000 + 500, 400) for i in range(count)
+                        ]
+                        placement(source, seat, 0, 28000007, 6, [(col, row)])
+                        if blocked:
+                            placement(source, seat, 1, 28000008, 2, [(3, 25)])
+                        action, = self.observe(bot, seat, source)
+                        target = (3, 25) if blocked else (col, row)
+                        self.assertEqual(action, {
+                            "kind": "play_card", "hand_slot": int(blocked),
+                            "target_grid": [target[0], grid_y(seat, target[1])],
+                        })
+
     def test_master_finishes_with_a_log_only_from_the_front_row(self):
         for seat in (0, 1):
             source = visible(seat, elixir=2., enemy_left_hp=56)

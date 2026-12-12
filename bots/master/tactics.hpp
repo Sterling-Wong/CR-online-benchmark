@@ -286,39 +286,64 @@ inline Position barrel_target(const Unit& unit) {
     return point;
 }
 
+// Approximate the three successive strikes with a snapshot. Each target
+// can be hit once. HP includes shields, with closer targets first on ties.
+struct LightningTarget {
+    double hp = 0., distance = 0.;
+    const Unit* unit = nullptr;
+    const cr::Tower* tower = nullptr;
+};
+
+inline auto lightning_targets(const Board& board, Position point, double radius) {
+    std::array<LightningTarget, 3> targets{};
+    auto offer = [&](LightningTarget hit) {
+        for (auto& other : targets)
+            if (hit.hp > other.hp || (hit.hp == other.hp && hit.distance < other.distance))
+                std::swap(hit, other);
+    };
+    for (const auto& unit : board.units)
+        if (unit.entity->owner != board.obs.owner && spell_hits(Lightning, point, unit.point, radius))
+            offer({unit.health, distance_squared(point, unit.point), &unit, nullptr});
+    for (const auto& t : board.obs.towers) {
+        if (t.owner == board.obs.owner || !t.position || !t.active.value_or(false) || t.hitpoints.value_or(0) <= 0)
+            continue;
+        auto p = position(board.obs, *t.position);
+        if (spell_hits(Lightning, point, p, radius, .9))
+            offer({double(*t.hitpoints), distance_squared(point, p), nullptr, &t});
+    }
+    return targets;
+}
+
 inline double spell_score(const Board& board, const Ledger& ledger, const Card& card,
                           const Stats& stats, Position point, double cost, double damage) {
     const double radius = stats.spell_radius.value_or(2000) / 1000.;
     double value = -1.48 * cost;
-    int stronger_targets = 0;
-    // Lightning selects its three highest-HP targets, including towers.
+    std::array<LightningTarget, 3> hits{};
+    if (card.id == Lightning.id)
+        hits = lightning_targets(board, point, radius);
     for (const auto& unit : board.units) {
         if (unit.entity->owner == board.obs.owner ||
             (unit.flying && !stats.targets_air.value_or(card.id == Rage.id)) ||
             !spell_hits(card, point, card.id == BarbLog.id ? barrel_target(unit) : unit.point, radius))
             continue;
+        if (card.id == Lightning.id && std::ranges::find(hits, &unit, &LightningTarget::unit) == hits.end())
+            continue;
         const bool building = unit.entity->entity_kind == "building";
         const double damage_fraction = std::min(1., unit_damage(card, damage, building) / unit.health);
         value += std::min(3.5, unit.material) * damage_fraction * (unit.point.y < 15. ? 2.7 : 1.85);
-        if (unit.health > 500.)
-            ++stronger_targets;
     }
-    if (card.id == Lightning.id && stronger_targets > 3)
-        value *= 3. / stronger_targets;
-
     for (const auto& tower : board.obs.towers) {
         if (tower.owner == board.obs.owner || !tower.position || !tower.active.value_or(false) ||
             !tower.hitpoints || !spell_hits(card, point, position(board.obs, *tower.position), radius, .9))
+            continue;
+        if (card.id == Lightning.id && std::ranges::find(hits, &tower, &LightningTarget::tower) == hits.end())
             continue;
         const bool king = tower.tower_kind == "king";
         const bool awake = !king || tower.hitpoints != tower.max_hitpoints ||
                            board.obs.own_player().crowns > 0;
         const double crown_damage = card.ranked_crown_damage;
-        if (crown_damage > 0 && *tower.hitpoints <= crown_damage) {
-            // A lethal Lightning can be diverted by three higher-HP units.
-            if (card.id != Lightning.id || stronger_targets < 3)
-                return king ? 180. : 100.;
-        }
+        if (crown_damage > 0 && *tower.hitpoints <= crown_damage)
+            return king ? 180. : 100.;
         if (!awake)
             value -= 4.5;
         else {
