@@ -178,6 +178,56 @@ std::pair<const cr::Entity *, double> splash_target(const cr::Observation &obs,
     return {cluster, cluster_score};
 }
 
+// Separate uncontested development from the short combat horizon. A slow
+// unit played deep cannot make contact within that horizon. Re-evaluate on
+// every observation, including while waiting for the intended play.
+std::optional<cr::Action> initiative(const cr::Observation &obs, bool right) {
+    using namespace cr::cards;
+    if (obs.phase != "normal" || obs.elixir_multiplier.value_or(1.) > 1. ||
+        std::ranges::any_of(obs.entities, [](const auto &e) {
+            return e.entity_kind == "character" || e.entity_kind == "building";
+        }))
+        return std::nullopt;
+    const double mana = obs.effective_elixir.value_or(0.);
+    int best = 0;
+    std::optional<cr::Action> plan;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto &p = obs.placements[slot];
+        if (!p || !obs.hand_slots[slot])
+            continue;
+        const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+        const auto *card = find(id);
+        if (!card)
+            continue;
+        const auto cost = p->effective_cost.value_or(card->base_cost);
+        if (cost > mana)
+            continue;
+        // Positions are relative to the chosen flank and our back row.
+        auto propose = [&](int rank, int x, int row, double threshold) {
+            const int col = right ? 17 - x : x;
+            if (rank <= best || !obs.is_legal_cell(slot, col, obs.own_row(row)))
+                return;
+            best = rank;
+            plan = mana >= threshold ? cr::play(slot, col, obs.own_row(row)) : cr::wait();
+        };
+        if (id == HogRider.id || id == SkeletonBalloon.id)
+            propose(9, 1, 14, 8.8);
+        else if (id == GoblinBarrel.id || id == GoblinDrill.id)
+            propose(8, 3, id == GoblinDrill.id ? 23 : 25, 8.8);
+        else if (id == Wallbreakers.id)
+            propose(7, 8, 14, 8.5);
+        else if (id == RoyalHogs.id || id == Princess.id)
+            propose(6, 2, 14, 9.);
+        else if (id == LavaHound.id)
+            propose(5, 0, 1, 9.5);
+        else if (id == Golem.id || id == Giant.id || id == ZapMachine.id)
+            propose(5, 8, 0, 9.5);
+        else if (card->kind == Kind::troop && id != Miner.id && cost <= 3.)
+            propose(5 - static_cast<int>(cost), 8, 0, 9.);
+    }
+    return plan;
+}
+
 } // namespace
 
 void init(int /*seat*/) { memory = {}; }
@@ -241,6 +291,10 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability) {
+        if (const auto plan = initiative(obs, (*target->position)[0] > 9000))
+            return *plan;
+    }
     if (!immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
     if (!immediate && !finish && !pressured && !threat && !ability &&

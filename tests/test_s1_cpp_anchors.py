@@ -177,6 +177,23 @@ class S1CppAnchorTests(unittest.TestCase):
                     {"kind": "play_card", "hand_slot": 0, "target_grid": [14, grid_y(seat, 3)]},
                 ])
 
+    def test_expert_initiative_rechecks_wait_and_uses_legal_flank(self):
+        for seat in (0, 1):
+            for card, cost, x, row in [(26000021, 4, 1, 14), (26000009, 8, 8, 0), (26000010, 1, 8, 0)]:
+                with self.subTest(seat=seat, card=card):
+                    col = 17 - x if seat else x
+                    source = visible(seat, elixir=8.2)
+                    source.update(tick=120, phase="normal", entities=[], events=[])
+                    source["time"].update(elixir_multiplier=1, elapsed_ms=6000, remaining_ms=174000)
+                    placement(source, seat, 0, card, cost, [(col, row), (3, 12)])
+                    ready = copy.deepcopy(source)
+                    ready["tick"] = 205
+                    ready["action_mask"]["reasons"]["effective_elixir"] = 9.7
+                    self.assertEqual(self.observe("expert", seat, source, ready), [
+                        {"kind": "wait"},
+                        {"kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, row)]},
+                    ])
+
     def test_skill_needs_available_mask_and_cost(self):
         for bot in self.binaries:
             with self.subTest(bot=bot):
