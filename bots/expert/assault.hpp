@@ -133,6 +133,61 @@ struct Wave {
     }
 };
 
+// Pay for a close intercept only when the tower would otherwise face
+// unsupported runners. Command latency plus deployment takes two seconds.
+inline std::optional<cr::Action> intercept(const cr::Observation& obs) {
+    for (const auto& u : obs.entities) {
+        if (u.owner == obs.owner || !u.position || u.entity_kind != "character")
+            continue;
+        const bool pair = u.name.starts_with(Wallbreakers.stats.unit);
+        if (!pair && u.name != HogRider.stats.unit && u.name != RoyalHogs.stats.unit)
+            continue;
+        const auto y = obs.own_y((*u.position)[1]);
+        if (y < 15000 || y > 17000)
+            continue;
+        const bool right = (*u.position)[0] >= 9000;
+        const int x = right ? 14 : 3;
+        const int cx = x * 1000 + 500;
+        if (std::abs((*u.position)[0] - cx) > 2800)
+            continue;
+        // Existing guards, splash escorts and a second lane under attack
+        // all require a full comparison of the response alternatives.
+        const auto* tower = [&]() -> const cr::Tower* {
+            for (const auto& t : obs.towers)
+                if (t.owner == obs.owner && t.position && t.active.value_or(false) &&
+                    t.tower_kind != "king" && ((*t.position)[0] > 9000) == right)
+                    return &t;
+            return nullptr;
+        }();
+        if (!tower || tower->hitpoints.value_or(0) < (pair ? 1100 : 1800))
+            continue;
+        for (const auto& other : obs.entities) {
+            if (!other.position || (other.entity_kind != "character" && other.entity_kind != "building"))
+                continue;
+            const auto depth = obs.own_y((*other.position)[1]);
+            if (other.owner == obs.owner) {
+                if (depth >= 5500 && depth < 17000 && std::abs((*other.position)[0] - cx) < 6000)
+                    return std::nullopt;
+            } else if (depth < 19500 && (other.name != u.name ||
+                       ((*other.position)[0] > 9000) != right))
+                return std::nullopt;
+        }
+        // At normal running speed the unit travels 4.8 tiles before
+        // Skeletons become active. Place them on the route, not off to the side.
+        const int row = obs.own_row(std::clamp((y - 5300) / 1000, 9, 11));
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            const auto& p = obs.placements[slot];
+            if (!p || !obs.hand_slots[slot] ||
+                p->effective_card_id.value_or(p->visible_card_id.value_or(0)) != Skeletons.id ||
+                p->effective_cost.value_or(1.) > obs.effective_elixir.value_or(0.))
+                continue;
+            if (obs.is_legal_cell(slot, x, row))
+                return cr::play(slot, x, row);
+        }
+    }
+    return std::nullopt;
+}
+
 struct Plan {
     int tick = -1, gap = 0, lead_slot = -1, support_slot = -1;
     cr::Id support_id = 0;

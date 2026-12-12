@@ -94,17 +94,24 @@ class ExpertContactTests(unittest.TestCase):
                 expected = {"kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 12)]}
                 self.assertEqual(actions[-1], expected if mode == "advancing" else {"kind": "wait"}, mode)
 
-    def test_log_prefers_a_short_roll_with_room_for_command_delay(self):
+    def test_intercept_unsupported_runners_on_their_path(self):
         for seat in (0, 1):
-            source = visible(seat, elixir=2.)
-            source["entities"] = [
-                unit(seat, False, 22, "Princess", 3500, 10500, 300),
-                unit(seat, False, 23, "DartGoblin", 3600, 10500, 310),
-            ]
-            placement(source, seat, 1, 28000011, 2, [(2, 8), (3, 0), (3, 8), (3, 10)])
-            self.assertEqual(self.observe(seat, source), {
-                "kind": "play_card", "hand_slot": 1, "target_grid": [3, grid_y(seat, 8)],
-            })
+            for col, name in [(3, "Wallbreaker"), (14, "HogRider")]:
+                source = visible(seat, elixir=2.)
+                source.update(tick=155, phase="normal", events=[])
+                x = col * 1000 + 500
+                source["entities"] = [unit(seat, False, 32, name, x, 16650, 520)]
+                placement(source, seat, 1, 26000010, 1, [(col, 11), (8, 10)])
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 1, "target_grid": [col, grid_y(seat, 11)],
+                })
+                for own in (False, True):
+                    guarded = copy.deepcopy(source)
+                    guarded["entities"].append(unit(seat, own, 35, "Wizard", x,
+                                                    13200 if own else 18000, 900))
+                    self.assertEqual(self.observe(seat, guarded), {"kind": "wait"})
+                placement(source, seat, 1, 26000010, 1, [(8, 10)])
+                self.assertEqual(self.observe(seat, source), {"kind": "wait"})
 
     def test_spending_eight_elixir_opposite_an_approaching_threat(self):
         for seat in (0, 1):
