@@ -41,6 +41,21 @@ cr::Action decide(const cr::Observation& obs) {
     pending.entities.front().hitpoints = 0;
     assert(Board(pending).units.empty());
 
+    // King towers can wake at full HP. A fallen princess is not
+    // guaranteed to leave a zero-HP row in live observations.
+    for (int fallen : {0, 1}) {
+        auto captured = obs;
+        std::erase_if(captured.towers, [&](const auto& tower) {
+            return tower.owner == fallen && tower.tower_kind == "princess_right";
+        });
+        for (auto& player : captured.players)
+            player.crowns = player.owner != fallen ? 1 : 0;
+        const Board position(captured);
+        for (const auto& tower : captured.towers)
+            if (tower.tower_kind == "king")
+                assert(awake(tower, position) == (tower.owner == fallen));
+    }
+
     Ledger opening;
     Candidate rush{cr::play(0, 1, 14), &HogRider, &HogRider.stats, {1.5, 14.5}, 3., 4.};
     assert(unseen_reply(opening, rush) == &Cannon && opening.seen.empty());

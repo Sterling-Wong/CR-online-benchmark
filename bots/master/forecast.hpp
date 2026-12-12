@@ -56,6 +56,10 @@ inline Fighter piece(const Stats* stats, Position place, double health, double f
 inline bool awake(const cr::Tower& tower, const Board& board) {
     if (tower.tower_kind != "king" || tower.hitpoints != tower.max_hitpoints)
         return true;
+    // Destroyed towers may be omitted from the live public view.
+    for (const auto& player : board.obs.players)
+        if (player.owner != tower.owner && player.crowns > 0)
+            return true;
     return std::ranges::any_of(board.obs.towers, [&](const cr::Tower& side) {
         return side.owner == tower.owner && side.tower_kind != "king" && !side.active.value_or(false);
     });

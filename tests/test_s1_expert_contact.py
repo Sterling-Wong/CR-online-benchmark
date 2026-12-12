@@ -121,6 +121,28 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "play_card", "hand_slot": 1, "target_grid": [13, grid_y(seat, 20)],
             })
 
+    def test_stage_slow_tank_and_release_support_when_it_advances(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=9.8)
+            source.update(tick=225, phase="normal", events=[])
+            source["time"].update(remaining_ms=168750, elapsed_ms=11250, elixir_multiplier=1)
+            source["players"][seat]["deck"] = [26000009, 26000013, 26000018, 26000048,
+                                               26000043, 26000087, 28000001, 28000008]
+            col = 9 if seat else 8
+            placement(source, seat, 0, 26000009, 8, [(col, 0), (3, 14), (14, 14)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 0)],
+            })
+            source["action_mask"]["hand_slots"][0] = False
+            source["action_mask"]["reasons"]["effective_elixir"] = 6.
+            source["entities"] = [unit(seat, True, 21, "Golem", 3500, 6100, 8180)]
+            placement(source, seat, 2, 26000048, 4, [(3, 10), (14, 10)])
+            self.assertEqual(self.observe(seat, source), {"kind": "wait"})
+            source["entities"] = [unit(seat, True, 21, "Golem", 3500, 11500, 8180)]
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 2, "target_grid": [3, grid_y(seat, 10)],
+            })
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

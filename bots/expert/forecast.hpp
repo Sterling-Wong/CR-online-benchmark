@@ -66,6 +66,10 @@ inline Field observe(const cr::Observation &o) {
             const bool own = t.owner == o.owner, king = t.tower_kind == "king";
             bool awake = !king || t.hitpoints != t.max_hitpoints;
             if (king)
+                for (const auto& player : o.players)
+                    if (player.owner != t.owner && player.crowns > 0)
+                        awake = true;
+            if (king)
                 for (const auto &side : o.towers)
                     if (side.owner == t.owner && side.tower_kind != "king" &&
                         !side.active.value_or(false))

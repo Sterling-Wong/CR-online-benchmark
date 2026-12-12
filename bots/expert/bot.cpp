@@ -3,6 +3,7 @@
 #include "cr_arena.hpp"
 #include "forecast.hpp"
 #include "finish.hpp"
+#include "formation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -82,7 +83,7 @@ double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y /
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
                               const std::array<double, 2> &pushing) {
     const cr::Tower *target = nullptr;
-    bool open_lane = false;
+    bool open_lane = obs.own_player().crowns > 0;
     for (const auto &t : obs.towers)
         if (t.owner != obs.owner && t.tower_kind != "king" && !t.active.value_or(false))
             open_lane = true;
@@ -256,11 +257,11 @@ cr::Action decide(const cr::Observation &obs) {
     const bool pressured = memory.pressured();
     const double elixir = obs.effective_elixir.value_or(0.);
     bool right = obs.owner == 1;
-    // Meet the incoming wave on our half. A surviving defender and a
-    // following attacker should cross together instead of trading lanes.
+    const double revealed = memory.side[0] + memory.side[1];
+    const int favored_lane = memory.side[1] > memory.side[0];
+    if (revealed >= 2.2 && memory.side[favored_lane] > revealed * .69)
+        right = !favored_lane;
     const auto incoming = expert::approach(obs);
-    if (incoming.lead && incoming.demand > 1.)
-        right = incoming.x >= 9.;
     const auto &deck = obs.own_player().deck;
     const auto has = [&](cr::Id id) { return std::ranges::find(deck, id) != deck.end(); };
     const bool siege_deck = has(Xbow.id) || has(Mortar.id);
@@ -315,24 +316,27 @@ cr::Action decide(const cr::Observation &obs) {
             return *strike;
         if (incoming.lead && incoming.risk() > .58 && incoming.direct && incoming.eta <= 4.8)
             return expert::intercept(obs, incoming, elixir);
+        if (!incoming.lead && (heavy || has(Giant.id) || has(ElectroGiant.id))) {
+            if (auto wave = expert::form_wave(obs, right, elixir))
+                return *wave;
+        }
         if (obs.tick < 180 && obs.entities.empty() && memory.enemy_plays == 0 && elixir < 9.5 &&
             !std::ranges::any_of(obs.placements, [](const auto& p) {
                 return p && p->effective_cost.value_or(10.) <= 1.;
             }))
             return cr::wait();
     }
-    const bool contest = incoming.lead && incoming.risk() > .8 && !incoming.direct &&
-                         incoming.y > 11.5 && incoming.eta < 5.;
-    const bool counter = !incoming.lead && pushing[right] > 1.8 && elixir >= 4.;
-    if (!contest && !threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
+    const bool counter = !incoming.lead && pushing[right] > 1.8 && elixir >= 5. &&
+                         frontliner && !escort;
+    if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king" &&
         (cycle_deck || siege_deck || has(GoblinDrill.id) || has(RoyalHogs.id))) {
         const bool escort_ready = pushing[(*target->position)[0] > 9000] > 1.5;
         if (auto play = pressure(obs, *target, elixir, escort_ready))
             return *play;
     }
-    if (!counter && !contest && !immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
+    if (!counter && !immediate && !finish && !ability && obs.tick % (pressured ? 10 : 15) != 0)
         return cr::wait();
-    if (!counter && !contest && !immediate && !finish && !pressured && !threat && !ability &&
+    if (!counter && !immediate && !finish && !pressured && !threat && !ability &&
         obs.tick % (obs.elixir_multiplier.value_or(1) > 1 ? 10 : 20) != 0)
         return cr::wait();
     // Compare the proposed play with waiting for the same short horizon.
@@ -491,19 +495,6 @@ cr::Action decide(const cr::Observation &obs) {
                 value = 7.5;
             }
         }
-        const bool can_fight = card->kind == Kind::troop && id != Miner.id &&
-                               !stats.buildings_only.value_or(false);
-        if (contest && can_fight && (!incoming.flying || stats.targets_air.value_or(false))) {
-            const bool ranged = stats.range.value_or(0) >= 3300;
-            x = incoming.x < 9. ? 3.5 : 14.5;
-            y = ranged ? 8.5 : 11.5;
-            value = 10. - .4 * cost;
-            if (stats.splash.value_or(false) && incoming.count > 1)
-                value += 2.;
-            if (stats.flying.value_or(false) && !incoming.flying)
-                value += 1.;
-            answers_threat = true;
-        }
         const bool join = counter && card->kind == Kind::troop && id != Miner.id && cost <= elixir - .5;
         if (join) {
             x = right ? 14.5 : 3.5;
@@ -516,8 +507,6 @@ cr::Action decide(const cr::Observation &obs) {
         }
         const double response_elixir = elixir - cost + .6 * obs.elixir_multiplier.value_or(1.);
         if (immediate && cost >= 4. && response_elixir < 3. && !answers_threat)
-            continue;
-        if (contest && !answers_threat && cost > 2.)
             continue;
         const auto cells = obs.legal_cells(slot);
         auto distance = [=](cr::Cell c) {
@@ -537,7 +526,7 @@ cr::Action decide(const cr::Observation &obs) {
                 return value - (rear_cycle && y > 12. ? 2. : 0.);
             };
             double merit = evaluate(*cell);
-            if (troop && !join && !contest) {
+            if (troop && !join) {
                 for (const auto &spot : std::array{std::array{tower_x, 14.5}, std::array{tower_x, 6.5},
                                                    std::array{tower_x < 9 ? 14.5 : 3.5, 14.5}}) {
                     cr::Cell q{int(spot[0]), obs.owner == 0 ? int(spot[1]) : 31 - int(spot[1])};
