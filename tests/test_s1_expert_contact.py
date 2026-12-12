@@ -218,6 +218,18 @@ class ExpertContactTests(unittest.TestCase):
                 "kind": "activate_ability", "source_entity": 19, "ability_id": "Knight_hero_Ability",
             })
 
+    def test_intercept_pekka_from_the_inside_with_a_single_defender(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=5.)
+            source.update(tick=480, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=156000, elapsed_ms=24000)
+            source["entities"] = [unit(seat, False, 31, "Pekka", 3500, 11800, 5000)]
+            for allowed, col in (([(3, 9), (5, 9)], 5), ([(3, 9)], 3)):
+                placement(source, seat, 0, 26000018, 4, allowed)
+                self.assertEqual(self.observe(seat, source), {
+                    "kind": "play_card", "hand_slot": 0, "target_grid": [col, grid_y(seat, 9)],
+                })
+
     def test_fragile_cycle_develops_behind_the_bridge(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):

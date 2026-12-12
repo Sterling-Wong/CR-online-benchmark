@@ -536,5 +536,10 @@ cr::Action decide(const cr::Observation &obs) {
             action = cr::play(slot, (*cell)[0], (*cell)[1]);
         }
     }
-    return best < 90 && ability ? *ability : assault::reinforce(obs, action);
+    if (best < 90 && ability)
+        return *ability;
+    if (threat)
+        if (auto* play = std::get_if<cr::Play>(&action))
+            play->cell = combat::refine(obs, field, *play, *threat);
+    return assault::reinforce(obs, action);
 }
