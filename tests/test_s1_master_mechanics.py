@@ -28,6 +28,10 @@ cr::Action decide(const cr::Observation& obs) {
 
     auto tower = piece(nullptr, {3.5, 25.5}, 4858., 4858., 0., false, true, 0.);
     tower.tower = true;
+    auto miner = piece(&Miner.stats, {2.5, 25.5}, 1934., 1934., 3., true, false, 0.);
+    const double swing = miner.damage * miner.attack_interval;
+    assert(std::abs(swing - 310.) < 1e-6);
+    assert(std::abs(swing * miner.crown_modifier - 62.) < 1e-6);
     auto shooter = piece(&Musketeer.stats, {3.5, 18.03}, 1000., 1000., 4., true, false, 0.);
     assert(std::abs(reach(shooter, tower) - 7.5) < 1e-6);
     assert(reach(shooter, tower) >= 25.5 - shooter.point.y);

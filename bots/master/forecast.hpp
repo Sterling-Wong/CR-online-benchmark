@@ -56,7 +56,7 @@ inline Fighter piece(const Stats* stats, Position place, double health, double f
             stats->unit == ElectroSpirit.stats.unit || stats->unit == FireSpirits.stats.unit)
             result.one_hit_damage = stats->ranked_damage.value_or(0);
         if (stats->unit == Miner.stats.unit)
-            result.crown_modifier = .35;
+            result.crown_modifier = .2;  // S1 Miner deals 62 of 310 damage to a crown tower.
     }
     if (building)
         result.speed = 0.;
