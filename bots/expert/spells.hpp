@@ -146,4 +146,93 @@ inline std::optional<SpellCast> spell_cast(const cr::Observation& obs, int slot,
     }
     return best;
 }
+
+// Clear defenders while a building attacker can still use the opening.
+// Damage, knockback and tower chip compete against retaining the elixir.
+inline std::optional<cr::Action> clear_path(const cr::Observation& obs) {
+    std::array<double, 2> front{};
+    for (const auto& u : obs.entities) {
+        if (!u.position || u.entity_kind != "character")
+            continue;
+        const double y = obs.own_y((*u.position)[1]) / 1000.;
+        if (u.owner != obs.owner) {
+            if (y < 14.)
+                return std::nullopt;
+            continue;
+        }
+        const auto* s = combat::profile(u.name).stats;
+        if (!s || !s->buildings_only.value_or(false) || s->unit == IceGolemite.stats.unit ||
+            y < 14. || y > 24. || u.hitpoints.value_or(0) < 500)
+            continue;
+        const int side = (*u.position)[0] >= 9000;
+        front[side] = std::max(front[side], y);
+    }
+    if (!front[0] && !front[1])
+        return std::nullopt;
+
+    const double elixir = obs.effective_elixir.value_or(0.);
+    double best = 0.;
+    std::optional<cr::Action> cast;
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto& mask = obs.placements[slot];
+        if (!mask || !obs.hand_slots[slot])
+            continue;
+        const auto id = mask->effective_card_id.value_or(mask->visible_card_id.value_or(0));
+        if (!rolling(id) && id != Fireball.id && id != Arrows.id &&
+            id != Zap.id && id != Snowball.id && id != Poison.id)
+            continue;
+        const auto& card = *find(id);
+        const double cost = mask->effective_cost.value_or(card.base_cost);
+        if (cost + 1. > elixir)
+            continue;
+        const auto* variant = find_stats(id, mask->form_code.value_or(0));
+        const auto& stats = variant ? *variant : card.stats;
+        const double radius = stats.spell_radius.value_or(2000) / 1000.;
+        std::vector<SpellTarget> defenders;
+        for (const auto& u : obs.entities) {
+            if (u.owner == obs.owner || !u.position || u.entity_kind != "character" ||
+                (airborne(u.name) && !stats.targets_air.value_or(false)))
+                continue;
+            const auto [s, price] = combat::profile(u.name);
+            const double x = (*u.position)[0] / 1000., y = obs.own_y((*u.position)[1]) / 1000.;
+            const double push = front[x >= 9.];
+            const double hp = u.hitpoints.value_or(u.max_hitpoints.value_or(0)) + u.shield.value_or(0);
+            if (!push || hp <= 0. || y < push - 2.5 || y > push + 7.5 ||
+                (s && s->buildings_only.value_or(false)))
+                continue;
+            const double fraction = std::min(1., damage(id, stats) / hp);
+            double worth = std::min(price, 4.) * fraction;
+            if (rolling(id) || id == Snowball.id || id == Zap.id)
+                worth += std::min(.7, price * .35);
+            defenders.push_back({x, y, hp, worth, false, false, false, true, false});
+        }
+        if (defenders.empty())
+            continue;
+        for (auto cell : obs.legal_cells(slot)) {
+            const double x = cell[0] + .5, y = obs.own_row(cell[1]) + .5;
+            if (rolling(id) ? y != 14.5 : y < 15.)
+                continue;
+            double value = 0.;
+            for (const auto& d : defenders)
+                if (contact(id, x, y, d, radius))
+                    value += d.value;
+            if (value == 0.)
+                continue;
+            for (const auto& t : obs.towers) {
+                if (t.owner == obs.owner || !t.position || !t.active.value_or(false))
+                    continue;
+                const SpellTarget target{(*t.position)[0] / 1000., obs.own_y((*t.position)[1]) / 1000.,
+                                         0., 0., false, true, true, true, t.tower_kind == "king"};
+                if (contact(id, x, y, target, radius))
+                    value += target.king ? -4. : card.ranked_crown_damage / 270.;
+            }
+            value -= .82 * cost + .08 * std::abs(std::min(x, 18. - x) - 3.5);
+            if (value > best) {
+                best = value;
+                cast = cr::play(slot, cell[0], cell[1]);
+            }
+        }
+    }
+    return cast;
+}
 }  // namespace expert

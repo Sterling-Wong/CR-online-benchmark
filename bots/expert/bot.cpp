@@ -22,6 +22,7 @@ struct Strategy {
     bool pressured() const {
         return bridge_plays + rear_plays >= 1.6 && bridge_plays >= (bridge_plays + rear_plays) * 0.55;
     }
+    int last_cover = -100;
     int tick = 0, enemy_plays = 0, remote_plays = 0;
     std::map<cr::Id, int> last_seen;
     bool just_spent(cr::Id id) const {
@@ -315,6 +316,12 @@ cr::Action decide(const cr::Observation &obs) {
         });
     });
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
+        if (obs.tick - memory.last_cover >= 80) {
+            if (auto clear = expert::clear_path(obs)) {
+                memory.last_cover = obs.tick;
+                return *clear;
+            }
+        }
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))

@@ -151,6 +151,29 @@ class ExpertContactTests(unittest.TestCase):
                     "kind": "play_card", "hand_slot": 0, "target_grid": [4, grid_y(seat, 2)],
                 })
 
+    def test_support_a_live_rush_without_rolling_at_air(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=4.)
+            source.update(tick=245, phase="normal", events=[])
+            source["time"].update(elixir_multiplier=1, remaining_ms=167750, elapsed_ms=12250)
+            source["entities"] = [
+                unit(seat, True, 14, "HogRider", 3500, 17400, 2200),
+                unit(seat, False, 15, "Musketeer", 3500, 21000, 1100),
+            ]
+            placement(source, seat, 0, 28000011, 2, [(3, 14), (3, 5)])
+            self.assertEqual(self.observe(seat, source), {
+                "kind": "play_card", "hand_slot": 0, "target_grid": [3, grid_y(seat, 14)],
+            })
+            for mode in ("air", "alone", "reserved"):
+                control = copy.deepcopy(source)
+                if mode == "air":
+                    control["entities"][1]["name"] = "BabyDragon"
+                elif mode == "alone":
+                    control["entities"].pop(0)
+                else:
+                    control["action_mask"]["reasons"]["effective_elixir"] = 2.
+                self.assertEqual(self.observe(seat, control), {"kind": "wait"}, mode)
+
     def test_fireball_prefers_damage_to_both_support_and_tower(self):
         for seat in (0, 1):
             with self.subTest(seat=seat):
