@@ -321,6 +321,8 @@ cr::Action decide(const cr::Observation &obs) {
         if (auto lure = assault::draw_across(obs))
             return *lure;
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
+        if (auto attack = assault::breach(obs, memory.enemy_elixir))
+            return *attack;
         if (auto attack = wave.join(obs, memory.enemy_elixir))
             return *attack;
         if (auto attack = rotation.begin(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
