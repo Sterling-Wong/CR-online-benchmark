@@ -4,6 +4,7 @@
 #include "forecast.hpp"
 #include "spells.hpp"
 #include "assault.hpp"
+#include "kite.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -80,6 +81,7 @@ struct Strategy {
 } memory;
 
 assault::Plan plan;
+expert::Footwork feet;
 
 double depth(int owner, int y) { return owner == 0 ? y / 1000.0 : cr::rows - y / 1000.0; }
 const cr::Tower *choose_tower(const cr::Observation &obs, bool right,
@@ -249,11 +251,12 @@ std::optional<cr::Action> pressure(const cr::Observation &obs, const cr::Tower &
 
 } // namespace
 
-void init(int /*seat*/) { memory = {}; plan = {}; }
+void init(int /*seat*/) { memory = {}; plan = {}; feet = {}; }
 
 cr::Action decide(const cr::Observation &obs) {
     using namespace cr::cards;
     memory.update(obs);
+    feet.observe(obs);
     if (auto next = plan.follow(obs))
         return *next;
     if (!obs.pending_actions.empty())
@@ -312,6 +315,10 @@ cr::Action decide(const cr::Observation &obs) {
                    *tower.hitpoints > 0 && *tower.hitpoints <= card->ranked_crown_damage;
         });
     });
+    if (!finish && !ability) {
+        if (auto bait = feet.lure(obs))
+            return *bait;
+    }
     if (!threat && !finish && !ability && !active_siege && target->tower_kind != "king") {
         if (auto attack = plan.start(obs, (*target->position)[0] > 9000, memory.enemy_elixir))
             return *attack;
