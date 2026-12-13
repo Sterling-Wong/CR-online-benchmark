@@ -136,7 +136,7 @@ struct Rotation {
         const bool complete = known.size() == 8 && !known.contains(0) && !known.contains(Mirror.id) &&
                               race.preview && r.queue[0].card == race.preview;
         if (!complete) {
-            r.queue = {};
+            r.queue.fill(entry(nullptr));
             r.queue[0] = entry(race.preview);
         }
         return r;

@@ -244,9 +244,22 @@ cr::Action decide(const cr::Observation& obs) {
     // The same route has different time costs across income phases.
     const plans::Route route({find(HogRider.id), find(Cannon.id), find(Skeletons.id),
                               find(Knight.id), find(Log.id)});
-    assert(route.id == HogRider.id && route.cycle == 13.);
-    assert(route.turns(2500., 4., 0., {30.}) > route.turns(2500., 4., 0., {245.}));
-    assert(route.turns(100., 8., 10., {60.}) > route.turns(100., 8., 0., {60.}));
+    assert(route.id == HogRider.id);
+    Rotation offense{{slot(HogRider), slot(Knight), slot(Skeletons), slot(Fireball)},
+                     {slot(Archer), slot(Musketeer), slot(Valkyrie), slot(Cannon)}, 4., {60.}};
+    const auto fast = route.race(offense, 500., 0., 12.);
+    assert(fast.eta < 12. && !fast.left);
+    const auto short_clock = route.race(offense, 500., 0., 1.5);
+    assert(short_clock.left == 500.);
+    auto delayed = offense;
+    delayed.bank = 0.;
+    assert(!plans::Campaign::spend(delayed, find(HogRider.id), 0., 4.));
+    assert(route.race(delayed, 500., 0., 12.).left > 0.);
+    assert(!plans::Campaign::spend(offense, find(Archer.id), 0., 3.));
+    assert(plans::Campaign::spend(offense, find(HogRider.id), 0., 4.));
+    assert(!plans::Campaign::spend(offense, find(Archer.id), 1., 3.));
+    assert(!plans::Campaign::spend(offense, find(Archer.id), 1.25, 3.));
+    assert(plans::Campaign::spend(offense, find(Archer.id), 8.5, 3.));
 
     // A scheduled conversion holds until its due tick and then finds a
     // fresh, legal implementation. Revoke on lost draw, threat or crown.
@@ -274,10 +287,18 @@ cr::Action decide(const cr::Observation& obs) {
     planned.tick += 5;
     assert(campaign.execute(roots, {}) == 1);
     assert(campaign.execute({roots[0]}, {}) < 0);
+    probe.waiting.loss[1] = 507.;
     assert(campaign.execute(roots, {0, &field.front(), 1.}) < 0);
+    probe.waiting.loss[1] = 0.;
     bank.plays = 1;
     assert(campaign.execute(roots, {}) < 0);
-    bank.plays = 0;
+    mission.when[0] = {Cannon.id, 0, HogRider.id, 0, planned.tick, 4., true};
+    bank.last_side = 1;
+    bank.seen[Cannon.id] = 1;
+    assert(campaign.execute(roots, {}) < 0);
+    bank.last_side = 0;
+    assert(campaign.execute(roots, {}) == 1);
+    assert(mission.revealed == 1);
     mission.card = Fireball.id;
     assert(campaign.execute(roots, {}) < 0);
     mission.card = HogRider.id;
