@@ -52,6 +52,11 @@ cr::Action decide(const cr::Observation& obs) {
     assets.survivors[0] = 2.;
     assets.rewards.push_back({1.,2.,true});
     assert(contact::material(assets) == 20.);
+    const auto recovered = plans::Search::recovered;
+    assert(recovered(2000.,1200.,1250.) == 0.);
+    assert(recovered(2000.,1200.,1700.) == 175.);
+    assert(recovered(2000.,1200.,9000.) == 325.);
+    assert(recovered(1200.,1500.,2000.) == 0.);
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;

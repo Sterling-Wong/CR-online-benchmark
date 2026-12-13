@@ -573,6 +573,64 @@ struct Search {
         return gain;
     }
 
+    // Price an optional spell *after* seeing the intercept. The first
+    // card has left the hand by then and its draw is available. Only
+    // credit damage recovered from the block, never the whole push.
+    static double recovered(double open, double blocked, double rescue) {
+        const double saved = std::min(open,rescue) - blocked;
+        return .5 * std::clamp(saved - 150.,0.,2000.);
+    }
+
+    double punish(const Evaluation& e) {
+        const auto& a = options[e.index];
+        if (!a.card || e.losing_race || e.open.won < 0 || e.open.priority < 400. ||
+            a.p.y < 12. || e.open.loss[1] > waiting.loss[1] || e.open.loss[0] < waiting.loss[0]+350.)
+            return 0.;
+        auto f = initial;
+        add(f,a);
+        const auto guard = contact::intercept(f,e.open,model,s1::beam::regen(board));
+        if (!guard || !ledger.seen.contains(guard->card->id))
+            return 0.;
+        guard->add(f);
+        const auto fee = guard->card->base_cost;
+        double best = 0.;
+        std::optional<double> blocked;
+        for (int slot = -1; slot < cr::hand_size; ++slot) {
+            if (slot == detail::slot_of(a) || expired()) continue;
+            const Card* spell = slot < 0 ? race.preview : find(obs.own_player().hand[slot]);
+            if (!spell || spell->kind != Kind::spell || s1::remote(spell->id) ||
+                (!spell->ranked_crown_damage && spell->id != Freeze.id) ||
+                (guard->card->stats.flying.value_or(false) && !spell->stats.targets_air.value_or(false)))
+                continue;
+            const double cost = a.cost + spell->base_cost;
+            const double at = std::max({1.25,guard->delay+1.25,race.clock.ready(cost-race.bank)});
+            if (at > 4.5 || at+1.25 >= e.open.end ||
+                race.bank + race.clock.earn(at+1.5) < cost + std::min(2.,reserve))
+                continue;
+            if (!blocked) {
+                ++work;
+                blocked = value(contact::project(f,obs,horizon),a.cost,fee);
+                if (*blocked >= e.exchange - 150.) break;
+            }
+            Point aim = guard->p;
+            if (expert::rolling(spell->id)) aim.y = std::min(14.5,aim.y-4.);
+            else {
+                const double reach = spell->stats.spell_radius.value_or(0)*.001;
+                const double gap = std::sqrt(aim.gap2(e.open.objective));
+                if (gap > 0. && gap <= 2.*reach)
+                    aim = {(aim.x+e.open.objective.x)*.5,(aim.y+e.open.objective.y)*.5};
+            }
+            aim = {std::floor(aim.x)+.5,std::floor(aim.y)+.5};
+            auto after = f;
+            after.committed.push_back({spell,aim,at,true});
+            ++work;
+            const auto r = contact::project(after,obs,horizon);
+            if (r.won < 0 || r.loss[1] > e.open.loss[1]) continue;
+            best = std::max(best,recovered(value(e.open,a.cost),*blocked,value(r,cost,fee)));
+        }
+        return best;
+    }
+
     double continuation(const Evaluation& e, const Evaluation& next) {
         const auto& a = options[e.index];
         const auto& b = options[next.index];
@@ -838,6 +896,13 @@ struct Search {
             for (int i = 0; i < shortlist && !expired(); ++i)
                 if (i != j)
                     lines[i].follow = std::max(lines[i].follow, continuation(lines[i], lines[j]));
+        }
+        if (!finish && !screen && !waiting.won && waiting.loss[1] < 250. &&
+            !waiting.exposed && obs.own_player().hand.size() == cr::hand_size) {
+            auto replies = *this;
+            replies.work = 0;
+            for (int i = 0; i < shortlist && replies.work < 16 && !replies.expired(); ++i)
+                lines[i].follow = std::max(lines[i].follow,replies.punish(lines[i]));
         }
         for (int i = 0; i < shortlist; ++i)
             lines[i].score += lines[i].follow;
