@@ -2539,11 +2539,20 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
                                   id == AngryBarbarians.id ? .7 : .5;
             q.x += inner * (i ? -radius : radius);
             stagger = .1 * i;
+        } else if (count == 3 && !rascals) {
+            // A triangle points up the lane. Its first unit appears
+            // on the centre line and the two others trail its flanks.
+            const double spread = id == MiniSparkys.id ? 1. :
+                id == SkeletonWarriors.id || id == SpearGoblins.id ? .8 : .5;
+            q.x += (i == 0 ? 0. : i == 1 ? -inner : inner) * spread;
+            q.y += (own ? 1. : -1.) * spread * (i == 0 ? 1.154 : -.577);
+            if (id != Skeletons.id) stagger = .1 * i;
         } else if (count > 1) {
             q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
             q.y += (i / 3) * .65 * (own ? -1 : 1);
         }
         q.x = std::clamp(q.x,.25,17.75);
+        q.y = std::clamp(q.y,.25,31.75);
         auto a = body(&stats, q, hp, hp, cost / count, own, card.kind == Kind::building);
         if (army) a.commander = commander;
         if (gang && i >= 3)
