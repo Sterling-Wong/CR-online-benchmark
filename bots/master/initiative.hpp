@@ -97,7 +97,12 @@ inline std::array<Reply, 3> answers(const Ledger& m, const Card& attack, const S
 inline void meet_drop(Reply& reply, const contact::Drop& drop) {
     if (!reply.card || !drop.card)
         return;
-    reply.at = drop.center;
+    // The card name precedes the public landing event. A defender
+    // casting into the flight can cover the tower on that flank, but
+    // only a later cast can aim at the exact offset behind the tower.
+    const bool blind = drop.card->id == GoblinBarrel.id &&
+                       std::max(reply.delay,drop.reveal) < drop.landing;
+    reply.at = blind ? Point{lane_x(drop.center.x >= 9.),25.5} : drop.center;
     const auto id = reply.card->id;
     if (expert::rolling(id))
         reply.at.y = std::min(31.5, reply.at.y + 3.);

@@ -699,6 +699,17 @@ cr::Action decide(const cr::Observation& obs) {
     initiative::meet_drop(rolling, flight);
     assert(rolling.delay >= flight.reveal && rolling.delay + 1.3 >= flight.landing);
     assert(rolling.at.y > flight.center.y);
+    for (double x : {1.5,16.5}) {
+        auto offset = flight;
+        offset.center = {x,27.5};
+        initiative::Reply early{&Arrows};
+        initiative::meet_drop(early,offset);
+        assert(early.delay < offset.landing && early.at.x == lane_x(x >= 9.) && early.at.y == 25.5);
+        initiative::Reply late{&Arrows};
+        late.delay = offset.landing + .25;
+        initiative::meet_drop(late,offset);
+        assert(late.at.gap2(offset.center) == 0.);
+    }
 
     const Board board(obs);
     auto view = obs;
