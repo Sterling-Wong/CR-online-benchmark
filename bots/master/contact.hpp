@@ -1231,6 +1231,7 @@ struct Result {
     double priority = 0., progress[2]{};
     double follow = 0.;
     Point approach{};
+    double exposed = 0.;
     double loss[2]{}, first[2]{99., 99.}, survivors[2]{}, pressure[2]{};
     int destroyed[2]{};
     double low[2]{1e4, 1e4}, nearest[2]{1e4, 1e4};
@@ -1898,6 +1899,28 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         double turns = std::max(0., left - out.end) / 12.;
         double stake = 4858. / (1. + turns);
         out.crown_swing = stake * (std::clamp(lead, -1, 1) - std::clamp(initial_lead, -1, 1));
+    }
+    // A push can still be hitting our tower when the forecast stops.
+    // Price up to four more seconds of uninterrupted attacks, limited
+    // by current defenders' damage and the tower's remaining HP.
+    if (!out.won) {
+        for (const auto& tower : f) {
+            if (!tower.tower || !tower.own || tower.hp <= 0.)
+                continue;
+            double damage = 0.;
+            for (const auto& a : f) {
+                if (a.own || a.hp <= 0. || a.damage <= 0. || a.burst || !a.in_range ||
+                    a.target < 0 || &f[a.target] != &tower)
+                    continue;
+                double incoming = 0.;
+                for (const auto& b : f)
+                    if (b.hp > 0. && b.in_range && b.target >= 0 && &f[b.target] == &a)
+                        incoming += b.damage / b.period;
+                const double life = std::min(4., a.hp / std::max(1., incoming));
+                damage += life * a.damage / a.period * (a.miner ? .2 : 1.);
+            }
+            out.exposed += std::min(tower.hp, damage);
+        }
     }
     for (auto& a : f) {
         if (a.tower) {

@@ -81,9 +81,11 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
             continue;
         const auto begin = choices.size();
         auto offer = [&](Point aim, double limit = 2.6) {
+            if (choices.size() >= begin + 10)
+                return;
             auto dist = [&](cr::Cell cell) { return aim.gap2({cell[0] + .5, o.own_row(cell[1]) + .5}); };
             auto cell = *std::ranges::min_element(cells, {}, dist);
-            if (dist(cell) > limit * limit || choices.size() >= begin + 10)
+            if (dist(cell) > limit * limit)
                 return;
             for (auto j = begin; j < choices.size(); ++j)
                 if (choices[j].cell == cell)
@@ -363,7 +365,9 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
     // The response branch already accounts for interception. Do not
     // charge a second full discount for the same possible intervention.
     double confidence = challenged ? 1. : std::clamp(1. - enemy_budget * .065, .42, 1.);
-    return focus + crowns + r.crown_swing + r.progress[0] - (1. - confidence) * (r.loss[0] - r.early[0]) - r.progress[1] +
+    // A later deployment can still interrupt the remaining attacks.
+    return focus + crowns + r.crown_swing - .55 * r.exposed + r.progress[0] - r.progress[1] -
+           (1. - confidence) * (r.loss[0] - r.early[0]) +
            .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]);
 }

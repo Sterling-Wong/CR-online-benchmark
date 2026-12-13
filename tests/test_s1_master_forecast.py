@@ -23,6 +23,37 @@ class S1MasterForecastTests(unittest.TestCase):
         subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
         cls.binaries = {"master": binary}
 
+    def test_cover_lingering_tank_while_barbarians_counterpush(self):
+        for seat in (0, 1):
+            view = anchors.visible(seat, elixir=4.15)
+            view.update(tick=905, phase="normal", events=[])
+            view["time"].update(elapsed_ms=45250, remaining_ms=134750, elixir_multiplier=1)
+            view["events"] = [
+                dict(owner=1 - seat, event_type="action_executed", card_id=card, tick=tick,
+                     data={"native_event_id": str(tick)})
+                for tick, card in [(145, 26000033), (230, 26000039), (255, 28000016),
+                                   (395, 28000002), (805, 26000060), (835, 28000008)]
+            ]
+            view["entities"] = [
+                anchors.unit(seat, True, 11, "Barbarian", 3291, 19232, 493),
+                anchors.unit(seat, True, 12, "Barbarian", 4186, 18306, 839),
+                anchors.unit(seat, True, 13, "Barbarian", 4189, 17294, 839),
+                anchors.unit(seat, True, 14, "Barbarian", 3188, 17177, 839),
+                anchors.unit(seat, True, 15, "Barbarian", 3177, 18237, 839),
+                anchors.unit(seat, False, 16, "SpearGoblinGiant", 14384, 13882, 212),
+                anchors.unit(seat, False, 17, "SpearGoblinGiant", 15072, 13888, 212),
+                anchors.unit(seat, False, 18, "GoblinGiant", 14735, 12985, 4317),
+            ]
+            anchors.placement(view, seat, 0, 26000015, 4, [(x, y) for x in range(18) for y in range(15)])
+            anchors.placement(view, seat, 2, 28000000, 4, [(x, y) for x in range(18) for y in range(32)])
+            for unit in view["entities"][:5]:
+                unit["max_hitpoints"] = 1145
+            view["entities"][7]["max_hitpoints"] = 4969
+            action, = anchors.S1CppAnchorTests.observe(self, "master", seat, view)
+            self.assertEqual(action.get("hand_slot"), 0)
+            self.assertGreaterEqual(action["target_grid"][0], 9)
+            self.assertLess(anchors.grid_y(seat, action["target_grid"][1]), 13)
+
     def test_save_blocker_when_visible_fireball_covers_the_runner(self):
         cells = [(x, y) for x in range(18) for y in range(15)]
         for seat in (0, 1):
