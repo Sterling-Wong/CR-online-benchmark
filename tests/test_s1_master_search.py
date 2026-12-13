@@ -1027,6 +1027,11 @@ cr::Action decide(const cr::Observation& obs) {
         assert(guard.exposed_finish(leak) == 0.);
     }
     auto capacity = test;
+    assert(capacity.refine_until() == plans::Timer::time_point::max());
+    const auto started = plans::Timer::now();
+    capacity.stop = started + plans::Search::search_time;
+    assert(capacity.refine_until()-started == std::chrono::milliseconds(14));
+    capacity.stop = plans::Timer::time_point::max();
     capacity.work = 104;
     assert(!capacity.expired());
     capacity.work = plans::Search::max_work;

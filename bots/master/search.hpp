@@ -91,6 +91,13 @@ struct Search {
     // Cover a full first pass plus both lanes of the race and the
     // remaining hand. A slow board still respects the clock.
     static constexpr int max_work = 160;
+    // Keep the finite work limits as the ordinary stopping rule. Allow
+    // short scheduling interruptions before abandoning an entire pass.
+    static constexpr auto search_time = std::chrono::milliseconds(12);
+    Timer::time_point refine_until() const {
+        constexpr auto extra = std::chrono::milliseconds(2);
+        return std::min(stop,Timer::time_point::max()-extra) + extra;
+    }
     bool expired() const { return work >= max_work || Timer::now() >= stop; }
 
     void add(Field& line, const Option& a, double delay = 0.) const {
@@ -943,7 +950,7 @@ struct Search {
         const bool locked = direct && tanking(initial,side);
         if (root.card->id == Graveyard.id && !locked) return root.action;
         auto probe = *this;
-        probe.stop += std::chrono::milliseconds(2);
+        probe.stop = refine_until();
         probe.work = 0;
         if (probe.expired()) return root.action;
         auto score = [&](const Option& a, const Field& line, const Result& r) {
@@ -1133,7 +1140,7 @@ struct Search {
             chosen.losing_race || initial.size() > 30 || root.intent == Intent::ability ||
             (root.card && (s1::remote(root.card->id) || root.p.y > 16.)))
             return root.action;
-        const auto until = stop + std::chrono::milliseconds(2);
+        const auto until = refine_until();
         auto cost = [&](const Option& a, const Result& r) {
             if (!a.card) return defense_cost(r);
             auto line = initial;
