@@ -96,7 +96,7 @@ struct Ledger {
     int tick = 0;
     cr::Id sequence = 0;
     int plays = 0;
-    int own_remote_plays = 0, last_side = -1;
+    int own_remote_plays = 0;
     std::array<cr::Id, 4> recent{};
     double lower = 6., upper = 6.;
     std::set<std::string, std::less<>> paid_events;
@@ -136,7 +136,6 @@ struct Ledger {
             const auto& cost = event.data.get("effective_cost");
             if (const auto* card = find(id)) {
                 seen[id] = ++plays;
-                last_side = event.position ? int((*event.position)[0] >= 9000) : -1;
                 // A concealed Mirror reveal leaves the copied card and its cost unknown.
                 const double low_cost = id == Mirror.id ? 2. : std::max(0, card->base_cost);
                 const double high_cost = id == Mirror.id ? 10. : low_cost;

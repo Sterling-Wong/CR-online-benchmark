@@ -241,69 +241,86 @@ cr::Action decide(const cr::Observation& obs) {
     history.plays = 6;
     assert(Rotation::theirs(start).contains(pull_card));
 
-    // The same route has different time costs across income phases.
-    const plans::Route route({find(HogRider.id), find(Cannon.id), find(Skeletons.id),
-                              find(Knight.id), find(Log.id)});
-    assert(route.id == HogRider.id);
-    Rotation offense{{slot(HogRider), slot(Knight), slot(Skeletons), slot(Fireball)},
-                     {slot(Archer), slot(Musketeer), slot(Valkyrie), slot(Cannon)}, 4., {60.}};
-    const auto fast = route.race(offense, 500., 0., 12.);
-    assert(fast.eta < 12. && !fast.left);
-    const auto short_clock = route.race(offense, 500., 0., 1.5);
-    assert(short_clock.left == 500.);
-    auto delayed = offense;
-    delayed.bank = 0.;
-    assert(!plans::Campaign::spend(delayed, find(HogRider.id), 0., 4.));
-    assert(route.race(delayed, 500., 0., 12.).left > 0.);
-    assert(!plans::Campaign::spend(offense, find(Archer.id), 0., 3.));
-    assert(plans::Campaign::spend(offense, find(HogRider.id), 0., 4.));
-    assert(!plans::Campaign::spend(offense, find(Archer.id), 1., 3.));
-    assert(!plans::Campaign::spend(offense, find(Archer.id), 1.25, 3.));
-    assert(plans::Campaign::spend(offense, find(Archer.id), 8.5, 3.));
-
-    // A scheduled conversion holds until its due tick and then finds a
-    // fresh, legal implementation. Revoke on lost draw, threat or crown.
+    // A visible escort must survive to the rendezvous. Check expiry,
+    // a different crown race, a lost draw and an unfunded follow-up.
     auto planned = obs;
+    auto& mask = *planned.placements[0];
+    mask.visible_card_id = mask.effective_card_id = HogRider.id;
+    mask.effective_cost = 4.;
     for (auto& p : planned.players)
         if (p.owner == planned.owner) {
             p.hand = {HogRider.id, Cannon.id, Knight.id, Skeletons.id};
             p.deck = {HogRider.id, Cannon.id, Knight.id, Skeletons.id,
                       Musketeer.id, Log.id, IceSpirits.id, Fireball.id};
         }
+    cr::Entity escort{};
+    escort.entity_kind = "character";
+    escort.owner = obs.owner;
+    escort.entity_id = 41;
+    escort.name = "Knight";
+    escort.position = cr::Point{3500, obs.own_y(14500)};
+    escort.hitpoints = 1700;
+    planned.entities.push_back(escort);
+    for (auto& tower : planned.towers)
+        if (tower.owner != obs.owner && tower.tower_kind == "princess_left")
+            tower.hitpoints = 2700;
     const Board current(planned);
     Ledger bank;
     const std::vector<plans::Option> bids{
         pass.front(), {cr::play(0, 3, 14), &HogRider, &HogRider.stats, {3.5, 14.5},
                        4., plans::Intent::rush, 1.}
     };
-    plans::Search probe{current, planned, bank, field, bids, plans::Timer::time_point::max(), {}, {}};
-    plans::Mission mission{plans::Phase::convert, HogRider.id, 0, obs.tick + 5, obs.tick + 25, 0, 0, 4.};
+    bank.lower = bank.upper = 0.;
+    const auto live_field = contact::observe(planned, {});
+    plans::Search probe{current, planned, bank, live_field, bids, plans::Timer::time_point::max(), {}, {}};
+    plans::Mission mission{plans::Phase::escort, HogRider.id, Knight.id, 0,
+                           obs.tick + 5, obs.tick + 25, 0, 4.};
     assert(mission.live(obs.tick, 0) && !mission.live(obs.tick + 26, 0) && !mission.live(obs.tick, 1));
     plans::Campaign campaign(probe, mission);
     std::vector<plans::Evaluation> roots(2);
     roots[0].index = 0;
     roots[1].index = 1;
-    assert(campaign.execute(roots, {}) == 0);
+    assert(campaign.carry(roots) == 0);
     planned.tick += 5;
-    assert(campaign.execute(roots, {}) == 1);
-    assert(campaign.execute({roots[0]}, {}) < 0);
-    probe.waiting.loss[1] = 507.;
-    assert(campaign.execute(roots, {0, &field.front(), 1.}) < 0);
-    probe.waiting.loss[1] = 0.;
-    bank.plays = 1;
-    assert(campaign.execute(roots, {}) < 0);
-    mission.when[0] = {Cannon.id, 0, HogRider.id, 0, planned.tick, 4., true};
-    bank.last_side = 1;
-    bank.seen[Cannon.id] = 1;
-    assert(campaign.execute(roots, {}) < 0);
-    bank.last_side = 0;
-    assert(campaign.execute(roots, {}) == 1);
-    assert(mission.revealed == 1);
+    // Once due, a legal, tactically preferred follow-up can execute.
+    assert(campaign.carry({roots[1], roots[0]}) == 1);
+    assert(campaign.carry(roots) == 1);
+    assert(campaign.carry({roots[0]}) < 0);
+    mission.anchor = Giant.id;
+    assert(campaign.carry(roots) < 0);
+    mission.anchor = Knight.id;
     mission.card = Fireball.id;
-    assert(campaign.execute(roots, {}) < 0);
+    assert(campaign.carry(roots) < 0);
     mission.card = HogRider.id;
     mission.reserve = 10.;
-    assert(campaign.execute(roots, {}) < 0);
+    probe.race.bank = 4.;
+    assert(campaign.carry(roots) < 0);
+    mission.phase = plans::Phase::save;
+    mission.reserve = 4.;
+    mission.due = planned.tick + 5;
+    assert(campaign.carry(roots) == 0);
+    planned.tick += 5;
+    assert(campaign.carry(roots) < 0);
+    probe.waiting.first[1] = 2.75;
+    assert(campaign.choose(roots) == 0 && mission.phase == plans::Phase::free);
+
+    // Start only when both orders fit the exchange. An upcoming card
+    // can join the formation, but it cannot be the opening play.
+    using Held = plans::Campaign::CardInHand;
+    Held giant{&Giant, &Giant.stats, 5., 1};
+    Held yard{&Graveyard, &Graveyard.stats, 5., -1};
+    probe.race.clock.elapsed = 60.;
+    probe.race.bank = 6.;
+    assert(!campaign.compose(giant, yard, 0));
+    probe.race.bank = 8.;
+    auto save = campaign.compose(giant, yard, 0);
+    assert(save && save->first.time > 0. && save->second.time <= save->latest);
+    assert(probe.race.bank + probe.race.clock.earn(save->second.time) >= 10.);
+    probe.race.bank = 10.;
+    auto launch = campaign.compose(giant, yard, 0);
+    assert(launch && !launch->first.time && launch->kind == plans::Phase::exploit);
+    giant.slot = -1;
+    assert(!campaign.compose(giant, yard, 0));
 
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.

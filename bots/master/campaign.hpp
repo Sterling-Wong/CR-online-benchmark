@@ -3,626 +3,481 @@
 
 namespace plans {
 
-// Store obligations, never a stale action, slot, entity or mask.
-enum class Phase { free, muster, cover, convert, observe, respond };
+enum class Phase { free, save, escort, protect, exploit };
 
-struct Alternative {
-    cr::Id seen = 0;
-    int side = 0;
-    cr::Id card = 0;
-    int lane = 0, due = 0;
-    double reserve = 0.;
-    bool attack = false;
-};
-
+// The target and deployment window survive the order delay, but all
+// actual orders are drawn from the latest legal action mask.
 struct Mission {
     Phase phase = Phase::free;
-    cr::Id card = 0;
-    int lane = 0, due = 0, expires = 0, revealed = 0;
-    int lead = 0;
+    cr::Id card = 0, anchor = 0;
+    int lane = 0, due = 0, expires = 0, lead = 0;
     double reserve = 0.;
-    std::array<Alternative,2> when{};
-    bool live(int tick, int crowns) const {
-        return phase != Phase::free && tick <= expires && lead == crowns;
-    }
-};
-
-// A clock for a sequence of purchases, not a second combat simulator.
-// Count a spell only when it is drawn and paid. Troop connections are
-// uncertain; their damage is an estimate for comparing race deadlines.
-struct Route {
-    cr::Id id = 0;
-
-    static double hit(const Card* c) {
-        if (!c || c->id == Mirror.id)
-            return 0.;
-        if (s1::remote(c->id))
-            return 650.;
-        if (c->kind == Kind::spell)
-            return c->ranked_crown_damage;
-        if (c->kind != Kind::troop && !s1::siege(c->id))
-            return 0.;
-        const auto& s = c->stats;
-        return std::clamp(s1::hit_rate(s) * std::min(3, s.count.value_or(1)) *
-                          (runner(*c) || s1::siege(c->id) ? 3. : 1.4), 160., 1450.);
-    }
-
-    explicit Route(const std::vector<const Card*>& cards) {
-        double best = 0.;
-        for (auto c : cards) {
-            if (!c || (c->kind == Kind::spell && !s1::remote(c->id)))
-                continue;
-            double potential = hit(c) / (c->base_cost + 5.);
-            if (potential > best) {
-                id = c->id;
-                best = potential;
-            }
-        }
-    }
-
-    static double travel(const Card* c) {
-        if (!c)
-            return 7.;
-        if (s1::remote(c->id))
-            return 3.5;
-        if (c->kind == Kind::spell)
-            return c->id == Poison.id ? 9.5 : c->id == Rocket.id ? 4.5 : 3.;
-        if (s1::siege(c->id))
-            return 5.;
-        return 2. + 450. / std::max(30, c->stats.move_speed.value_or(60));
-    }
-
-    struct Finish {
-        double eta, left;
-    };
-
-    Finish race(Rotation hand, double hp, double begin, double deadline) const {
-        struct Hit { double at, damage; };
-        std::array<Hit, 14> attacks{};
-        int n = 0;
-        hand.wait_until(begin);
-        const auto available = [&](int i) { return hand.hand[i].card; };
-        const double window = std::min(60., std::max(0., deadline));
-        for (int turn = 0; turn < 14 && hand.now < begin + window; ++turn) {
-            int select = -1;
-            double earliest = 1.e9;
-            for (int i = 0; i < 4; ++i) {
-                auto c = available(i);
-                const double cost = hand.hand[i].cost;
-                if (cost <= 0. || (c && c->id == Mirror.id))
-                    continue;
-                const bool win = c && hit(c) >= hp && (s1::remote(c->id) || c->id == id || c->kind == Kind::spell);
-                const double issue = Timeline{hand.clock.elapsed + hand.now}.ready(cost - hand.bank);
-                const double rank = win ? issue + travel(c) : c && c->id == id ? 30. :
-                                    c && c->ranked_crown_damage ? 40. + cost : 60. + cost;
-                if (rank < earliest) {
-                    select = i;
-                    earliest = rank;
-                }
-            }
-            if (select < 0)
-                break;
-            auto c = available(select);
-            const bool known = c && (c->id == id || c->ranked_crown_damage ||
-                                     runner(*c) || s1::siege(c->id));
-            // In incomplete cycles estimate a generic pressure window,
-            // without assigning any named card to the hidden slot.
-            const bool unknown = !c && !id && turn % 5 == 0;
-            if (unknown)
-                hand.hand[select].cost = 4.;
-            hand.play(select);
-            if (known || unknown)
-                attacks[n++] = {hand.now - 1.25 + travel(c) - begin, known ? hit(c) : 600.};
-        }
-        std::sort(attacks.begin(), attacks.begin()+n, [](auto a, auto b) {return a.at < b.at;});
-        for (int i = 0; i < n && attacks[i].at <= window; ++i) {
-            hp -= attacks[i].damage;
-            if (hp <= 0.)
-                return {attacks[i].at, 0.};
-        }
-        // When no tower falls within the window, compare the remaining
-        // HP deficit. Do not turn that extrapolation into a forced win.
-        return {window + hp / 50., hp};
+    bool live(int tick, int score) const {
+        return phase != Phase::free && expires >= tick && lead == score;
     }
 };
 
 struct Campaign {
     Search& micro;
     Mission& mission;
-    const cr::Observation& obs = micro.obs;
     const s1::Board& board = micro.board;
     const Race& race = micro.race;
+    const cr::Observation& obs = micro.obs;
     const s1::Ledger& ledger = micro.ledger;
     int lead = 0;
-    double left = .001 * obs.remaining_ms.value_or(180000);
-    int target = board.focus;
-    Route us, them;
+    int work = 0;
+    const double left = obs.remaining_ms.value_or(180000) * .001;
 
-    static std::vector<const Card*> deck(const Search& m, bool ours) {
-        std::vector<const Card*> out;
-        if (ours) {
-            for (auto id : m.obs.own_player().deck)
-                out.push_back(find(id));
-        } else {
-            for (auto [id, _] : m.ledger.seen)
-                out.push_back(find(id));
-        }
-        return out;
-    }
-
-    Campaign(Search& search, Mission& memory) : micro(search), mission(memory),
-        us(deck(search, true)), them(deck(search, false)) {
-        for (const auto& player : obs.players)
-            lead += player.owner == obs.owner ? player.crowns : -player.crowns;
+    Campaign(Search& m, Mission& state) : micro(m), mission(state) {
+        for (auto& p : obs.players)
+            lead += p.owner == obs.owner ? p.crowns : -p.crowns;
         if (!mission.live(obs.tick, lead))
             mission = {};
-        if (mission.phase == Phase::convert || mission.phase == Phase::muster)
-            target = mission.lane;
     }
 
-    // Compare the race after the exchange, with a crown lead at 180s
-    // and the lowest living tower at 300s as separate win conditions.
-    double margin(const Result& r, const Rotation& ours, const Rotation& theirs) const {
-        if (r.won)
-            return r.won * (300. - r.end);
-        const int crowns = lead + r.destroyed[0] - r.destroyed[1];
-        const double remaining = std::max(0., left - r.end);
-        const double horizon = obs.phase == "normal" && !crowns ? remaining + 120. : remaining;
-        const auto a = us.race(ours, r.live[0], r.end, horizon);
-        const auto b = them.race(theirs, std::max(1., r.live[1] - r.exposed), r.end, horizon);
-        if (obs.phase == "normal" && crowns && remaining <= 60.) {
-            const auto& chase = crowns > 0 ? b : a;
-            if (chase.left > 0.)
-                return std::copysign(130. + std::min(60., chase.left / 60.), crowns);
-        }
-        if (obs.phase == "overtime" && remaining <= 60. && a.left > 0. && b.left > 0.)
-            return (b.left - a.left) / 40.;
-        return std::clamp(b.eta - a.eta, -60., 60.) + crowns * 65.;
-    }
-
-    struct Move {
+    struct CardInHand {
         const Card* card = nullptr;
         const Stats* stats = nullptr;
         double cost = 0.;
-        Point at{};
-        double issue = 0.;
-        bool attack = false;
+        int slot = -1;
     };
 
-    struct Threat {
-        int side = -1;
-        const contact::Piece* body = nullptr;
-        double crossing = 100.;
+    struct Order {
+        CardInHand hand{};
+        Point p{};
+        double time = 0.;
+        void place(Field& f) const {
+            if (!hand.card)
+                return;
+            if (hand.card->kind == Kind::spell && !s1::remote(hand.card->id))
+                f.committed.push_back({hand.card, p, time, true});
+            else
+                contact::deploy(f, *hand.card, *hand.stats, p, hand.cost, true, time);
+        }
     };
 
-    Threat threat() const {
-        Threat result;
-        for (const auto& a : micro.initial) {
-            if (a.own || a.building || a.speed < .1 || a.hp < 800. || a.damage < 80. ||
-                a.p.y < 8. || a.p.y > 28. || (a.hp < 2000. && a.damage < 450. && !a.structures))
+    struct Script {
+        Phase kind;
+        Order first, second;
+        int lane;
+        double latest;
+    };
+
+    // Work backwards from the desired contact. A spell must cover
+    // the approach, a moving escort must arrive behind the front,
+    // and a siege needs cover before it loses the bridge.
+    std::optional<Script> compose(CardInHand a, CardInHand b, int side) const {
+        if (!a.card || !b.card || a.slot < 0 || a.card->id == b.card->id ||
+            a.card->kind == Kind::spell || s1::remote(a.card->id))
+            return {};
+        const auto* tower = board.lanes[side].enemy;
+        if (!tower || !tower->position || tower->tower_kind == "king")
+            return {};
+        const auto t = s1::position(obs, *tower->position);
+        const auto first = a.card->id, next = b.card->id;
+        const double x = s1::lane_x(side), inner = side ? -1. : 1.;
+        const bool siege = s1::siege(first);
+        const bool tank = a.stats->ranked_hitpoints.value_or(0) >= 2300 && !a.stats->flying.value_or(false);
+        const bool push = runner(*a.card) && a.card->base_cost >= 3;
+        const bool fighter = b.card->kind == Kind::troop && !s1::remote(next) &&
+                             !b.stats->buildings_only.value_or(false);
+        Point start{x, 14.5}, join{x + inner, 13.5};
+        Phase kind;
+        double gap, slack;
+        if (next == Graveyard.id && tank && !siege) {
+            kind = Phase::exploit;
+            join = {t.x - inner, t.y - 1.};
+            gap = 2.75;
+            slack = 1.5;
+        } else if (siege && fighter && b.cost <= 4.) {
+            kind = Phase::protect;
+            start = {x + inner, 14.5};
+            join = {x - inner, 14.5};
+            gap = 1.5;
+            slack = 3.;
+        } else if (push && (next == Freeze.id || next == Rage.id || next == Earthquake.id)) {
+            kind = Phase::exploit;
+            const double speed = std::max(.75, a.stats->move_speed.value_or(60) / 50.);
+            const double contact = 2. + std::max(1., t.y - start.y - 3.) / speed;
+            const bool pull = next == Earthquake.id;
+            gap = pull ? 1.5 : std::max(1.5, .25 * std::floor(4. * (contact - 2.75)));
+            slack = 1.75;
+            join = {x + inner * (pull ? 2. : 1.), t.y - (next == Rage.id ? 3. : 2.)};
+        } else if ((push || tank) && a.card->base_cost >= 4 && fighter &&
+                   (b.stats->targets_air.value_or(false) || b.stats->splash.value_or(false)) &&
+                   a.stats->move_speed.value_or(60) <= 60) {
+            kind = Phase::escort;
+            const bool heavy = a.card->base_cost >= 6;
+            if (heavy)
+                start = {x, 5.5};
+            gap = heavy ? 7.5 : 1.75;
+            slack = heavy ? 4. : 2.;
+        } else if (runner(*b.card) && b.stats->move_speed.value_or(0) >= 80 &&
+                   a.card->base_cost <= 3 && a.card->kind == Kind::troop && !s1::remote(next) &&
+                   (a.stats->ranked_hitpoints.value_or(0) >= 850 || a.stats->splash.value_or(false))) {
+            kind = Phase::escort;
+            gap = 1.25;
+            slack = 1.;
+            join = {x,14.5};
+        } else if (fighter && b.stats->ranked_hitpoints.value_or(0) > 1800 &&
+                   first == Balloon.id && b.stats->move_speed.value_or(60) >= 90) {
+            kind = Phase::escort;
+            gap = 1.25;
+            slack = 1.;
+        } else {
+            return {};
+        }
+        double begin = std::max(race.clock.ready(a.cost - race.bank),
+                                race.clock.ready(a.cost + b.cost - race.bank) - gap - slack);
+        begin = std::max(0., begin);
+        if (begin > 3.5)
+            return {};
+        const double available = std::min(10., race.bank + race.clock.earn(begin)) - a.cost;
+        const double second = std::max(gap, Timeline{race.clock.elapsed + begin}.ready(b.cost - available));
+        if (second > gap + slack || begin + second + 2. >= left)
+            return {};
+        return Script{kind, {a, start, begin}, {b, join, begin + second}, side, begin + gap + slack};
+    }
+
+    std::array<CardInHand, 5> hand() const {
+        std::array<CardInHand, 5> result{};
+        for (int i = 0; i < 4; ++i) {
+            const auto& p = obs.placements[i];
+            if (!p)
                 continue;
-            const double at = a.ready + std::max(0., a.p.y - 14.) / a.speed;
-            if (at < result.crossing)
-                result = {int(a.p.x >= 9.), &a, at};
+            const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+            const auto* c = find(id);
+            if (!c || c->id == Mirror.id || p->visible_card_id == Mirror.id)
+                continue;
+            const auto* s = find_stats(id, p->form_code.value_or(0));
+            result[i] = {c, s ? s : &c->stats, p->effective_cost.value_or(c->base_cost), i};
+        }
+        const auto* c = race.preview;
+        if (c && c->id != Mirror.id)
+            result[4] = {c, &c->stats, double(c->base_cost), -1};
+        return result;
+    }
+
+    struct Estimate {
+        Result open{};
+        double no_reply = 0., contested = 0., loss = 0.;
+        bool fatal = false;
+    };
+
+    // Evaluate a coordinated attack and the decision not to invest on
+    // the same clock. A guard on the first unit can also stop the second.
+    Estimate test(const Order& a, const Order& b, int steps) {
+        auto f = micro.initial;
+        a.place(f);
+        b.place(f);
+        const double cost = a.hand.cost + b.hand.cost;
+        ++work;
+        const auto r = contact::project(f, obs, steps);
+        const double base = micro.value(r, cost);
+        Estimate result{r, base, base, r.loss[1]+r.exposed, r.won < 0};
+        const double rate = s1::beam::regen(board);
+        auto check = [&](const auto& guard) {
+            auto defended = f;
+            guard.add(defended);
+            ++work;
+            const auto hit = contact::project(defended, obs, steps);
+            result.contested = std::min(result.contested, micro.value(hit, cost, guard.card->base_cost));
+            result.loss = std::max(result.loss, hit.loss[1] + hit.exposed);
+            result.fatal |= hit.won < 0;
+        };
+        if (auto guard = contact::intercept(f, r, micro.model, rate)) {
+            check(*guard);
+            if (auto other = contact::intercept(f, r, micro.model, rate, guard->card))
+                check(*other);
+        }
+        const auto& drop = f.drops[r.objective.x >= 9.];
+        if (drop.card) {
+            auto spell = s1::initiative::answers(ledger, *drop.card, drop.card->stats,
+                                                 drop.center, rate, drop.reveal)[1];
+            if (spell.card) {
+                s1::initiative::meet_drop(spell, drop);
+                check(spell);
+            }
         }
         return result;
     }
 
-    // Build the second order from the hand that will exist after the
-    // first order clears. The preview is never available after waiting.
-    Move continuation(const Option& first, const Threat& danger, bool attack, int side) const {
-        Move best;
-        double strength = 0.;
-        auto offer = [&](const Card* c, const Stats* stats, double cost) {
-            if (!c || !stats || c->id == Mirror.id || c->id == ElixirCollector.id ||
-                (first.card && c->id == first.card->id))
-                return;
-            const auto& s = *stats;
-            double when = std::max(first.card ? 1.25 : .5, race.clock.ready(first.cost + cost - race.bank));
-            double power = 0.;
-            const double x = s1::lane_x(side);
-            Point p{x, 14.5};
-            if (attack) {
-                if (!runner(*c) && !s1::siege(c->id) && c->id != us.id)
-                    return;
-                if (s1::remote(c->id)) {
-                    const auto* t = board.lanes[side].enemy;
-                    if (!t || !t->position)
-                        return;
-                    const auto q = s1::position(obs,*t->position);
-                    p = {q.x + (side ? 1. : -1.), q.y};
-                }
-                power = (c->id == us.id ? 2. : 1.) / (1. + when);
-                if (first.card && first.p.y < 11.)
-                    when = std::max(when, 3.);
-            } else {
-                const auto* foe = danger.body;
-                const bool building = c->kind == Kind::building;
-                if (!foe || c->kind == Kind::spell || s1::remote(c->id) ||
-                    (!building && s.buildings_only.value_or(false)) ||
-                    (foe->air && !s.targets_air.value_or(false) && !(building && foe->structures)))
-                    return;
-                const double impact = foe->air && !s.targets_air.value_or(false) ? 0. :
-                    s1::hit_rate(s) * std::min(4, s.count.value_or(1));
-                power = (impact + (building && foe->structures ? 350. : 0.) +
-                         std::min(180., .06 * s.ranked_hitpoints.value_or(0))) / (cost + 1.);
-                if (building)
-                    p = {side ? 10.5 : 7.5, 10.5};
-                else
-                    p = {x + (side ? -1. : 1.), s.range.value_or(0) >= 3500 ? 8.5 : 11.5};
-                const double close = danger.crossing - (building ? 1. : 1.75);
-                if (when > std::max(1.5, close + 1.5))
-                    return;
-                when = std::max(when, .25 * std::floor(4. * close));
-            }
-            if (when <= (attack ? 4.5 : 7.) && power > strength) {
-                best = {c, stats, cost, p, when, attack};
-                strength = power;
-            }
-        };
-        for (int i = 0; i < cr::hand_size; ++i) {
-            const auto& p = obs.placements[i];
-            if (!p || i == detail::slot_of(first))
-                continue;
-            const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
-            if (const auto* c = find(id)) {
-                const auto* s = find_stats(id, p->form_code.value_or(0));
-                offer(c, s ? s : &c->stats, p->effective_cost.value_or(c->base_cost));
-            }
-        }
-        if (first.card && race.preview)
-            offer(race.preview, &race.preview->stats, race.preview->base_cost);
-        return best;
-    }
-
-    struct Response {
-        const Card* card = nullptr;
-        Point p{};
-        double at = 0.;
-        bool raid = false;
-    };
-
-    struct Branch {
-        Move reply{};
-        double eta = -1.e9;
-        bool saved = false;
-        double damage = 0.;
-    };
-
-    struct Policy {
-        int root = 0;
-        Branch quiet{};
-        std::array<Alternative, 2> when{};
-        double floor = 1.e9;
-        bool safe = true;
-        bool prepared() const {
-            return quiet.reply.card || std::ranges::any_of(when, [](const auto& x) {return x.card != 0;});
-        }
-        int count = 0;
-    };
-
-    // A hypothetical play gets exactly the issue time paid by this
-    // hand. A guard standing in for an unseen slot is never our draw.
-    static bool spend(Rotation& hand, const Card* card, double time, double cost, bool proxy = false) {
-        if (time < hand.now - 1.e-6)
-            return false;
-        hand.wait_until(time);
-        if (hand.bank + 1.e-6 < cost)
-            return false;
-        if (card)
-            for (int i = 0; i < 4; ++i)
-                if (hand.hand[i].card && hand.hand[i].card->id == card->id) {
-                    hand.hand[i].cost = cost;
-                    hand.play(i);
-                    return true;
-                }
-        if (card && !proxy)
-            return false;
-        hand.bank = std::max(0., hand.bank - cost);
-        return true;
-    }
-
-    Result project(const Field& f) {
-        ++micro.work;
-        return contact::project(f, obs, 70);
-    }
-
-    // An opponent who is free to move can already be aiming at our
-    // vulnerable tower. They cannot see the order we have yet to issue.
-    Response raid() const {
-        if (!race.threat || race.their_order > 2.5)
+    static Order order(const Option& a) {
+        if (!a.card)
             return {};
-        const auto hp = [&](int side) {
-            const auto* t = board.lanes[side].own;
-            return t ? t->hitpoints.value_or(5000) : 5000;
-        };
-        const int side = hp(1) < hp(0);
-        const auto* t = board.lanes[side].own;
-        Point p{s1::lane_x(side), 17.5};
-        if (s1::remote(race.threat->id) && t && t->position) {
-            const auto q = s1::position(obs, *t->position);
-            p = {q.x, q.y};
-        }
-        return {race.threat, p, std::max(.25, race.their_order), true};
+        return {{a.card, a.stats, a.cost, detail::slot_of(a)}, a.p, 0.};
     }
 
-    // A reply to a newly visible deployment must wait for the reveal.
-    // A pre-existing guard or a decision to do nothing is also allowed.
-    Branch branch(const Option& root, const Field& start, const Result& before, const Response& other,
-                  const Threat& danger, double limit, int conceded) {
-        auto ours = Rotation::ours(race);
-        auto theirs = Rotation::theirs(race);
-        if (!spend(ours, root.card, 0., root.cost))
-            return {};
-        if (other.card && !spend(theirs, other.card, other.at, other.card->base_cost,
-                                 !ledger.seen.contains(other.card->id)))
-            return {};
-        auto quote = [&](const Result& r, const Rotation& us, const Rotation& foe, Move m) {
-            const double damage = r.loss[1] + r.exposed;
-            const bool saved = r.won > 0 || (r.won == 0 && r.destroyed[1] <= conceded && damage <= limit);
-            return Branch{m, margin(r, us, foe), saved, damage};
-        };
-        Branch best = quote(before, ours, theirs, {});
-        const double reveal = other.card ? other.at + 1.25 : 0.;
-        auto try_move = [&](Move m) {
-            if (!m.card || micro.expired())
-                return;
-            m.issue = std::max(m.issue, reveal);
-            if (m.issue > (m.attack ? 5. : 7.) || m.issue + 1. >= before.end)
-                return;
-            auto hand = ours;
-            if (!spend(hand, m.card, m.issue, m.cost))
-                return;
-            auto f = start;
-            if (m.card->kind == Kind::spell && !s1::remote(m.card->id))
-                f.committed.push_back({m.card, m.at, m.issue, true});
-            else
-                contact::deploy(f, *m.card, *m.stats, m.at, m.cost, true, m.issue);
-
-            const auto forecast = project(f);
-            auto candidate = quote(forecast, hand, theirs, m);
-            if (!m.attack && candidate.saved == best.saved && candidate.damage + 180. > before.loss[1] + before.exposed)
-                return;
-            // Silence before the second order is not a promise to
-            // ignore it. Test the later intercept with unspent funds.
-            if (m.attack && !other.card) {
-                auto guard = contact::intercept(f, forecast, micro.model, s1::beam::regen(board));
-                if (guard) {
-                    guard->delay = std::max(guard->delay, m.issue + 1.25);
-                    auto defense = theirs;
-                    guard->delay = std::max(guard->delay, race.clock.ready(guard->card->base_cost - theirs.bank));
-                    if (!spend(defense, guard->card, guard->delay, guard->card->base_cost,
-                               !ledger.seen.contains(guard->card->id)))
-                        return;
-                    guard->add(f);
-                    const auto covered = quote(project(f), hand, defense, m);
-                    candidate.saved &= covered.saved;
-                    candidate.eta = std::min(candidate.eta, covered.eta);
-                }
-            }
-            if (candidate.saved != best.saved ? candidate.saved : candidate.eta > best.eta + 1.)
-                best = candidate;
-        };
-        if (other.raid) {
-            const s1::Candidate played{root.action, root.card, root.stats, {root.p.x, root.p.y}, 0., root.cost};
-            const s1::beam::Reply rush{other.card, {other.p.x, other.p.y}};
-            if (const auto guard = s1::beam::response_to(board, root.card ? &played : nullptr, rush,
-                                      race.bank - root.cost + race.clock.earn(reveal + 1.))) {
-                const auto when = race.clock.ready(root.cost + guard->cost - race.bank);
-                try_move({guard->card, guard->stats, guard->cost, {guard->point.x, guard->point.y}, when, false});
-            }
-        }
-        if (danger.body)
-            try_move(continuation(root, danger, false, danger.side));
-        if (aim != Aim::hold_lead && (root.card || other.card || !danger.body)) {
-            const int side = other.card && !other.raid && board.lanes[1-target].support > 1. ?
-                             1 - target : target;
-            auto attack = continuation(root, danger, true, side);
-            if (other.card || root.card || attack.issue > .5)
-                try_move(attack);
-        }
-        return best;
-    }
-
-    std::optional<Policy> policy(int index, const Threat& danger, double limit, int conceded) {
-        const auto& first = micro.options[index];
-        auto field = micro.initial;
-        micro.add(field, first);
-        const auto open = project(field);
-        Policy plan;
-        plan.root = index;
-        plan.quiet = branch(first, field, open, {}, danger, limit, conceded);
-        plan.floor = plan.quiet.eta;
-        plan.safe = plan.quiet.saved;
-        auto respond = [&](Response play) {
-            if (!play.card || micro.expired())
-                return;
-            play.at = std::max(play.at, race.clock.ready(play.card->base_cost - ledger.upper));
-            if (play.at + 1. > open.end)
-                return;
-            auto f = field;
-            contact::deploy(f, *play.card, play.card->stats, play.p, play.card->base_cost, false, play.at);
-            auto r = project(f);
-            const auto reply = branch(first, f, r, play, danger, limit, conceded);
-            const auto& m = reply.reply;
-            const auto due = obs.tick + int(m.issue * 20.);
-            plan.when[plan.count++] = {play.card->id, int(play.p.x >= 9.), m.card ? m.card->id : 0,
-                                       int(m.at.x >= 9.), due, m.cost, m.attack};
-            plan.floor = std::min(plan.floor, reply.eta);
-            plan.safe &= reply.saved;
-        };
-        respond(raid());
-        if (auto guard = contact::intercept(field, open, micro.model, s1::beam::regen(board)))
-            respond({guard->card, guard->p, guard->delay, false});
-        if (micro.expired())
-            return std::nullopt;
-        return plan;
-    }
-
-    // A commitment survives across observations, but the tactical layer
-    // can revoke it on a new threat, an intercepted push or a missed draw.
-    int execute(const std::vector<Evaluation>& bids, const Threat& danger) {
-        if (mission.phase == Phase::free)
-            return -1;
-        if (ledger.plays != mission.revealed) {
-            if (ledger.plays != mission.revealed + 1)
-                return -1;
-            const auto hit = std::ranges::find_if(mission.when, [&](const auto& alt) {
-                if (!alt.seen || !alt.card || alt.side != ledger.last_side)
-                    return false;
-                const auto it = std::ranges::find_if(ledger.seen, [&](const auto& m) {
-                    return m.second == ledger.plays;
-                });
-                if (it == ledger.seen.end())
-                    return false;
-                if (it->first == alt.seen)
-                    return true;
-                // A different defender of the same role still closes
-                // the lane. Validate the actual board before following.
-                const auto* a = find(alt.seen);
-                const auto* b = find(it->first);
-                return a && b && a->kind == b->kind && runner(*a) == runner(*b) &&
-                       s1::remote(a->id) == s1::remote(b->id) &&
-                       a->stats.flying.value_or(false) == b->stats.flying.value_or(false);
-            });
-            if (hit == mission.when.end() || obs.tick > hit->due + 15)
-                return -1;
-            mission = {hit->attack ? Phase::convert : Phase::respond, hit->card, hit->lane,
-                       hit->due, hit->due + 15, ledger.plays, lead, hit->reserve};
-        }
-        if (mission.phase == Phase::observe)
-            return !bids.front().index ? 0 : -1;
-        const bool push = mission.phase == Phase::convert || mission.phase == Phase::muster;
-        if (push && (micro.waiting.loss[1] > 300. || micro.waiting.exposed > 300.))
-            return -1;
-        if (mission.phase == Phase::cover && (!danger.body || danger.side != mission.lane))
-            return -1;
-        // A booked deployment is conditional. Waiting must still leave a
-        // legal card in hand and enough income to release before expiry.
-        const double remaining = .05 * (mission.due - obs.tick);
-        if (std::ranges::find(obs.own_player().hand, mission.card) == obs.own_player().hand.end() ||
-            race.clock.ready(mission.reserve - race.bank) > std::max(0., remaining) + .25)
-            return -1;
-        if (remaining > 0. && micro.waiting.first[1] > remaining + 2.25 && race.bank < 9.8 &&
-            micro.waiting.exposed <= bids.front().open.exposed + 200.)
-            return 0;
+    // Rendezvous are proposals. Find the nearest real deployment of
+    // the requested card from this turn, including its actual form.
+    const Evaluation* locate(const std::vector<Evaluation>& bids, const Order& wanted, double radius) const {
+        const Evaluation* best = nullptr;
+        double distance = radius * radius;
         for (const auto& e : bids) {
             const auto& a = micro.options[e.index];
-            if (!a.card || a.card->id != mission.card || int(a.p.x >= 9.) != mission.lane ||
-                e.losing_race || e.open.won < 0 || e.open.destroyed[1] > bids[0].open.destroyed[1])
+            if (!a.card || a.card->id != wanted.hand.card->id || e.losing_race || e.open.won < 0 ||
+                detail::lane(a.p) != detail::lane(wanted.p))
                 continue;
-            if (push && a.p.y < 12.)
-                continue;
-            if (push && e.exchange < bids[0].exchange - 550.)
-                continue;
-            if (!push && (a.p.y > 14. || e.open.loss[1] + e.open.exposed >
-                          bids[0].open.loss[1] + bids[0].open.exposed + 120.))
-                continue;
-            return e.index;
+            const double d = a.p.gap2(wanted.p);
+            if (d < distance) {
+                distance = d;
+                best = &e;
+            }
         }
-        return -1;
+        return best;
     }
 
-    enum class Aim { hold_lead, break_through, counter, build, race };
-    Aim aim = Aim::build;
-    void plan() {
-        const auto incoming = threat();
-        if (lead > 0 && left < 45.)
-            aim = Aim::hold_lead;
-        else if (lead < 0 && left < 45.)
-            aim = Aim::race;
-        else if (incoming.body || board.lanes[0].danger + board.lanes[1].danger > 1.)
-            aim = Aim::counter;
-        else if (board.lanes[target].support >= 1. || ledger.estimate() < 2.)
-            aim = Aim::break_through;
+    bool emergency(const Evaluation& local) const {
+        if (micro.waiting.first[1] < 3. || micro.finish || micro.screen || local.open.won || micro.waiting.won ||
+            micro.initial.size() > 24 || micro.waiting.destroyed[1] || left < 8. ||
+            (lead > 0 && left < 20.) || local.losing_race)
+            return true;
+        if (micro.waiting.loss[1] + micro.waiting.exposed > local.open.loss[1] + local.open.exposed + 220.)
+            return true;
+        return micro.options[local.index].intent == Intent::ability;
+    }
+
+    int carry(const std::vector<Evaluation>& bids) {
+        const auto& local = bids[0];
+        const auto& a = micro.options[local.index];
+        const int side = mission.lane;
+        const auto& lane = board.lanes[side];
+        const auto& far = board.lanes[1-side];
+        if (s1::Board::residual(far) > 1. || !lane.enemy || lane.enemy->tower_kind == "king" ||
+            race.bank + race.clock.earn(.05*(mission.expires-obs.tick)) < mission.reserve)
+            return -1;
+        if (mission.phase == Phase::save) {
+            if (obs.tick >= mission.due || lane.danger > 1. || far.danger > 1. ||
+                !std::ranges::count(obs.own_player().hand, mission.card))
+                return -1;
+            return 0;
+        }
+        const auto* anchor = find(mission.anchor);
+        const auto* planned = find(mission.card);
+        if (!anchor || !planned)
+            return -1;
+        // A fresh placement or evolution may have changed both its
+        // effective form and its available landing point.
+        const auto items = hand();
+        const auto it = std::ranges::find_if(items, [&](const auto& h) {
+            return h.slot >= 0 && h.card && h.card->id == mission.card;
+        });
+        if (it == items.end())
+            return -1;
+        const s1::Unit* front = nullptr;
+        for (const auto& u : board.units) {
+            if (u.entity->owner != obs.owner || s1::lane(u.point) != side ||
+                anchor->stats.unit.empty() || !u.entity->name.starts_with(anchor->stats.unit))
+                continue;
+            if (!front || u.point.y > front->point.y)
+                front = &u;
+        }
+        if (!front || front->health < 200.)
+            return -1;
+        const auto t = s1::position(obs, *lane.enemy->position);
+        const double x = s1::lane_x(side), inner = side ? -1. : 1.;
+        const auto id = planned->id;
+        bool ready = obs.tick >= mission.due;
+        Point aim{x + inner, 13.5};
+        if (mission.phase == Phase::exploit) {
+            if (id == Graveyard.id)
+                aim = {t.x - inner, t.y - 1.};
+            else if (id == Earthquake.id)
+                aim = {x + inner*2., t.y - 2.};
+            else {
+                aim = {x + inner, t.y - (id == Rage.id ? 3. : 2.)};
+                ready &= front->point.y >= 18.;
+            }
+        } else if (mission.phase == Phase::protect) {
+            ready = lane.threat || lane.attack >= .75;
+            aim = {x - inner, 14.5};
+        } else if (front->point.y < 11. && !lane.threat) {
+            ready = false;
+        }
+        if (!ready || race.bank < it->cost) {
+            if (!a.card || (race.bank < 9.75 && micro.waiting.first[1] >= 4. &&
+                (a.card->id == id || race.bank - a.cost + race.clock.earn(
+                    .05 * std::max(0, mission.due - obs.tick)) < it->cost)))
+                return 0;
+            return -1;
+        }
+        const Order wanted{*it, aim, 0.};
+        const auto* bid = locate(bids, wanted, 3.);
+        if (!bid || bid->open.loss[1] > local.open.loss[1] + 200.)
+            return -1;
+        if (bid->index == local.index)
+            return bid->index;
+        const auto& chosen = micro.options[bid->index];
+        const auto play = test(order(chosen), {}, 56);
+        const auto pass = test({}, {}, 56);
+        if (play.fatal || play.contested <= pass.contested || play.open.loss[0] <= pass.open.loss[0])
+            return -1;
+        return bid->index;
+    }
+
+    // A defender from the previous exchange can substitute for a new
+    // lead. Plan around its actual position rather than paying twice.
+    int regroup(const std::vector<Evaluation>& bids, const std::array<CardInHand,5>& cards) {
+        const auto& local = bids.front();
+        const auto& best = micro.options[local.index];
+        std::optional<Estimate> hold, base;
+        int result = -1;
+        double gain = 0.;
+        for (int side : {board.focus, 1-board.focus}) {
+            if (s1::Board::residual(board.lanes[1-side]) > .75)
+                continue;
+            for (const auto& u : board.units) {
+                if (u.entity->owner != obs.owner || !u.stats || s1::lane(u.point) != side ||
+                    u.point.y < 9. || u.point.y > 25. || u.health < 450.)
+                    continue;
+                const Card* anchor = nullptr;
+                for (auto id : obs.own_player().deck) {
+                    const auto* c = find(id);
+                    if (c && !c->stats.unit.empty() && u.entity->name.starts_with(c->stats.unit))
+                        anchor = c;
+                }
+                if (!anchor || s1::remote(anchor->id))
+                    continue;
+                const bool siege = s1::siege(anchor->id);
+                if (siege && !board.lanes[side].threat && board.lanes[side].attack < 1.)
+                    continue;
+                for (auto b : cards) {
+                    if (work >= 19 || Timer::now() >= micro.stop)
+                        return result;
+                    if (!b.card || b.slot < 0)
+                        continue;
+                    auto task = compose({anchor,u.stats,0.,0}, b, side);
+                    if (!task)
+                        continue;
+                    const auto id = b.card->id;
+                    const bool slow = runner(*anchor) && u.stats->move_speed.value_or(60) <= 60;
+                    const double trigger = siege ? 0. : id == Freeze.id || id == Rage.id ? 18. :
+                                           id == Graveyard.id ? 15. : slow ? 11.5 : 13.;
+                    const auto eta = std::max(0., (trigger - u.point.y) * 50. /
+                                              std::max(30, u.stats->move_speed.value_or(60)));
+                    double delay = std::max(.25 * std::ceil(eta * 4.), race.clock.ready(b.cost - race.bank));
+                    if (delay > 3.5 || (delay > 0. && (race.bank >= 9.7 ||
+                        (best.card && race.bank - best.cost + race.clock.earn(delay) >= b.cost))))
+                        continue;
+                    auto join = task->second;
+                    const Evaluation* live = nullptr;
+                    if (delay == 0.) {
+                        live = locate(bids, join, 3.);
+                        if (!live)
+                            continue;
+                        join = order(micro.options[live->index]);
+                    } else {
+                        join.time = delay;
+                    }
+                    if (!hold) {
+                        hold = test({}, {}, 62);
+                        base = best.card ? test(order(best), {}, 62) : *hold;
+                    }
+                    const auto combined = test({}, join, 62);
+                    if (combined.fatal || combined.loss > base->loss + 150. ||
+                        combined.open.loss[0] < hold->open.loss[0] + 180. ||
+                        combined.no_reply < base->no_reply)
+                        continue;
+                    const double advantage = combined.contested - std::max(hold->contested, base->contested);
+                    if (advantage > gain + 100.) {
+                        gain = advantage;
+                        result = live ? live->index : 0;
+                        mission = {};
+                        if (!live) {
+                            const int due = obs.tick + int(20. * delay);
+                            mission = {task->kind, id, anchor->id, side, due, due+25, lead, b.cost};
+                        }
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     int choose(const std::vector<Evaluation>& bids) {
-        const auto& local = bids.front();
-        if (micro.finish || micro.screen || local.open.won || micro.waiting.won ||
-            left < 10. || obs.own_player().deck.size() != 8) {
+        const auto& best = bids.front();
+        if (emergency(best)) {
             mission = {};
-            return local.index;
+            return best.index;
         }
-        const auto danger = threat();
-        const int follow = execute(bids, danger);
-        if (follow >= 0) {
-            if (follow)
-                mission = {};
-            return follow;
+        if (mission.phase != Phase::free) {
+            const int due = carry(bids);
+            if (due >= 0) {
+                if (due)
+                    mission = {};
+                return due;
+            }
+            mission = {};
         }
-        mission = {};
-        target = board.focus;
-        if (micro.initial.size() > 24 || micro.expired() || micro.waiting.first[1] < 2.)
-            return local.index;
-
-        const bool behind = lead < 0 || (!lead && micro.waiting.low[1] + 700. < micro.waiting.low[0]);
-        const bool protect = aim == Aim::hold_lead;
-        const bool exchange = aim == Aim::counter || danger.body || micro.waiting.loss[1] >= 300.;
-        const bool support = board.lanes[target].support >= 1.;
-        if (!exchange && !support && race.bank < 5. && !behind && aim != Aim::break_through)
-            return local.index;
-
-        // Keep one implementation of each first card and a separate
-        // hold plan. The tactical order breaks ties between placements.
-        std::vector<int> starts{local.index};
-        if (local.index)
-            starts.push_back(0);
-        for (const auto& e : bids) {
-            const auto& a = micro.options[e.index];
-            if (e.losing_race || !a.card || e.open.won < 0 || e.open.destroyed[1] > local.open.destroyed[1])
-                continue;
-            if (std::ranges::any_of(starts, [&](int i) {
-                    const auto& b = micro.options[i];
-                    return a.card == b.card && a.intent == b.intent && detail::lane(a.p) == detail::lane(b.p);
-                }))
-                continue;
-            if (exchange && e.open.loss[1] > local.open.loss[1] + 600. && a.intent != Intent::guard)
-                continue;
-            starts.push_back(e.index);
-            if (starts.size() == 7)
+        if (race.bank < 2. || micro.expired())
+            return best.index;
+        const auto cards = hand();
+        int continuing = regroup(bids, cards);
+        if (continuing >= 0)
+            return continuing;
+        std::vector<Script> plans;
+        for (auto a : cards)
+            for (auto b : cards)
+                for (int side : {board.focus,1-board.focus})
+                    if (auto script = compose(a, b, side))
+                        plans.push_back(*script);
+        if (plans.empty() || Timer::now() >= micro.stop)
+            return best.index;
+        std::ranges::stable_sort(plans, {}, [&](const auto& p) {
+            return 2. * (p.lane != board.focus) + p.first.time + .15 * p.second.time;
+        });
+        const auto& local = micro.options[best.index];
+        const auto idle = test({}, {}, 75);
+        const auto reference = local.card ? test(order(local), {}, 75) : idle;
+        int result = best.index;
+        double value = 200.;
+        for (auto plan : plans) {
+            if (work >= 32 || Timer::now() >= micro.stop)
                 break;
-        }
-        // Retain the immediate rescue unless a competing route also
-        // saves the tower. Selling chip is allowed within the margin.
-        const double limit = local.open.loss[1] + local.open.exposed + (behind ? 700. : protect ? 120. : 380.);
-        if (micro.options[local.index].intent == Intent::ability)
-            return local.index;
-        auto best = policy(local.index, danger, limit, local.open.destroyed[1]);
-        if (!best)
-            return local.index;
-        const auto reference = *best;
-        for (int i : starts) {
-            if (i == local.index || micro.expired())
+            const auto& far = board.lanes[1-plan.lane];
+            if (s1::Board::residual(far) > 1.)
                 continue;
-            auto path = policy(i, danger, limit, local.open.destroyed[1]);
-            if (!path || !path->safe)
+            const auto* root = locate(bids, plan.first, 3.);
+            if ((!plan.first.time || race.bank >= plan.first.hand.cost) && !root)
                 continue;
-            // Change a sound local exchange only if its replacement
-            // survives both refusal and the most dangerous contest.
-            if (reference.safe && (path->quiet.eta < reference.quiet.eta ||
-                (!path->prepared() && !reference.prepared() && !protect && aim != Aim::race)))
+            if (plan.first.time > 0. && (board.lanes[plan.lane].danger > .5 || far.danger > .5 ||
+                race.bank >= 9.75 || micro.waiting.loss[1] > 0.))
                 continue;
-            if (!best->safe || path->floor > best->floor + 2. ||
-                (behind && path->floor >= best->floor && path->quiet.eta > best->quiet.eta + 5.))
-                best = path;
+            if (root)
+                plan.first.p = micro.options[root->index].p;
+            if (race.threat && race.their_order <= 1. && plan.first.hand.cost > race.bank - 2. &&
+                !board.lanes[plan.lane].support)
+                continue;
+            const int steps = plan.second.time > 6. ? 135 : 75;
+            const auto pair = test(plan.first, plan.second, steps);
+            if (pair.fatal || pair.open.loss[0] < 500.)
+                continue;
+            const auto single = test(plan.first, {}, steps);
+            if (pair.contested <= single.contested)
+                continue;
+            const auto base = steps == 75 ? reference : test(order(local), {}, steps);
+            if (pair.loss > base.loss + 200.)
+                continue;
+            const auto waiting = steps == 75 ? idle : test({}, {}, steps);
+            const double gain = pair.contested - std::max(base.contested, waiting.contested);
+            if (gain <= value || pair.no_reply < waiting.no_reply)
+                continue;
+            value = gain;
+            if (plan.first.time > 0.) {
+                result = 0;
+                const int due = obs.tick + int(plan.first.time * 20.);
+                mission = {Phase::save, plan.first.hand.card->id, 0, plan.lane, due, due, lead, plan.first.hand.cost};
+            } else {
+                result = root->index;
+                mission = {plan.kind, plan.second.hand.card->id, plan.first.hand.card->id, plan.lane,
+                           obs.tick + int(20.*plan.second.time), obs.tick + int(20.*plan.latest) + 10,
+                           lead, plan.second.hand.cost};
+            }
         }
-        if (!best->safe)
-            return local.index;
-        const auto& next = best->quiet.reply;
-        if (next.card) {
-            const int due = obs.tick + int(20. * next.issue);
-            const auto phase = next.attack ? (best->root ? Phase::convert : Phase::muster) : Phase::cover;
-            mission = {phase, next.card->id, int(next.at.x >= 9.), due, due + 20, ledger.plays, lead, next.cost};
-        } else if (best->prepared()) {
-            mission = {Phase::observe, 0, target, obs.tick + 80, obs.tick + 80, ledger.plays, lead, 0.};
-        }
-        mission.when = best->when;
-        return best->root;
+        return result;
     }
 
     cr::Action decide() {
-        plan();
         auto bids = micro.analyze();
         const auto selected = choose(bids);
         return micro.options[selected].action;
