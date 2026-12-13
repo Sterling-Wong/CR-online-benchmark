@@ -73,6 +73,19 @@ struct Race {
         // fast melee unit can still break through the opposite bridge.
         // Its actual damage and distraction are decided on the board.
         if (threat && their_order <= 2.5) return;
+        // A cycled siege building can lock onto a tower from the
+        // opponent's bank. It has no walking speed, so test its
+        // deployment and actual line of fire in the counter branch.
+        for (const auto& [id,last] : m.seen) {
+            if (!s1::siege(id) || m.plays-last < 4) continue;
+            const auto* c = find(id);
+            const double issue = clock.ready(c->base_cost-m.upper);
+            if (issue <= 1.5) {
+                threat = c;
+                their_order = issue;
+                return;
+            }
+        }
         double best = 0.;
         for (const auto& [id,last] : m.seen) {
             const auto* c = find(id);

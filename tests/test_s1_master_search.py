@@ -1117,6 +1117,26 @@ cr::Action decide(const cr::Observation& obs) {
     const std::vector<plans::Option> pass{
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
+    {
+        Ledger siege;
+        siege.seen[Xbow.id] = 1;
+        siege.plays = 4;
+        siege.upper = siege.lower = 6.;
+        assert(!plans::Race(bare,siege).threat);
+        siege.plays = 5;
+        plans::Search siege_test{exposed,bare,siege,field,pass,plans::Timer::time_point::max(),{},{}};
+        assert(siege_test.race.threat == find(Xbow.id));
+        for (int side : {0,1}) {
+            auto f = field;
+            contact::deploy(f,Xbow,Xbow.stats,siege_test.launch(Xbow,side),6.,false,.25);
+            assert(contact::project(f,bare,plans::Search::horizon).loss[1] > 100.);
+        }
+        siege.upper = siege.lower = 3.;
+        assert(!plans::Race(bare,siege).threat);
+        siege.seen[HogRider.id] = 1;
+        siege.upper = siege.lower = 6.;
+        assert(plans::Race(bare,siege).threat == find(HogRider.id));
+    }
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
     {
         auto duel = bare;
