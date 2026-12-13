@@ -64,6 +64,16 @@ inline double radius(std::string_view n) {
     return .5;
 }
 
+inline bool king_triggered(const cr::Observation& o, const cr::Tower& t) {
+    return t.hitpoints.value_or(0) < t.max_hitpoints.value_or(0) ||
+           std::ranges::any_of(o.players, [&](const auto& player) {
+               return player.owner != t.owner && player.crowns > 0;
+           }) ||
+           std::ranges::any_of(o.towers, [&](const auto& side) {
+               return side.owner == t.owner && !side.active.value_or(true);
+           });
+}
+
 struct History {
     struct Hit {
         int owner, tick;
@@ -78,6 +88,7 @@ struct History {
         int idle_tick;
     };
     std::vector<Health> towers;
+    std::array<int, 2> king_since{-1, -1};
     std::vector<Hit> impacts;
 
     int tower_idle_tick(int owner, Point p, int now) const {
@@ -380,6 +391,9 @@ struct History {
             current_towers.push_back({t.owner, p, *t.hitpoints, idle});
         }
         towers = std::move(current_towers);
+        for (const auto& king : o.towers)
+            if (king.tower_kind == "king" && king_since[king.owner] < 0 && king_triggered(o,king))
+                king_since[king.owner] = o.tick;
         std::vector<Zone> current;
         for (const auto& e : o.entities)
             if (e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1" ||
@@ -1434,12 +1448,20 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                     a.windup = a.period;
             }
         }
-        bool awake = !a.king || a.hp < a.full;
-        for (const auto& player : o.players)
-            awake |= player.owner != t.owner && player.crowns > 0;
-        for (const auto& side : o.towers)
-            awake |= side.owner == t.owner && !side.active.value_or(true);
+        const bool awake = !a.king || king_triggered(o,t);
         a.damage = awake ? 173. : 0.;
+        if (a.king) {
+            // CRForge TowerEntity: 70 ticks to enable targeting, then
+            // 10 ticks to load the first projectile. Damage never restarts it.
+            a.windup = .5;
+            if (awake && prev.tick >= 0 && o.tick >= prev.tick && o.tick - prev.tick <= 5) {
+                const int since = prev.king_since[t.owner] >= 0 ? prev.king_since[t.owner] : o.tick;
+                const double age = .05 * (o.tick - since);
+                a.ready = std::max(0., 3.5 - age);
+                if (age < 4.)
+                    a.first_release = 4. - age;
+            }
+        }
         f.push_back(a);
     }
     for (const auto& e : o.entities) {
@@ -2441,15 +2463,18 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 if (until <= 4.)
                     out.early[side] += lost;
                 out.first[side] = std::min(out.first[side], until);
-                if (a.king) {
-                    if (!a.damage) out.woke[side] = true;
+                if (a.king && !a.damage) {
+                    out.woke[side] = true;
+                    a.ready = until + 3.5;
                     a.damage = 173.;
                 }
                 if (a.hp <= damage[i]) {
                     fell[side] += a.king ? 3 : 1;
                     for (auto& k : f)
-                        if (k.king && k.own == a.own)
+                        if (k.king && k.own == a.own && !k.damage) {
+                            k.ready = until + 3.5;
                             k.damage = 173.;
+                        }
                 }
             }
             if (cold[i] == 1)

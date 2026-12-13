@@ -102,6 +102,23 @@ cr::Action decide(const cr::Observation& obs) {
         assert(own.woke[1] && own.king_cover > 0. && own.king_cover == -foe.king_cover);
         for (auto& t : early.towers)
             if (t.owner == early.owner && t.tower_kind == "king") t.hitpoints = 7600;
+        contact::History trigger;
+        trigger.update(early);
+        const auto king = [&](int elapsed) {
+            early.tick += elapsed;
+            const auto current = contact::observe(early,trigger);
+            trigger.update(early);
+            return *std::ranges::find_if(current,[](const auto& u) { return u.king && u.own; });
+        };
+        assert(king(0).ready == 3.5);
+        for (auto& t : early.towers)
+            if (t.owner == early.owner && t.tower_kind == "king") t.hitpoints = 7400;
+        assert(king(5).first_release == 3.75);
+        for (int i = 0; i < 12; ++i) king(5);
+        const auto loaded = king(5);
+        assert(loaded.ready == 0. && loaded.first_release == .5);
+        assert(king(5).first_release == .25);
+        assert(king(5).first_release < 0.);
         const auto awake = contact::observe(early,{});
         assert(!contact::project(awake,early,20,{&Zap,{9.,3.},0.,false}).king_cover);
     }
