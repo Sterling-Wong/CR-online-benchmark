@@ -27,6 +27,23 @@ cr::Action decide(const cr::Observation& obs) {
     coarse.score = 1100.;
     coarse.follow = 750.;
     assert(plans::Campaign::launch_value(coarse,300.) == 650.);
+    for (bool own : {false,true}) {
+        contact::Field recruits, army, goblins;
+        contact::deploy(recruits,RoyalRecruits,RoyalRecruits.stats,{9.,10.},7.,own,0.);
+        assert(recruits.size() == 6);
+        assert(std::abs(recruits[0].p.x - recruits[5].p.x) == 14.);
+        assert(recruits[0].p.y + recruits[1].p.y == 20.);
+        assert(recruits[0].ready == 2. && recruits[5].ready == 2.5);
+        contact::deploy(army,SkeletonArmy,SkeletonArmy.stats,{9.,10.},3.,own,0.);
+        assert(army.size() == 15 && army[14].ready == 2.);
+        assert(army[2].p.gap2({9.,10.}) > 6.);
+        contact::deploy(goblins,Goblins,Goblins.stats,{9.,10.},2.,own,.25);
+        assert(std::abs(goblins[3].ready - 2.85) < 1.e-6);
+        contact::Field gang;
+        contact::deploy(gang,GoblinGang,GoblinGang.stats,{9.,10.},3.,own,0.);
+        assert(gang.size() == 6);
+        for (int i=0; i<3; ++i) assert((gang[i].p.y > gang[i+3].p.y) == own);
+    }
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;
