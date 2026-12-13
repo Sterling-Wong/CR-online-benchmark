@@ -1658,6 +1658,8 @@ struct Result {
     double low[2]{1e4, 1e4}, nearest[2]{1e4, 1e4};
     int won = 0;
     double end = 0., crown_swing = 0.;
+    bool woke[2]{};
+    double king_cover = 0.;
     double early[2]{};
     struct Reward { double time, amount; bool own; };
     std::vector<Reward> rewards;
@@ -2345,8 +2347,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 if (until <= 4.)
                     out.early[side] += lost;
                 out.first[side] = std::min(out.first[side], until);
-                if (a.king)
+                if (a.king) {
+                    if (!a.damage) out.woke[side] = true;
                     a.damage = 173.;
+                }
                 if (a.hp <= damage[i]) {
                     fell[side] += a.king ? 3 : 1;
                     for (auto& k : f)
@@ -2468,6 +2472,15 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             double depth = a.own ? a.p.y : 32. - a.p.y;
             out.pressure[a.own] += retained * std::clamp((depth - 12.) / 9., 0., 1.);
         }
+    }
+    // A pull can bring a third tower into play without losing
+    // either princess. Price only its defensive service beyond this
+    // horizon. A tower trade would wake the king anyway.
+    if (!out.won) {
+        const double remaining = std::max(0.,left-out.end);
+        const double credit = 865. * std::min(1.,remaining/75.);
+        out.king_cover = credit * (int(out.woke[1] && !out.destroyed[1]) -
+                                   int(out.woke[0] && !out.destroyed[0]));
     }
     return out;
 }

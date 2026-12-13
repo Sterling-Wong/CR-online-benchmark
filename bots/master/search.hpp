@@ -729,7 +729,7 @@ struct Search {
     // legal cells both on schedule and with one observation of delay. Do
     // not trade a guaranteed save for a fragile improvement in tower DPS.
     static double defense_cost(const Result& r) {
-        return r.loss[1] + .6*r.exposed + 2400.*r.destroyed[1] + (r.won < 0 ? 12000. : 0.)
+        return r.loss[1] + .6*r.exposed - r.king_cover + 2400.*r.destroyed[1] + (r.won < 0 ? 12000. : 0.)
              + 150.*(r.survivors[0] - r.survivors[1]);
     }
 

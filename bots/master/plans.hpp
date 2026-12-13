@@ -410,6 +410,22 @@ inline std::vector<Option> propose(const s1::Board& board, const std::vector<s1:
         std::optional<contact::Trajectory> trace;
         for (int slot = 0; slot < cr::hand_size; ++slot)
             append(pool.aim(slot,field,trace));
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            const auto& mask = board.obs.placements[slot];
+            if (!mask || mask->effective_card_id.value_or(mask->visible_card_id.value_or(0)) != cr::cards::Tornado.id ||
+                pool.legal[slot].empty()) continue;
+            const bool asleep = std::ranges::any_of(field,[](const auto& u) {
+                return u.own && u.king && !u.damage;
+            });
+            if (!asleep) continue;
+            for (int side : {0,1}) {
+                if (!std::ranges::any_of(field,[&](const auto& u) {
+                    return !u.own && !u.building && u.damage && u.p.y <= 13. && lane(u.p) == side;
+                })) continue;
+                for (int y : {4,5,6})
+                    append(pool.add_play(slot,{side ? 10 : 7,board.obs.own_row(y)},0.));
+            }
+        }
     }
     for (int side : {board.focus, 1 - board.focus}) {
         // Choose a strong and a cheap answer before filling from general

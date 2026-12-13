@@ -85,6 +85,21 @@ cr::Action decide(const cr::Observation& obs) {
         hog.name = "BattleRam";
         assert(!contact::crossing(path,hog,{5.136,16.136},1905).y);
     }
+    {
+        auto early = obs;
+        early.phase = "normal";
+        early.remaining_ms = 145000;
+        for (auto& side : early.players) side.crowns = 0;
+        for (auto& t : early.towers) t.hitpoints = t.max_hitpoints;
+        const auto quiet = contact::observe(early,{});
+        const auto own = contact::project(quiet,early,20,{&Zap,{9.,3.},0.,false});
+        const auto foe = contact::project(quiet,early,20,{&Zap,{9.,29.},0.,true});
+        assert(own.woke[1] && own.king_cover > 0. && own.king_cover == -foe.king_cover);
+        for (auto& t : early.towers)
+            if (t.owner == early.owner && t.tower_kind == "king") t.hitpoints = 7600;
+        const auto awake = contact::observe(early,{});
+        assert(!contact::project(awake,early,20,{&Zap,{9.,3.},0.,false}).king_cover);
+    }
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;

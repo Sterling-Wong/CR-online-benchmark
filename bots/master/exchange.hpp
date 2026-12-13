@@ -380,7 +380,7 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
     // charge a second full discount for the same possible intervention.
     double confidence = challenged ? 1. : std::clamp(1. - enemy_budget * .065, .42, 1.);
     // A later deployment can still interrupt the remaining attacks.
-    return focus + crowns + r.crown_swing - .55 * r.exposed + r.progress[0] - r.progress[1] -
+    return focus + crowns + r.crown_swing + r.king_cover - .55 * r.exposed + r.progress[0] - r.progress[1] -
            (1. - confidence) * (r.loss[0] - r.early[0]) +
            .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]) +
