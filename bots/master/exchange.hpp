@@ -412,7 +412,8 @@ inline cr::Action in_transit(const cr::Observation& o, const History& history, d
         return cr::wait();
     const auto& sent = o.pending_actions.front();
     if (sent.kind != "play_card" || !sent.hand_slot || !sent.card_id || !sent.target_grid ||
-        sent.owner != o.owner || sent.expected_execution_tick <= o.tick || sent.requested_tick >= o.tick)
+        *sent.hand_slot < 0 || *sent.hand_slot >= cr::hand_size || sent.owner != o.owner ||
+        sent.expected_execution_tick <= o.tick || sent.requested_tick >= o.tick)
         return cr::wait();
     const auto* c = find(*sent.card_id);
     if (!c || c->id == Mirror.id || c->id == ElixirCollector.id)
@@ -427,7 +428,10 @@ inline cr::Action in_transit(const cr::Observation& o, const History& history, d
             return !a.own && !a.building && a.p.y <= 18.5 && a.damage > 0.;
         }))
         return cr::wait();
-    const Order lead{*sent.hand_slot, cell, c, &c->stats, sent.effective_cost.value_or(c->base_cost),
+    const auto& mask = o.placements[*sent.hand_slot];
+    const int form = mask && mask->effective_card_id == c->id ? mask->form_code.value_or(0) : 0;
+    const auto* stats = find_stats(c->id,form);
+    const Order lead{*sent.hand_slot, cell, c, stats ? stats : &c->stats, sent.effective_cost.value_or(c->base_cost),
                      {cell[0] + .5, o.own_row(cell[1]) + .5}};
     lead.commit(f, start);
     constexpr int horizon = 35;
@@ -442,7 +446,7 @@ inline cr::Action in_transit(const cr::Observation& o, const History& history, d
             (!move.spell() && lead.card->kind == Kind::building && lead.p.gap2(move.p) < 4.))
             continue;
         if (Clock::now() >= deadline)
-            return cr::wait();
+            break;
         auto outcome = [&](double when) {
             auto line = f;
             move.commit(line,when);

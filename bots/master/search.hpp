@@ -962,6 +962,58 @@ struct Search {
         return a.action;
     }
 
+    // If no single answer is good enough, the next decision can
+    // queue a second card before the first one appears. Compare
+    // both orders. Only issue the lead, then recheck on the live board.
+    static bool safer_pair(const Result& solo, const Result& pair) {
+        return pair.won >= 0 && pair.destroyed[1] <= solo.destroyed[1] &&
+               pair.destroyed[0] >= solo.destroyed[0] && pair.loss[0]+200. >= solo.loss[0] &&
+               pair.exposed <= solo.exposed+100. &&
+               (pair.loss[1]+300. <= solo.loss[1] || pair.destroyed[1] < solo.destroyed[1]);
+    }
+
+    cr::Action tandem(const Option& selected, const Result& outcome,
+                      const std::vector<Evaluation>& bids, Timer::time_point until) const {
+        if (outcome.won > 0 || race.bank < 2. || initial.size() > 24 ||
+            (!outcome.destroyed[1] && outcome.loss[1] < 550.) || Timer::now() >= until)
+            return selected.action;
+        std::array<const Option*,cr::hand_size> cards{};
+        for (const auto& bid : bids) {
+            const auto& a = options[bid.index];
+            const int slot = detail::slot_of(a);
+            if (slot < 0 || cards[slot] || bid.losing_race || a.p.y >= 16. ||
+                s1::remote(a.card->id) || a.card->id == Mirror.id ||
+                a.card->id == ElixirCollector.id || a.stats->buildings_only.value_or(false))
+                continue;
+            cards[slot] = &a;
+        }
+        double best = defense_cost(outcome)+price(selected.cost)-150.;
+        auto action = selected.action;
+        for (auto* a : cards) for (auto* b : cards) {
+            if (!a || !b || a == b || race.bank < a->cost + b->cost ||
+                (a->card->kind == Kind::building && b->card->kind != Kind::spell && a->p.gap2(b->p) < 4.))
+                continue;
+            if (Timer::now() >= until) return action;
+            auto project_pair = [&](double gap) {
+                auto f = initial;
+                add(f,*a);
+                add(f,*b,gap);
+                return contact::project(f,obs,horizon);
+            };
+            const auto quick = project_pair(.25);
+            const double cost = price(a->cost+b->cost);
+            if (!safer_pair(outcome,quick) || cost+defense_cost(quick) >= best) continue;
+            const auto late = project_pair(.5);
+            if (!safer_pair(outcome,late)) continue;
+            const double total = cost+std::max(defense_cost(quick),defense_cost(late));
+            if (total < best) {
+                best = total;
+                action = a->action;
+            }
+        }
+        return action;
+    }
+
     cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
         const auto& root = options[chosen.index];
         if (waiting.loss[1] < 250.) return approach(chosen);
@@ -1025,6 +1077,8 @@ struct Search {
                 }
             }
         }
+        const auto lead = tandem(selected,outcome,bids,until);
+        if (!same(lead,selected.action)) return lead;
         return time_cover(selected,outcome,until);
     }
 

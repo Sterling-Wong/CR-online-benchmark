@@ -34,6 +34,21 @@ void check_exchange(const cr::Observation& obs) {
     assert(spend(4.,7.,4./2.8)-spend(3.,7.,4./2.8) == 235.);
     assert(spend(1.,10.,6./2.8) == -30.);
     assert(spend(0.,10.,6./2.8) == 0.);
+    {
+        const auto safe = plans::Search::safer_pair;
+        contact::Result solo, pair;
+        solo.loss[1] = 1250.;
+        pair.loss[1] = 500.;
+        assert(safe(solo,pair));
+        pair.exposed = 600.;
+        assert(!safe(solo,pair));
+        pair.exposed = 0.;
+        pair.destroyed[1] = 1;
+        assert(!safe(solo,pair));
+        pair.destroyed[1] = 0;
+        pair.won = -1;
+        assert(!safe(solo,pair));
+    }
     const auto saves = plans::Search::saves_by_waiting;
     contact::Result early_block, late_block;
     early_block.loss[1] = 700.;
