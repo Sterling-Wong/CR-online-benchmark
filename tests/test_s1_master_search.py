@@ -216,6 +216,36 @@ cr::Action decide(const cr::Observation& obs) {
     auto idle = test.evaluate(0);
     assert(test.counter(idle) < -1600. && idle.losing_race);
 
+    // A cycled troop threatens the inner seam only after a princess
+    // falls. Both the payment and the observation clock must permit it.
+    auto breached = bare;
+    auto invasion = [&](bool open, int plays, double elixir) {
+        for (auto& tower : breached.towers) {
+            if (tower.owner != obs.owner)
+                continue;
+            if (tower.tower_kind == "princess_left") {
+                tower.active = !open;
+                tower.hitpoints = open ? 0 : 4858;
+            } else if (tower.tower_kind == "king")
+                tower.hitpoints = 200;
+        }
+        const Board home(breached);
+        const auto empty = contact::observe(breached,{});
+        Ledger pressure;
+        pressure.seen[Pekka.id] = 1;
+        pressure.plays = plays;
+        pressure.upper = pressure.lower = elixir;
+        plans::Search scan{home, breached, pressure, empty, pass, plans::Timer::time_point::max(), {}, {}};
+        scan.evaluate(0);
+        plans::Mission plan;
+        return plans::Campaign(scan,plan).danger();
+    };
+    assert(!invasion(false,5,8.).card);
+    assert(!invasion(true,4,8.).card);
+    assert(!invasion(true,5,0.).card);
+    const auto breach = invasion(true,5,8.);
+    assert(breach.card == find(Pekka.id) && breach.p.x < 9. && breach.p.y == 11.5);
+
     // The opponent has only one bank. Two individually playable
     // guards may not both arrive before the wave hits.
     Ledger defense_pair;
@@ -378,42 +408,6 @@ cr::Action decide(const cr::Observation& obs) {
     bank.update(trace);
     assert(bank.assault.core == HogRider.id && bank.assault.side == 0);
     assert(bank.assault.answer == Cannon.id && bank.plays == 1);
-    // A hidden landing may supply geometry later, but can never pay twice.
-    auto withheld = payment;
-    withheld.event_type = "action_executed";
-    withheld.card_id = Fireball.id;
-    withheld.data = cr::Json::parse(R"({"native_event_id":"drop.2"})");
-    withheld.position.reset();
-    auto posted = withheld;
-    posted.position = cr::Point{4500, obs.own_y(19500)};
-    posted.seq = 3;
-    posted.event_type = "action_position_revealed";
-    posted.tick = attack.tick + 85;
-    auto hidden = trace;
-    hidden.events = {attack,withheld};
-    Ledger memory;
-    memory.update(hidden);
-    assert(memory.plays == 1 && memory.matchups.history.empty());
-    hidden.events = {posted};
-    memory.update(hidden);
-    posted.seq++;
-    hidden.events = {posted};
-    memory.update(hidden);
-    assert(memory.plays == 1 && memory.matchups.history.at(HogRider.id).size() == 1);
-    assert(memory.matchups.history.at(HogRider.id).front().lag == 25);
-    assert(bank.matchups.history.at(HogRider.id).size() == 1);
-    auto replay = [&] { return probe.replay_guard(&HogRider,{14.5,14.5}); };
-    assert(!replay().card);
-    const double before = bank.upper;
-    bank.plays = 5;
-    bank.upper = 6.;
-    assert(replay().card == find(Cannon.id) && replay().at.x == 10.5 && replay().delay == 1.25);
-    assert(!probe.replay_guard(&Giant,{3.5,14.5}).card);
-    assert(!probe.replay_guard(&HogRider,{3.5,5.5}).card);
-    bank.upper = 0.;
-    assert(!replay().card);
-    bank.plays = 1;
-    bank.upper = before;
     using Stage = plans::Campaign::Stage;
     assert(campaign.stage() == Stage::recover);
     trace.entities[0].name = "HogRider";

@@ -124,55 +124,7 @@ struct Assault {
     }
 };
 
-// Only the first compatible response to a push enters the history.
-// Hidden targets are attributed at payment time once their position is public.
-struct Matchups {
-    struct Answer {
-        cr::Id card;
-        int lag;
-        Position left;
-    };
-    std::map<cr::Id, std::vector<Answer>> history;
-    std::map<std::string, int, std::less<>> hidden;
-    int recorded = -1;
-
-    void observe(const cr::Observation& obs, const cr::Event& e, const Assault& wave) {
-        if (e.owner != 1-obs.owner || !wave.core || recorded == wave.start)
-            return;
-        const auto* c = find(e.card_id.value_or(0));
-        if (!c || c->id == Mirror.id || remote(c->id) || c->stats.buildings_only.value_or(false))
-            return;
-        int tick = e.tick;
-        const auto& key = e.data.get("native_event_id");
-        if (!e.position) {
-            if (!key.is_null() && wave.active(tick))
-                hidden.emplace(key.as<std::string>(), tick);
-            return;
-        }
-        if (e.event_type == "action_position_revealed") {
-            if (key.is_null())
-                return;
-            auto it = hidden.find(key.as<std::string>());
-            if (it == hidden.end())
-                return;
-            tick = it->second;
-            hidden.erase(it);
-        }
-        const int lag = tick - wave.start;
-        auto p = position(obs,*e.position);
-        if (lag < 20 || lag > 80 || p.y < 10. || p.y > 28. ||
-            (lane(p) != wave.side && std::abs(p.x - 9.) > 2.1))
-            return;
-        if (wave.side)
-            p.x = 18. - p.x;
-        history[wave.core].push_back({c->id,lag,p});
-        recorded = wave.start;
-        hidden.clear();
-    }
-};
-
 struct Ledger {
-    Matchups matchups;
     Assault assault;
     Reactions reactions;
     int tick = 0;
@@ -198,10 +150,6 @@ struct Ledger {
             if (event.seq <= sequence)
                 continue;
             sequence = event.seq;
-            if (event.event_type == "action_position_revealed") {
-                matchups.observe(obs,event,assault);
-                continue;
-            }
             if (event.event_type != "action_executed" && event.event_type != "card_revealed")
                 continue;
             const auto& native = event.data.get("native_event_id");
@@ -213,7 +161,6 @@ struct Ledger {
             reactions.settle(event.tick);
             reactions.observe(obs, event);
             assault.update(obs,event);
-            matchups.observe(obs,event,assault);
             if (*event.owner == obs.owner) {
                 own_remote_plays += remote(id);
                 std::rotate(recent.begin(), recent.begin() + 1, recent.end());

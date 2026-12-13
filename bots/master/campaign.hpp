@@ -192,8 +192,6 @@ struct Campaign {
             if (auto other = contact::intercept(f, r, micro.model, rate, guard->card))
                 check(*other);
         }
-        if (auto previous = micro.replay_guard(a.hand.card,a.p,a.time); previous.card)
-            check(previous);
         const auto& drop = f.drops[r.objective.x >= 9.];
         if (drop.card) {
             auto spell = s1::initiative::answers(ledger, *drop.card, drop.card->stats,
@@ -686,9 +684,123 @@ struct Campaign {
         return result;
     }
 
+    // Losing a princess changes the opponent's deployment area. Find
+    // the most dangerous follow-up in the known hand by playing it
+    // against the actual board, including troops already in contact.
+    struct Breach {
+        const Card* card = nullptr;
+        Point p{};
+        double issue = 0.;
+        void add(Field& field) const {
+            contact::deploy(field,*card,card->stats,p,card->base_cost,false,issue);
+        }
+    };
+
+    Breach danger() const {
+        Breach worst;
+        double loss = 0.;
+        const auto rotation = Rotation::theirs(race);
+        for (int side : {0,1}) {
+            const auto* target = board.lanes[side].own;
+            if (!target || target->tower_kind != "king")
+                continue;
+            for (const auto& h : rotation.hand) {
+                if (!h.card || h.card->kind != Kind::troop || s1::remote(h.card->id))
+                    continue;
+                const double issue = std::max(.25,race.clock.ready(h.cost-ledger.estimate()));
+                if (issue > 2.)
+                    continue;
+                for (double x : {side ? 9.5 : 8.5,s1::lane_x(side)}) {
+                    Point p{x,11.5};
+                    if (std::ranges::any_of(micro.initial,[&](const auto& unit) {
+                        return unit.building && unit.hp > 0. && unit.p.gap2(p) < 2.25;
+                    }))
+                        continue;
+                    if (Timer::now() >= micro.stop)
+                        return {};
+                    const Breach drop{h.card,p,issue};
+                    auto field = micro.initial;
+                    drop.add(field);
+                    auto push = contact::project(field,obs,Search::horizon);
+                    const double extra = micro.value(micro.waiting,0.) - micro.value(push,0.,h.cost);
+                    if (extra > loss && (push.won < 0 || push.loss[1] > micro.waiting.loss[1]+400.)) {
+                        worst = drop;
+                        loss = extra;
+                    }
+                }
+            }
+        }
+        return worst;
+    }
+
+    // After the reveal we can spend the drawn card, but not the card we
+    // just used. Compare a new guard with letting the first order stand.
+    double hold_line(const Option& root, const Breach& drop) const {
+        auto field = micro.initial;
+        micro.add(field,root);
+        drop.add(field);
+        const auto r = contact::project(field,obs,Search::horizon);
+        double best = micro.value(r,root.cost,drop.card->base_cost);
+        const double reveal = drop.issue + 1.25;
+        for (auto h : hand()) {
+            if (!h.card || (h.slot < 0 && !root.card) || h.slot == detail::slot_of(root) ||
+                h.card->kind == Kind::spell || s1::remote(h.card->id) ||
+                h.stats->buildings_only.value_or(false) || h.card->id == ElixirCollector.id ||
+                (drop.card->stats.flying.value_or(false) && !h.stats->targets_air.value_or(false) &&
+                 h.card->kind != Kind::building))
+                continue;
+            const double when = std::max(reveal,race.clock.ready(root.cost+h.cost-race.bank));
+            if (when > reveal+1.5 || when+1.25 >= r.end || Timer::now() >= micro.stop)
+                continue;
+            const bool ranged = h.stats->range.value_or(0) >= 3500;
+            const double x = h.card->kind == Kind::building ? (drop.p.x < 9. ? 7.5 : 10.5) : drop.p.x;
+            auto after = field;
+            Order{h,{x,ranged ? 6.5 : 9.5},when}.place(after);
+            auto covered = contact::project(after,obs,Search::horizon);
+            best = std::max(best,micro.value(covered,root.cost+h.cost,drop.card->base_cost));
+        }
+        return best;
+    }
+
+    // Choose one first action before seeing whether they reinforce.
+    // Minimize the larger opportunity cost across those two decisions.
+    int secure(const std::vector<Evaluation>& bids, int selected) const {
+        if (micro.finish || micro.screen || micro.initial.size()>24 || micro.waiting.won ||
+            Timer::now() >= micro.stop || !std::ranges::any_of(board.lanes,[](const auto& l) {
+                return l.own && l.own->tower_kind == "king";
+            }))
+            return selected;
+        const auto drop = danger();
+        if (!drop.card)
+            return selected;
+        struct Route { int index; double ordinary, pushed; };
+        std::vector<Route> routes;
+        double best = -1.e9, safe = -1.e9;
+        for (const auto& bid : bids) {
+            const auto& a = micro.options[bid.index];
+            if (bid.index != selected && bid.index && (routes.size() >= 7 || bid.losing_race))
+                continue;
+            const double defend = hold_line(a,drop);
+            if (Timer::now() >= micro.stop)
+                return selected;
+            routes.push_back({bid.index,bid.score,defend});
+            best = std::max(best,bid.score);
+            safe = std::max(safe,defend);
+        }
+        auto regret = [&](const Route& r) {return std::max(best-r.ordinary,safe-r.pushed);};
+        const auto& current = *std::ranges::find(routes,selected,&Route::index);
+        const auto& next = *std::ranges::min_element(routes,{},regret);
+        if (next.pushed <= current.pushed || regret(next)+250. >= regret(current))
+            return selected;
+        return next.index;
+    }
+
     cr::Action decide() {
         auto bids = micro.analyze();
-        const auto selected = choose(bids);
+        const auto primary = choose(bids);
+        const auto selected = secure(bids,primary);
+        if (selected != primary)
+            mission = {};
         return micro.options[selected].action;
     }
 };
