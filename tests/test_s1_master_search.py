@@ -899,6 +899,20 @@ cr::Action decide(const cr::Observation& obs) {
         two.flank_damage[1] = 0.;
         assert(branch.fork(hog,two)==0.);
     }
+    {
+        plans::Option rear{cr::wait(),&Musketeer,&Musketeer.stats,{6.5,6.5},4.,plans::Intent::guard,0.};
+        contact::Result safe;
+        const auto credit = plans::Search::backline;
+        assert(credit(rear,safe) > 0.);
+        safe.loss[1] = 400.;
+        assert(credit(rear,safe) == 0.);
+        safe.loss[1] = 0.;
+        rear.p.y = 14.5;
+        assert(credit(rear,safe) == 0.);
+        rear.p.y = 6.5;
+        rear.stats = &Knight.stats;
+        assert(credit(rear,safe) == 0.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());

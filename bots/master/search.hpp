@@ -335,6 +335,16 @@ struct Search {
         return std::min(650.,.65*std::min(fresh,retained)) * std::clamp((7.-funds)/3.,0.,1.);
     }
 
+    // A ranged guard alongside the tower can cover both approaches.
+    // Use depth only to break close exchanges that already hold.
+    static double backline(const Option& a, const Result& r) {
+        if (!a.card || a.card->kind != Kind::troop || a.cost < 3. || a.cost > 4. ||
+            a.stats->range.value_or(0) < 4000 || a.stats->buildings_only.value_or(false) ||
+            a.p.y >= 12. || r.loss[1] > 150. || r.exposed || r.won) return 0.;
+        const double depth = std::clamp(1.-std::abs(a.p.y-6.5)/3.,0.,1.);
+        return 215.*depth;
+    }
+
     double intent(const Option& a, const Result& r) const {
         double extra = 0.;
         if (finish && same(*finish, a.action))
@@ -345,7 +355,7 @@ struct Search {
             extra += std::clamp(180. * a.priority,-450., 1150.);
         if (!a.card)
             return extra;
-        extra += rotation_window(a,r) + fork(a,r);
+        extra += backline(a,r) + rotation_window(a,r) + fork(a,r);
         const auto* threat = board.lanes[a.p.x >= 9.].threat;
         if (race.threat && race.their_order <= 1. && obs.phase == "overtime" &&
             a.cost >= 5. && a.p.y < 8. && !r.won) {
@@ -850,7 +860,7 @@ struct Search {
             add(line,a,.25);
             const auto late = contact::project(line,obs,horizon);
             const double now = defense_cost(r);
-            return price(a.cost) + now + .4 * std::max(0.,defense_cost(late) - now);
+            return price(a.cost) + now - backline(a,r) + .4 * std::max(0.,defense_cost(late) - now);
         };
         if (Timer::now() >= until) return root.action;
         double best = cost(root,chosen.open) - 160.;
@@ -888,7 +898,7 @@ struct Search {
                     r.loss[1] > chosen.open.loss[1] || r.loss[0]+200. < chosen.open.loss[0] ||
                     (slot != detail::slot_of(root) && r.loss[1]+300. > chosen.open.loss[1] &&
                      !cheaper_cover(a,root,r,chosen.open)) ||
-                    defense_cost(r)+price(a.cost) >= best || Timer::now() >= until)
+                    defense_cost(r)+price(a.cost)-backline(a,r) >= best || Timer::now() >= until)
                     continue;
                 const double score = cost(a,r);
                 if (score < best) {

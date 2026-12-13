@@ -306,6 +306,9 @@ public:
             if (card->kind != Kind::troop)
                 continue;
             near(slot, {x, 14.5}, 1.6, .3 + .3 * flank.support);
+            if (costs[slot] >= 3. && costs[slot] <= 4. && variants[slot]->range.value_or(0) >= 4000 &&
+                !variants[slot]->buildings_only.value_or(false))
+                near(slot, {side ? 11.5 : 6.5, 6.5}, 1.6, 1.4, flank.threat != nullptr);
             if (costs[slot] <= 3.)
                 near(slot, {x, 5.5}, 2., .2 - .2 * costs[slot]);
             if (opens(board, side)) {
