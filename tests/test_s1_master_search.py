@@ -1405,6 +1405,18 @@ cr::Action decide(const cr::Observation& obs) {
     assert(save && save->first.time > 0. && save->second.time <= save->latest);
     assert(probe.race.bank + probe.race.clock.earn(save->second.time) >= 10.);
     probe.race.bank = 10.;
+    {
+        Held bulk{&ElixirGolem,&ElixirGolem.stats,3.,0};
+        Held heal{&BattleHealer,&BattleHealer.stats,4.,-1};
+        auto pair = campaign.compose(bulk,heal,1);
+        assert(pair && pair->kind == plans::Phase::escort);
+        assert(pair->second.p.y < pair->first.p.y && pair->second.time == 1.25);
+        assert(!campaign.compose(heal,bulk,1));
+        assert(!campaign.compose({&Skeletons,&Skeletons.stats,1.,0},heal,1));
+        probe.race.bank = 4.;
+        assert(!campaign.compose(bulk,heal,1));
+        probe.race.bank = 10.;
+    }
     auto launch = campaign.compose(giant, yard, 0);
     assert(launch && !launch->first.time && launch->kind == plans::Phase::exploit);
     {
@@ -2470,69 +2482,6 @@ cr::Action decide(const cr::Observation& obs) {
 '''
 
 
-QUEUED_REPLY_PROBE = r'''
-#include "search.hpp"
-#include <cassert>
-
-using namespace cr::cards;
-void init(int) {}
-
-cr::Action decide(const cr::Observation& obs) {
-    auto o = obs;
-    o.tick = 1100;
-    o.phase = "normal";
-    o.elapsed_ms = 55000;
-    o.remaining_ms = 125000;
-    s1::Ledger known;
-    known.lower = known.upper = 5.;
-    known.seen[Cannon.id] = 1;
-    known.plays = 6;
-    cr::Entity hog{};
-    hog.owner = o.owner;
-    hog.name = "HogRider";
-    hog.entity_kind = "character";
-    hog.entity_id = 80;
-    hog.position = cr::Point{3500,o.own_y(18500)};
-    hog.hitpoints = hog.max_hitpoints = 2500;
-    o.entities = {hog};
-    const auto board_now = s1::Board(o);
-    const auto field = contact::observe(o,{});
-    const plans::Option pass{cr::wait(),nullptr,nullptr,{},0.,plans::Intent::wait,0.};
-    const std::vector<plans::Option> roots{pass};
-    plans::Search s{board_now,o,known,field,roots,plans::Timer::time_point::max(),{},{}};
-    const auto open = contact::project(field,o,30);
-    const auto guard = contact::intercept(field,open,s.model,s1::beam::regen(board_now));
-    assert(guard && guard->visible_front && guard->card->id == Cannon.id && guard->delay == .5);
-    const auto early = s.pending_guard(*guard,open);
-    assert(early && early->delay == -.5 && early->card == guard->card && early->p.gap2(guard->p)==0.);
-    auto usual = field, quick = field;
-    guard->add(usual);
-    early->add(quick);
-    assert(contact::project(quick,o,30).loss[0] < contact::project(usual,o,30).loss[0]);
-    plans::Evaluation before;
-    before.open = open;
-    const auto with_pending = s.defend(pass,field,before,30);
-
-    auto fresh = *guard;
-    fresh.visible_front = false;
-    assert(!s.pending_guard(fresh,open));
-    known.lower = Cannon.base_cost;
-    assert(!s.pending_guard(*guard,open));
-    known.lower = 5.;
-    known.seen.clear();
-    assert(!s.pending_guard(*guard,open));
-    known.seen[Cannon.id] = 1;
-    known.assault = {HogRider.id,Cannon.id,0,o.tick-50};
-    assert(!s.pending_guard(*guard,open));
-    plans::Evaluation after;
-    after.open = open;
-    const auto observed_block = s.defend(pass,field,after,30);
-    assert(with_pending < observed_block);
-    return cr::wait();
-}
-'''
-
-
 @unittest.skipUnless(anchors.DOCKER or shutil.which("g++"), "requires g++ or CR_TEST_DOCKER=1")
 class S1MasterSearchTests(unittest.TestCase):
     def test_exchange_and_economy(self):
@@ -2546,9 +2495,6 @@ class S1MasterSearchTests(unittest.TestCase):
 
     def test_paid_orders_do_not_hide_urgent_hero_and_card_defenses(self):
         self.run_probe(QUEUE_PROBE)
-
-    def test_paid_hidden_reply_can_arrive_before_a_new_order(self):
-        self.run_probe(QUEUED_REPLY_PROBE)
 
     def run_probe(self, program):
         with tempfile.TemporaryDirectory() as folder:

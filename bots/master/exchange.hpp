@@ -239,7 +239,6 @@ struct Intercept {
     const Card* card;
     Point p;
     double delay;
-    bool visible_front = false;
     void add(Field& f) const { deploy(f, *card, card->stats, p, card->base_cost, false, delay); }
 };
 
@@ -362,9 +361,7 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
         if (!landing)
             p.y = std::min(24.5, p.y + 2.5);
     }
-    const bool visible = lead->entity >= 0 && lead->arrival <= 0. && lead->p.y >= 13.5 &&
-                         (lead->p.x >= 9.) == (objective.x >= 9.);
-    return Intercept{guard,p,delay,visible};
+    return Intercept{guard, p, delay};
 }
 
 // A win that depends on several uninterrupted seconds is still a race.

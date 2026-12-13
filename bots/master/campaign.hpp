@@ -115,6 +115,15 @@ struct Campaign {
             gap = pull ? 1.5 : std::max(1.5, .25 * std::floor(4. * (contact - 2.75)));
             slack = 1.75;
             join = {x + inner * (pull ? 2. : 1.), t.y - (next == Rage.id ? 3. : 2.)};
+        } else if (tank && a.card->kind == Kind::troop && first != BattleHealer.id &&
+                   next == BattleHealer.id && a.stats->move_speed.value_or(60) <= 60 &&
+                   a.cost + b.cost <= 10.) {
+            // A melee healer needs a front to take the first hits.
+            // Match its pace and let the combat forecast price heals
+            // from contact, including the case where it never swings.
+            kind = Phase::escort;
+            gap = 1.25;
+            slack = 1.;
         } else if ((push || tank) && a.card->base_cost >= 4 && fighter &&
                    (b.stats->targets_air.value_or(false) || b.stats->splash.value_or(false)) &&
                    a.stats->move_speed.value_or(60) <= 60) {

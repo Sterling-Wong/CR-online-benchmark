@@ -300,23 +300,6 @@ struct Search {
         return s1::initiative::Reply{c,p,when};
     }
 
-    // A previously visible push may have a response already in the
-    // opponent's hidden command queue. The usual reaction remains a
-    // separate outcome. Only consider this for a known, affordable
-    // guard before a response to this lane has already been observed.
-    std::optional<contact::Intercept> pending_guard(const contact::Intercept& guard, const Result& r) const {
-        if (!guard.visible_front || guard.delay != .5 || r.priority < 240. ||
-            !ledger.seen.contains(guard.card->id) ||
-            ledger.lower < guard.card->base_cost + race.clock.earn(.5))
-            return std::nullopt;
-        const auto& wave = ledger.assault;
-        if (wave.active(obs.tick) && wave.side == detail::lane(r.objective) && wave.answer)
-            return std::nullopt;
-        auto pending = guard;
-        pending.delay = -.5;
-        return pending;
-    }
-
     // Waiting and committing face the same price of breaking through
     // a single defender, an alternative guard, or a funded second card.
     double defend(const Option& a, const Field& line, Evaluation& e, int steps = horizon) {
@@ -341,13 +324,7 @@ struct Search {
         bool known = false;
         const auto& drop = line.drops[r.objective.x >= 9.];
         if (auto guard = contact::intercept(line, r, model, rate)) {
-            double first = test(*guard, &first_stop);
-            if (!expired())
-                if (auto pending = pending_guard(*guard,r)) {
-                    const double future = e.future;
-                    first = .5 * (first + test(*pending));
-                    e.future = .5 * (e.future + future);
-                }
+            const double first = test(*guard, &first_stop);
             double result = first;
             // A slow approach gives a known guard time to set up.
             known = first < free && ledger.seen.contains(guard->card->id) &&
