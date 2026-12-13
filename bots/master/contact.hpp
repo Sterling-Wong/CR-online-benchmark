@@ -836,6 +836,52 @@ inline void track_shots(const cr::Observation& o, const History& prev, Field& f)
 // A public flight and a field effect can already commit troops to a
 // tower before any of those troops are visible. Keep their arrival times
 // on the same clock as hypothetical deployments, for either seat.
+// CRForge 81c05ce30c02180c3a03234ce6f77a3ea40e15cd, Formation.java,
+// CharacterSpawns.java and PushPass.java. Approximate the settled
+// triangle during deployment using only live towers and the three children.
+inline std::array<Point, 3> barrel_group(const Field& f, Point center, bool own) {
+    const double side = center.x < 9. ? -1. : 1.;
+    const double forward = own ? 1. : -1.;
+    std::array<Point, 3> group{{{center.x, center.y + forward * .577},
+                                {center.x + side * .499, center.y - forward * .288},
+                                {center.x - side * .499, center.y - forward * .288}}};
+    for (const auto& tower : f) {
+        if (!tower.tower || tower.hp <= 0. || tower.p.gap2(center) > 6.25)
+            continue;
+        for (int pass = 0; pass < 12; ++pass) {
+            auto next = group;
+            bool moved = false;
+            for (int i = 0; i < 3; ++i) {
+                const auto p = group[i];
+                Point shift{};
+                int count = 0;
+                auto separate = [&](Point q, double reach, double mass) {
+                    const double d = std::sqrt(p.gap2(q));
+                    if (d >= reach || d < .0001)
+                        return;
+                    const double scale = std::min(.3, mass * (reach - d)) / d;
+                    shift.x += scale * (p.x - q.x);
+                    shift.y += scale * (p.y - q.y);
+                    ++count;
+                };
+                separate(tower.p, tower.size + .5, 10.);
+                for (int j = 0; j < 3; ++j)
+                    if (j != i)
+                        separate(group[j], 1., 1.);
+                if (count) {
+                    next[i].x += .5 * shift.x / count;
+                    next[i].y += .5 * shift.y / count;
+                    moved = true;
+                }
+            }
+            if (!moved)
+                break;
+            group = next;
+        }
+    }
+    return group;
+}
+
 inline void barrel(Field& f, Point center, bool own, double at) {
     if (own) {
         const double flight = std::sqrt(center.gap2({9., 3.})) / 8.;
@@ -843,34 +889,36 @@ inline void barrel(Field& f, Point center, bool own, double at) {
     }
     const auto& s = Goblins.stats;
     double hp = s.ranked_hitpoints.value_or(323);
-    for (Point offset : {Point{0., 1.6}, Point{1.4, -.8}, Point{-1.4, -.8}}) {
-        Point p{std::clamp(center.x + offset.x, .25, 17.75),
-                std::clamp(center.y + (own ? offset.y : -offset.y), .25, 31.75)};
+    for (Point p : barrel_group(f, center, own)) {
+        p.x = std::clamp(p.x, .25, 17.75);
+        p.y = std::clamp(p.y, .25, 31.75);
         auto a = body(&s, p, hp, hp, .6, own, false);
         a.arrival = at;
-        a.ready = at + .5;
+        a.ready = at + 1.1;
+        a.windup = first_strike("BarrelGoblin");
         f.push_back(a);
     }
 }
 
 inline void grave(Field& f, Point center, bool own, double age) {
     if (own && age < 5.5)
-        f.notice(Graveyard, center, .25 - age, std::max(0., 2. - age));
-    // Only the cadence and region are public. Use representative bearings
-    // for the next few bodies, never an inferred random sequence.
-    constexpr Point offsets[] = {{-2., 0.}, {0., 2.5}, {2., 0.}, {0., -2.5}};
-    int count = 0;
-    for (int i = 0; i < 12 && count < 8; ++i) {
-        double at = 2. + .55 * i - age;
+        f.notice(Graveyard, center, .25 - age, std::max(0., 2.2 - age));
+    // Locked Graveyard_rework_Group delays and offsets relative to the caster.
+    constexpr Point offsets[] = {{0., 3.5}, {-3.5, 0.}, {-2.5, 2.5}, {0., -3.5},
+                                 {3.5, 0.}, {2.5, -2.5}, {-2.5, -2.5}, {2.5, 2.5}};
+    constexpr int order[] = {1, 2, 3, 4, 5, 1, 3, 6, 4, 0, 7, 2};
+    constexpr int ticks[] = {44, 54, 66, 76, 88, 98, 110, 120, 130, 142, 152, 164};
+    for (int i = 0; i < 12; ++i) {
+        const double at = ticks[i] * .05 - age;
         if (at <= .01)
             continue;
-        Point p{std::clamp(center.x + offsets[i % 4].x, .25, 17.75),
-                std::clamp(center.y + offsets[i % 4].y, .25, 31.75)};
+        const auto off = offsets[order[i]];
+        Point p{std::clamp(center.x + (center.x > 9. ? -off.x : off.x), .25, 17.75),
+                std::clamp(center.y + (own ? off.y : -off.y), .25, 31.75)};
         auto a = body(&Skeletons.stats, p, 130., 130., .3, own, false);
         a.arrival = at;
         a.ready = at + .5;
         f.push_back(a);
-        ++count;
     }
 }
 
@@ -920,7 +968,9 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             continue;
         }
         if (e.name == "Graveyard_rework" && e.entity_kind == "area") {
-            grave(f, p, own, prev.age(e, o.tick));
+            // Executed at the beginning of the five-tick sample. Skip
+            // births already accounted for by the observed skeletons.
+            grave(f, p, own, prev.age(e, o.tick) + .25);
             continue;
         }
         if (e.entity_kind != "projectile" ||
@@ -1074,6 +1124,8 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
+        if (e.name == "BarrelGoblin")
+            a.windup = first_strike(e.name);
         a.entity = e.entity_id;
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);

@@ -111,6 +111,62 @@ cr::Action decide(const cr::Observation& obs) {
     habits.settle(155);
     assert(habits.size == 2 && habits.quick() == .5);
 
+    // The three children can take damage during their deployment.
+    // On a tower the settled positions differ from the initial triangle.
+    for (bool own : {false, true}) {
+        for (double x : {3.5, 14.5}) {
+            const contact::Point center{x, own ? 25.5 : 6.5};
+            auto field = contact::observe(obs, {});
+            const auto count = field.size();
+            contact::barrel(field, center, own, 3.);
+            assert(field.size() == count + 3);
+            for (auto i = count; i < field.size(); ++i) {
+                const auto& child = field[i];
+                assert(child.own == own && child.arrival == 3.);
+                assert(std::abs(child.ready - 4.1) < 1e-6 && child.windup == .3);
+                const double distance = std::sqrt(child.p.gap2(center));
+                assert(distance >= 1.5 && distance <= 1.7);
+            }
+            contact::Field open;
+            contact::barrel(open, center, own, 3.);
+            assert(std::abs(open.front().p.y - center.y - (own ? .577 : -.577)) < 1e-6);
+            assert(std::abs(open[1].p.x - x - (x < 9. ? -.499 : .499)) < 1e-6);
+
+            contact::Field wave;
+            contact::grave(wave, center, own, 0.);
+            assert(wave.size() == 12 && wave[0].arrival == 2.2);
+            assert(std::abs(wave.back().arrival - 8.2) < 1e-6);
+            assert(wave[0].p.x == (x < 9. ? .25 : 17.75));
+            assert(wave[1].p.y == center.y + (own ? 2.5 : -2.5));
+            for (const auto& child : wave)
+                assert(std::abs(child.ready - child.arrival - .5) < 1e-6);
+        }
+    }
+    // A skeleton already present at the first sampled spawn must not
+    // also be scheduled by the active area.
+    auto observed = obs;
+    cr::Entity zone{};
+    zone.owner = 1 - obs.owner;
+    zone.entity_kind = "area";
+    zone.name = "Graveyard_rework";
+    zone.position = cr::Point{3500, obs.own_y(6500)};
+    zone.entity_id = 801;
+    observed.entities = {zone};
+    contact::History prior;
+    for (int k = 0; k < 8; ++k) {
+        prior.update(observed);
+        observed.tick += 5;
+    }
+    auto skeleton = zone;
+    skeleton.entity_kind = "character";
+    skeleton.entity_id = 802;
+    skeleton.name = "Graveyard_rework_Skeleton";
+    skeleton.hitpoints = skeleton.max_hitpoints = 130;
+    observed.entities.push_back(skeleton);
+    const auto live = contact::observe(observed, prior);
+    assert(live.size() == obs.towers.size() + 12);
+    assert(std::abs(live[obs.towers.size() + 1].arrival - .45) < 1e-6);
+
     contact::Field incoming;
     contact::deploy(incoming, GoblinBarrel, GoblinBarrel.stats, {3.5, 25.5}, 3., true, 0.);
     const auto& flight = incoming.drops[0];
