@@ -206,47 +206,48 @@ cr::Action decide(const cr::Observation& obs) {
     hit_wave.first[0] = 2.;
     assert(!defense_search.reinforce(pull, body, hit_wave));
 
-    // The formation leaves only after it disengages. Its hand slot
-    // can draw a frontline card that was not available before defense.
-    auto guard_view = bare;
-    guard_view.phase = "normal";
-    guard_view.remaining_ms = 120000;
-    guard_view.elapsed_ms = 60000;
-    guard_view.effective_elixir = 8.;
-    for (auto& player : guard_view.players)
-        if (player.owner == obs.owner)
-            player.next_card = Knight.id;
-    Board escort(guard_view);
-    Unit attacker{};
-    escort.lanes[0].threat = &attacker;
-    Ledger opponent;
-    plans::Search return_play{escort, guard_view, opponent, field, pass,
-                              plans::Timer::time_point::max(), {}, {}};
-    contact::Result survivors;
-    auto support = contact::body(&Musketeer.stats, {3.5, 11.5}, 700., 1000., 4., true, false);
-    support.in_range = true;
-    survivors.departure[0].watch(support, 4.);
-    assert(survivors.departure[0].hp == 0.);
-    support.in_range = false;
-    survivors.departure[0].watch(support, 4.);
-    assert(survivors.departure[0].ranged >= 130.);
-    const plans::Option guard{cr::play(0,3,8), &Musketeer, &Musketeer.stats, {3.5,8.5},
-                              4., plans::Intent::guard, 0.};
-    assert(!return_play.partner(pass[0], survivors).play.card);
-    auto next = return_play.partner(guard, survivors);
-    assert(next.play.card && next.play.card->id == Knight.id);
-    assert(next.issue + 1.25 <= survivors.departure[0].crossing && next.play.p.y == 14.5);
-    return_play.race.bank = 4.;
-    assert(!return_play.partner(guard, survivors).play.card);
-    return_play.race.clock.elapsed = 239.;
-    assert(return_play.partner(guard, survivors).play.card);
-    return_play.race.threat = &HogRider;
-    return_play.race.their_order = 0.;
-    survivors.departure[0].crossing = 5.;
-    assert(!return_play.partner(guard, survivors).play.card);
-    return_play.race.bank = 8.;
-    survivors.loss[1] = 900.;
-    assert(!return_play.partner(guard, survivors).play.card);
+    // After playing the pull, its return depends on the actual
+    // cost of the four fillers. A second guard can close that opening.
+    using plans::Rotation;
+    auto slot = [](const Card& c) { return Rotation::entry(find(c.id)); };
+    Rotation hand{{slot(Cannon), slot(Knight), slot(Skeletons), slot(Fireball)},
+                  {slot(Archer), slot(Musketeer), slot(Valkyrie), slot(HogRider)},
+                  6., {60.}};
+    const auto* pull_card = find(Cannon.id);
+    const auto* backup = find(Knight.id);
+    assert(hand.ready(pull_card) == 0.);
+    plans::Search::Contest window;
+    window.responses.push_back({pull_card, 1700.});
+    assert(window.opening(hand, 0.) == 0.);
+    auto paid = hand;
+    paid.play(0);
+    assert(!paid.contains(pull_card) && paid.contains(find(Archer.id)));
+    assert(paid.ready(pull_card) > 20. && hand.ready(pull_card) == 0.);
+    const double advantage = window.opening(paid, 2.);
+    assert(advantage > 1000.);
+    window.responses.push_back({backup, 1600.});
+    assert(window.opening(paid, 2.) < advantage / 5.);
+    assert(window.opening(paid, 40.) == 0.);
+    auto endgame = hand;
+    endgame.clock.elapsed = 239.;
+    endgame.play(0);
+    assert(endgame.ready(pull_card) < paid.ready(pull_card));
+    auto loaded = hand;
+    loaded.wait_until(20.);
+    assert(loaded.bank == 10. && loaded.now == 20. && loaded.ready(pull_card) == 20.);
+    loaded.play(0);
+    assert(loaded.bank < 8. && loaded.now == 21.25);
+    // The next draw is visible. Never name an unknown card.
+    Ledger history;
+    history.seen[Knight.id] = 1;
+    history.seen[Cannon.id] = 2;
+    history.plays = 5;
+    const plans::Race start{obs, history};
+    const auto known = Rotation::theirs(start);
+    assert(known.contains(backup) && !known.contains(pull_card));
+    assert(known.ready(pull_card) >= 1.25 && known.ready(find(Archer.id)) == 100.);
+    history.plays = 6;
+    assert(Rotation::theirs(start).contains(pull_card));
 
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.

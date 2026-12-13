@@ -102,4 +102,107 @@ struct Race {
         return best;
     }
 };
+
+// The oldest of the last four cards will be drawn first. An unobserved
+// slot can accelerate a return, but cannot be used as an identified card.
+struct Rotation {
+    struct Entry {
+        const Card* card = nullptr;
+        double cost = 0.;
+    };
+    std::array<Entry, 4> hand{}, queue{};
+    double bank;
+    Timeline clock;
+    double now = 0.;
+
+    static Entry entry(const Card* c) {
+        return {c, c ? double(c->base_cost) : 2.};
+    }
+
+    static Rotation ours(const Race& race) {
+        Rotation r{{}, {}, race.bank, race.clock};
+        const auto& p = race.obs.own_player();
+        if (p.hand.size() != 4)
+            return r;
+        std::set<cr::Id> known;
+        for (int i = 0; i < 4; ++i) {
+            r.hand[i] = entry(find(p.hand[i]));
+            if (const auto& slot = race.obs.placements[i]; slot && slot->effective_cost)
+                r.hand[i].cost = *slot->effective_cost;
+            r.queue[i] = entry(find(race.ledger.recent[i]));
+            known.insert(p.hand[i]);
+            known.insert(race.ledger.recent[i]);
+        }
+        const bool complete = known.size() == 8 && !known.contains(0) && !known.contains(Mirror.id) &&
+                              race.preview && r.queue[0].card == race.preview;
+        if (!complete) {
+            r.queue = {};
+            r.queue[0] = entry(race.preview);
+        }
+        return r;
+    }
+
+    static Rotation theirs(const Race& race) {
+        Rotation r{{}, {}, race.ledger.upper, race.clock};
+        int count = 0;
+        for (auto& e : r.hand)
+            e = entry(nullptr);
+        for (auto& e : r.queue)
+            e = entry(nullptr);
+        for (auto [id, last] : race.ledger.seen) {
+            const int ago = race.ledger.plays - last;
+            const auto* c = find(id);
+            if (!c || ago < 0 || id == Mirror.id)
+                continue;
+            if (ago < 4)
+                r.queue[3 - ago] = entry(c);
+            else if (count < 4)
+                r.hand[count++] = entry(c);
+        }
+        return r;
+    }
+
+    bool contains(const Card* c) const {
+        return c && std::ranges::find(hand, c, &Entry::card) != hand.end();
+    }
+
+    void wait_until(double time) {
+        if (time <= now)
+            return;
+        bank = std::min(10., bank + clock.earn(time) - clock.earn(now));
+        now = time;
+    }
+
+    void play(int slot) {
+        const auto used = hand[slot];
+        const double issue = now + Timeline{clock.elapsed + now}.ready(used.cost - bank);
+        const double liquid = std::min(10., bank + clock.earn(issue) - clock.earn(now));
+        now = issue + 1.25;
+        bank = std::min(10., liquid - used.cost + clock.earn(now) - clock.earn(issue));
+        hand[slot] = queue.front();
+        std::rotate(queue.begin(), queue.begin()+1, queue.end());
+        queue.back() = used;
+    }
+
+    // Estimate time to access. Fillers have no assumed combat value.
+    double ready(const Card* target) const {
+        if (!target)
+            return 100.;
+        Rotation r = *this;
+        for (int draws = 0; draws <= 4; ++draws) {
+            int cheap = -1;
+            for (int i = 0; i < 4; ++i) {
+                const auto& a = r.hand[i];
+                if (a.card && a.card->id == target->id)
+                    return r.now + Timeline{r.clock.elapsed + r.now}.ready(a.cost - r.bank);
+                if (a.cost > 0. && (cheap < 0 || a.cost < r.hand[cheap].cost))
+                    cheap = i;
+            }
+            if (cheap < 0 || draws == 4 || r.now > 40.)
+                return 100.;
+            r.play(cheap);
+        }
+        return 100.;
+    }
+};
 } // namespace plans

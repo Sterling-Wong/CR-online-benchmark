@@ -27,7 +27,7 @@ struct Reply {
 // A reply can be chosen only after the attack is revealed. Competing
 // responses must individually fit the opponent's bank at issue time.
 inline std::array<Reply, 3> answers(const Ledger& m, const Card& attack, const Stats& stats,
-                                     Point p, double refill, double reveal, double funds = -1.) {
+                                     Point p, double refill, double reveal) {
     std::array<Reply, 3> result{};
     const bool air = stats.flying.value_or(false);
     const bool direct = remote(attack.id);
@@ -41,7 +41,7 @@ inline std::array<Reply, 3> answers(const Ledger& m, const Card& attack, const S
             s.buildings_only.value_or(false))
             return;
         const double cost = c.base_cost;
-        const double start = std::max(reveal, .25 * std::ceil(4. * (cost - (funds < 0. ? m.upper : funds)) / refill));
+        const double start = std::max(reveal, .25 * std::ceil(4. * (cost - m.upper) / refill));
         if (start > reveal + 2.5)
             return;
         const bool pull = rush && c.kind == Kind::building;
