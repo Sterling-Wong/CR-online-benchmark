@@ -2547,6 +2547,17 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             q.x += (i == 0 ? 0. : i == 1 ? -inner : inner) * spread;
             q.y += (own ? 1. : -1.) * spread * (i == 0 ? 1.154 : -.577);
             if (id != Skeletons.id) stagger = .1 * i;
+        } else if (!gang && count >= 4 && count <= 6) {
+            // Formation.offset uses an integer half-angle and an
+            // additional 45 degree rotation for the bat formation.
+            constexpr double radians = 3.141592653589793 / 180.;
+            const int turn = count == 4 ? 45 : count == 5 ? 180 : 0;
+            const double angle = radians * (360*i/count + turn + (id == Bats.id ? 45 : 0));
+            const double spacing = id == Bats.id ? .75 : count == 6 ? .6 : .7;
+            const double spread = spacing * .577 / std::sin(radians * (90/count));
+            q.x -= inner * spread * std::sin(angle);
+            q.y -= (own ? 1. : -1.) * spread * std::cos(angle);
+            stagger = (id == Goblins.id ? .2 : .1) * i;
         } else if (count > 1) {
             q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
             q.y += (i / 3) * .65 * (own ? -1 : 1);

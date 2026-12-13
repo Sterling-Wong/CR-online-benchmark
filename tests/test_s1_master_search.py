@@ -1654,6 +1654,14 @@ void check_contacts(const cr::Observation& obs) {
             deploy(row,SpearGoblins,SpearGoblins.stats,{14.5,12.5},2.,own,0.);
             assert(row[1].p.x > 15. && row.back().p.x < 14.);
             assert(row.back().ready == 2.2);
+            row.clear();
+            deploy(row,Goblins,Goblins.stats,{4.5,12.5},2.,own,0.);
+            assert(row.size() == 4 && row[0].p.x < 3.8 && row[3].p.x > 5.2);
+            assert(std::abs(row.back().arrival - 1.6) < .001);
+            row.clear();
+            deploy(row,Bats,Bats.stats,{14.5,12.5},2.,own,0.);
+            assert(row.size() == 5 && row.front().p.x < 13.6);
+            assert((row.front().p.y > 12.5) == own);
         }
         Field siege;
         deploy(siege,Xbow,Xbow.stats,{2.5,12.5},6.,true,0.);
