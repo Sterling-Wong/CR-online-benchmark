@@ -795,10 +795,45 @@ struct Campaign {
         return next.index;
     }
 
+    // Wait for the ability to answer the next attack. A payment on an
+    // empty lane is different from joining a surviving push or forcing
+    // an immediate defense. Only count durable allies that can engage.
+    bool rebuild(const Evaluation& bid) const {
+        const auto& a = micro.options[bid.index];
+        if (!a.card || micro.finish || micro.screen || left <= 15. || bid.open.won ||
+            micro.waiting.won || race.bank >= 9.5 || micro.waiting.loss[1] > 0. ||
+            micro.waiting.exposed > 0. || bid.open.destroyed[0] > micro.waiting.destroyed[0])
+            return false;
+        double escort = 0.;
+        for (const auto& u : micro.initial) {
+            if (u.tower || u.hp <= 0.) continue;
+            if (!u.own) {
+                if (u.p.y <= 19. || (!u.building && u.speed > 0. && u.p.y - 4.*u.speed <= 16.))
+                    return false;
+            } else if (!u.building && u.p.y >= 11. && (u.p.x >= 9.) == (a.p.x >= 9.)) {
+                escort += std::min(u.worth, u.hp / 650.);
+            }
+        }
+        const double liquid = race.bank - a.cost + race.clock.earn(1.5);
+        const double need = std::min(4., ledger.estimate());
+        if (liquid >= need || (escort >= 1.5 && liquid >= 1.5))
+            return false;
+        // Keep the ability to punish a depleted opponent and cash in
+        // an attack before a new defender could reach the target.
+        if (bid.open.first[0] <= 3. && bid.open.loss[0] > micro.waiting.loss[0] + 300.)
+            return false;
+        return ledger.estimate() >= 3. && (!runner(*a.card) || liquid < 2.75);
+    }
+
     cr::Action decide() {
         auto bids = micro.analyze();
         const auto primary = choose(bids);
         const auto selected = secure(bids,primary);
+        const auto choice = std::ranges::find(bids, selected, &Evaluation::index);
+        if (choice != bids.end() && rebuild(*choice)) {
+            mission = {};
+            return cr::wait();
+        }
         if (selected != primary)
             mission = {};
         return micro.options[selected].action;

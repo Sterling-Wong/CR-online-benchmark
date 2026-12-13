@@ -293,6 +293,25 @@ cr::Action decide(const cr::Observation& obs) {
     auto idle = test.evaluate(0);
     assert(test.counter(idle) < -1600. && idle.losing_race);
 
+    // At equal strength a second speculative expense must still leave
+    // the means to defend. Tower danger and a depleted opponent release it.
+    const std::vector<plans::Option> attack_now{
+        {cr::play(0, 3, 14), &Knight, &Knight.stats, {3.5,14.5}, 3., plans::Intent::support, 0.}
+    };
+    plans::Search tempo{exposed, bare, runner, field, attack_now, plans::Timer::time_point::max(), {}, {}};
+    plans::Mission rest;
+    plans::Campaign rebuild(tempo,rest);
+    plans::Evaluation spend;
+    spend.index = 0;
+    tempo.race.bank = 4.;
+    assert(rebuild.rebuild(spend));
+    tempo.waiting.loss[1] = 500.;
+    assert(!rebuild.rebuild(spend));
+    tempo.waiting.loss[1] = 0.;
+    runner.lower = runner.upper = 1.;
+    assert(!rebuild.rebuild(spend));
+    runner.lower = runner.upper = 6.;
+
     // A cycled troop threatens the inner seam only after a princess
     // falls. Both the payment and the observation clock must permit it.
     auto breached = bare;
