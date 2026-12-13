@@ -932,6 +932,23 @@ cr::Action decide(const cr::Observation& obs) {
         rear.stats = &Knight.stats;
         assert(credit(rear,safe) == 0.);
     }
+    {
+        plans::Option attack{cr::play(0,3,obs.own_row(14)),&Giant,&Giant.stats,
+                              {3.5,14.5},5.,plans::Intent::rush,0.};
+        const auto probe = plans::Campaign::slow_entry;
+        assert(probe(attack));
+        attack.p.y = 5.5;
+        assert(!probe(attack));
+        attack.p.y = 14.5;
+        attack.card = &HogRider;
+        attack.stats = &HogRider.stats;
+        assert(!probe(attack));
+        auto line = field;
+        contact::deploy(line,Giant,Giant.stats,{3.5,14.5},5.,true,0.);
+        const auto near = contact::project(line,bare,48);
+        const auto far = contact::project(line,bare,80);
+        assert(far.loss[0] > near.loss[0]);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
