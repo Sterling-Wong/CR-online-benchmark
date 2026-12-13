@@ -482,7 +482,20 @@ cr::Action decide(const cr::Observation& obs) {
     {
         Ledger seen;
         seen.defenses.observe(obs,run);
+        auto escort = run;
+        escort.tick += 10;
+        escort.card_id = Skeletons.id;
+        seen.defenses.observe(obs,escort);
         seen.defenses.observe(obs,stop);
+        assert(!seen.defenses.prior.contains(Skeletons.id));
+        Defenses separate;
+        separate.observe(obs,run);
+        escort.tick = run.tick+30;
+        separate.observe(obs,escort);
+        auto delayed = stop;
+        delayed.tick = escort.tick+25;
+        separate.observe(obs,delayed);
+        assert(separate.prior.at(Skeletons.id).lag == 25);
         assert(seen.defenses.prior.at(HogRider.id).lag == 25);
         seen.plays = 4;
         seen.seen[Cannon.id] = 1;

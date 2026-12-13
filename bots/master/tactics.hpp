@@ -141,8 +141,16 @@ struct Defenses {
         const int side = lane(p);
         if (*e.owner == obs.owner) {
             if (p.y >= 12.5 && std::abs(p.x-9.) >= 1.75 &&
-                (c->kind == Kind::troop || remote(c->id)))
-                pending[side] = {c->id,e.tick};
+                (c->kind == Kind::troop || remote(c->id))) {
+                // An escort sent before the first response arrives is
+                // part of the same push. Remember what drew the guard.
+                auto& lead = pending[side];
+                const auto* core = find(lead.card);
+                if (core && core->base_cost >= 3 && c->base_cost <= 2 &&
+                    e.tick >= lead.tick && e.tick-lead.tick <= 25)
+                    return;
+                lead = {c->id,e.tick};
+            }
             return;
         }
         if (remote(c->id) || p.y < (c->kind == Kind::spell ? 11. : 16.) || c->stats.buildings_only.value_or(false) ||
