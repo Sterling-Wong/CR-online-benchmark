@@ -1839,8 +1839,47 @@ void check_royal_ghost(const cr::Observation& obs) {
     assert(std::ranges::find(actual,overlay.entity_id,&Piece::entity) == actual.end());
 }
 
+void check_future_river_jump(const cr::Observation& obs) {
+    using namespace contact;
+    for (bool forward : {false,true}) {
+        const auto y = [&](double p) { return forward ? p : 32.-p; };
+        Piece tower{{3.5,y(25.5)},4858.,4858.,0.,true,true};
+        tower.tower = tower.vs_air = true;
+        tower.speed = tower.damage = 0.;
+        tower.size = 1.;
+        auto hog = body(&HogRider.stats,{6.5,y(14.5)},2500.,2500.,4.,false,false);
+        assert(jump_to_tower(hog,tower));
+        assert(jump_to_tower(body(&RamRider.stats,hog.p,2500.,2500.,5.,false,false),tower));
+        assert(!jump_to_tower(body(&Knight.stats,hog.p,2500.,2500.,3.,false,false),tower));
+        auto bridge_hog = hog;
+        bridge_hog.p.x = 4.;
+        assert(!jump_to_tower(bridge_hog,tower));
+        auto other_tower = tower;
+        other_tower.p.x = 14.5;
+        assert(!jump_to_tower(hog,other_tower));
+        other_tower = tower;
+        other_tower.king = true;
+        assert(!jump_to_tower(hog,other_tower));
+
+        Trajectory trace;
+        Field f;
+        f.push_back(tower);
+        f.push_back(hog);
+        // The candidate starts on dry ground with no observed jump velocity.
+        assert(!hog.across.y);
+        project(f,obs,8,{},&trace);
+        const auto& landing = trace.samples[6].front().p;
+        assert(landing.x > 4. && y(landing.y) >= 17.25 - 1.e-6);
+        f[1] = bridge_hog;
+        trace = {};
+        project(f,obs,8,{},&trace);
+        assert(trace.samples[5].front().p.x < 4.);
+    }
+}
+
 cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
+    check_future_river_jump(obs);
     check_royal_ghost(obs);
     check_fans(obs);
     check_cannon_barrage(obs);

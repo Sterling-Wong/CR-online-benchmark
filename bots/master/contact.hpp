@@ -605,6 +605,7 @@ struct Piece {
     bool own, building;
     bool tower = false, king = false, air = false, vs_air = false, vs_ground = true, structures = false;
     bool approaching = false, splash = false, burst = false, miner = false;
+    bool jumps_to_tower = false;
     bool ignores_pushback = false;
     double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
@@ -846,6 +847,26 @@ inline void observe_barrages(Field& f, const cr::Observation& o, const History& 
         }
 }
 
+// CRForge RouteFollower.crossWaterByJumping. With no building pulling
+// the rider, use its line to the same-lane princess tower. A route that
+// misses the bridge stays on the water jump until the far bank.
+inline bool jump_to_tower(const Piece& rider, const Piece& tower) {
+    if (!rider.jumps_to_tower || !tower.tower || tower.king ||
+        std::abs(rider.p.y-16.) > 4.5 ||
+        (rider.p.y-16.)*(tower.p.y-16.) >= 0. ||
+        (rider.p.x-9.)*(tower.p.x-9.) < 0.)
+        return false;
+    const double center = rider.p.x < 9. ? 3.5 : 14.5;
+    const double mid = rider.p.x + (tower.p.x-rider.p.x)*(16.-rider.p.y)/(tower.p.y-rider.p.y);
+    return std::abs(mid-center) >= 1.25;
+}
+
+inline Point river_step(Point p, Point travel, double dt) {
+    const double bank = travel.y > 0. ? 17.25 : 14.75;
+    const double until_bank = (bank-p.y)/travel.y;
+    return offset(p,travel,std::clamp(until_bank,0.,dt));
+}
+
 inline Point turn(Point dir, int degrees) {
     constexpr double radians = 3.141592653589793 / 180.;
     const double c = std::cos(degrees * radians), s = std::sin(degrees * radians);
@@ -969,6 +990,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.fan = name == "Firecracker_EV1" ? Fan::evolved_firecracker : Fan::firecracker;
         }
         a.miner = name == Miner.stats.unit;
+        a.jumps_to_tower = name == "HogRider" || name == "Ram";
         a.rider = name == "Ram";
         a.windup = first_strike(name);
         if (name.starts_with("AngryBarbarian_EV1"))
@@ -2477,10 +2499,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (a.chilled > now && a.next > now)
                 a.next += dt * .3;
             if (a.across.y) {
-                if (water(a.p)) {
-                    const double bank = a.across.y > 0. ? 17.25 : 14.75;
-                    const double time = std::min(dt,(bank-a.p.y)/a.across.y);
-                    pos[i] = {a.p.x+time*a.across.x,a.p.y+time*a.across.y};
+                const double bank = a.across.y > 0. ? 17.25 : 14.75;
+                if ((bank-a.p.y)*a.across.y > 1.e-6) {
+                    pos[i] = river_step(a.p,a.across,dt);
                     a.in_range = false;
                     continue;
                 }
@@ -2532,7 +2553,31 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 } else {
                     a.in_range = false;
                     Point goal = b.p;
-                    if (a.bridges_only() && (a.p.y - 16.) * (goal.y - 16.) < 0. && std::abs(a.p.y - 16.) > .65) {
+                    if (jump_to_tower(a,b)) {
+                        const bool forward = a.p.y < 16.;
+                        const double near = forward ? 14.75 : 17.25;
+                        const double far = 32. - near;
+                        const double center = a.p.x < 9. ? 3.5 : 14.5;
+                        const double bridge_y = forward ? 16.7 : 15.3;
+                        const double slope = (center-a.p.x)/(bridge_y-a.p.y);
+                        if ((near-a.p.y)*(far-near) > 1.e-6) {
+                            goal = {a.p.x+slope*(near-a.p.y),near};
+                            d = std::sqrt(a.p.gap2(goal));
+                        } else {
+                            // Keep the existing bridge approach bearing at the
+                            // river center. Extending the line to the crown
+                            // directly from shore overstates wide landings.
+                            const double turn_y = forward ? std::max(a.p.y,15.35) : std::min(a.p.y,16.65);
+                            const double turn_x = a.p.x+slope*(turn_y-a.p.y);
+                            const double mid_x = turn_x+(b.p.x-turn_x)*(16.-turn_y)/(b.p.y-turn_y);
+                            const double land_x = a.p.x+(mid_x-a.p.x)*(far-a.p.y)/(16.-a.p.y);
+                            const Point touchdown{std::clamp(land_x,.25,17.75),far};
+                            a.across = offset({},direction(a.p,touchdown),3.2);
+                            pos[i] = river_step(a.p,a.across,dt);
+                            continue;
+                        }
+                    } else if (a.bridges_only() && (a.p.y - 16.) * (goal.y - 16.) < 0. &&
+                               std::abs(a.p.y - 16.) > .65) {
                         goal = {a.p.x < 9 ? 3.5 : 14.5, a.p.y < 16 ? 16.7 : 15.3};
                         d = std::sqrt(a.p.gap2(goal));
                     }
