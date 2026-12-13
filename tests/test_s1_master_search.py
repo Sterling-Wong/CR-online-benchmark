@@ -369,6 +369,20 @@ void check_exchange(const cr::Observation& obs) {
         view.effective_elixir = 3.;
         plans::detail::Pool poor(home);
         assert(poor.flank(0,0,true) < 0);
+        view.effective_elixir = 6.;
+        mask.visible_card_id = mask.effective_card_id = Xbow.id;
+        mask.effective_cost = 6.;
+        plans::detail::Pool siege(home);
+        siege.complete(0);
+        for (double x : {2.5,15.5})
+            assert(std::ranges::any_of(siege.entries,[&](const auto& e) {
+                return e.option.intent == plans::Intent::siege &&
+                       e.option.p.x == x && e.option.p.y == 12.5;
+            }));
+        mask.bitmap.fill(0);
+        plans::detail::Pool closed(home);
+        closed.complete(0);
+        assert(closed.entries.empty());
     }
     {
         auto view = obs;

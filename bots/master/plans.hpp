@@ -343,6 +343,9 @@ public:
             }
             if (s1::siege(card->id)) {
                 near(slot, {x, 14.5}, 1.6, .5);
+                // Leave the bridge clear for a screen while keeping the
+                // princess tower in range. Respect the full footprint mask.
+                add_play(slot, {side ? 15 : 2, o.own_row(12)}, .6);
                 continue;
             }
             if (card->kind != Kind::troop)
