@@ -504,6 +504,28 @@ inline double sight_range(std::string_view name) {
     return 5.5;
 }
 
+// CRForge 81c05ce RouteFollower.crossWaterByJumping and the
+// standard half-tile arena. A rider already over water should not
+// turn back to a bridge when a tower or building acquires it.
+inline bool water(Point p) {
+    return p.y >= 15. && p.y < 17. && (p.x < 2.5 || p.x >= 4.5) &&
+           (p.x < 13.5 || p.x >= 15.5);
+}
+
+inline Point crossing(const History& history, const cr::Entity& e, Point p, int tick) {
+    if (!water(p) || history.tick < 0 || tick != history.tick + 5 ||
+        !(e.name == "HogRider" || e.name.starts_with("RoyalHog") || e.name == "VoodooHog" ||
+          e.name == "Prince" || e.name == "DarkPrince" || e.name == "DarkPrinceHero_Mount" ||
+          e.name == "Ram")) return {};
+    for (const auto& t : history.tracks) {
+        if (t.projectile || t.id != e.entity_id || t.owner != e.owner) continue;
+        const double step = std::sqrt(p.gap2(t.p));
+        if (step < .67 || step > .9 || std::abs(p.y-t.p.y) < .25) break;
+        return {(p.x-t.p.x)*3.2/step,(p.y-t.p.y)*3.2/step};
+    }
+    return {};
+}
+
 struct Piece {
     Point p;
     double hp, full, worth;
@@ -532,6 +554,7 @@ struct Piece {
     bool in_range = false;
     int pursuit = -1;
     double sight = 5.5;
+    Point across{};
     double size = .5; // Collision radius in tiles.
     double reach(const Piece& b) const { return range + size + b.size; }
     bool accepts(const Piece& b, double now) const {
@@ -1394,6 +1417,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         a.entity = e.entity_id;
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
+        a.across = crossing(prev,e,p,o.tick);
         secondary(a, e.name);
         if (a.building) spawner(a,e.name,prev.age(e,o.tick));
         if (a.spawn == Spawn::hut) {
@@ -1918,6 +1942,16 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 a.next -= dt * .3;
             if (a.chilled > now && a.next > now)
                 a.next += dt * .3;
+            if (a.across.y) {
+                if (water(a.p)) {
+                    const double bank = a.across.y > 0. ? 17.25 : 14.75;
+                    const double time = std::min(dt,(bank-a.p.y)/a.across.y);
+                    pos[i] = {a.p.x+time*a.across.x,a.p.y+time*a.across.y};
+                    a.in_range = false;
+                    continue;
+                }
+                a.across = {};
+            }
             const int j = choose(a, f, now);
             if (j != a.target) {
                 a.launch = -1.;

@@ -70,6 +70,21 @@ cr::Action decide(const cr::Observation& obs) {
     assert(!plans::can_join(joiner,2,5.,2.));
     assert(!plans::can_join(joiner,0,4.9,2.));
     assert(std::holds_alternative<cr::Wait>(plans::join_push(obs,{},{})));
+    {
+        contact::History path;
+        path.tick = 1900;
+        cr::Entity hog{};
+        hog.entity_id = 54;
+        hog.name = "HogRider";
+        hog.owner = obs.owner;
+        path.tracks.push_back({hog.owner,hog.entity_id,{4.571,15.571}});
+        const auto v = contact::crossing(path,hog,{5.136,16.136},1905);
+        assert(v.y > 2.2 && v.x > 2.2 && std::abs(v.gap2({})-10.24) < 1.e-6);
+        assert(!contact::water({3.5,15.5}) && !contact::water({14.5,16.5}));
+        assert(!contact::crossing(path,hog,{5.136,16.136},1910).y);
+        hog.name = "BattleRam";
+        assert(!contact::crossing(path,hog,{5.136,16.136},1905).y);
+    }
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;
