@@ -23,19 +23,22 @@ class S1MasterForecastTests(unittest.TestCase):
         subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
         cls.binaries = {"master": binary}
 
-    def test_opening_wait_ends_on_reveal_contact_or_a_full_bank(self):
+    def test_opening_preserves_a_response_until_reveal_or_overflow(self):
         for seat in (0, 1):
-            for mode in ("blind", "reveal", "contact", "full"):
+            for mode in ("blind", "preview", "reveal", "contact", "full"):
                 with self.subTest(seat=seat, mode=mode):
                     bank = 9.6 if mode == "full" else 7.6
                     source = anchors.visible(seat, elixir=bank)
                     tick = 205 if mode == "full" else 110
                     source.update(tick=tick, phase="normal", events=[])
                     source["time"].update(elapsed_ms=50*tick, remaining_ms=180000-50*tick, elixir_multiplier=1)
-                    hand = (26000004, 26000021, 26000000, 26000010)
-                    source["players"][seat].update(hand=hand, next_card=28000014)
-                    cells = [(x, y) for x in range(18) for y in range(15)]
-                    for slot, (card, cost) in enumerate(zip(hand, (7, 4, 3, 1))):
+                    # A Giant Skeleton start leaves enough for Bats on
+                    # the next draw, but not for an Electro Wizard.
+                    hand = (28000001, 26000046, 26000042, 26000020)
+                    preview = 26000049 if mode == "preview" else 26000036
+                    source["players"][seat].update(hand=hand, next_card=preview)
+                    for slot, (card, cost) in enumerate(zip(hand, (3, 3, 4, 6))):
+                        cells = [(x, y) for x in range(18) for y in range(32 if slot == 0 else 15)]
                         anchors.placement(source, seat, slot, card, cost, cells)
                     if mode == "reveal":
                         source["events"] = [dict(owner=1-seat, event_type="action_executed", card_id=26000021,
@@ -44,6 +47,8 @@ class S1MasterForecastTests(unittest.TestCase):
                         source["entities"] = [anchors.unit(seat, False, 77, "HogRider", 3500, 14000, 2100)]
                     action, = anchors.S1CppAnchorTests.observe(self, "master", seat, source)
                     self.assertEqual(action["kind"] == "wait", mode == "blind")
+                    if mode == "preview":
+                        self.assertEqual(action.get("hand_slot"), 3)
 
     def test_bridge_attack_keeps_a_defensive_reserve(self):
         for seat in (0, 1):

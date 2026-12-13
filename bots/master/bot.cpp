@@ -24,13 +24,6 @@ cr::Action decide(const cr::Observation& obs) {
             mission = {};
         return urgent;
     }
-    // While neither player has shown a card, keep both lanes available.
-    // Stop waiting before another decision plus the command delay would
-    // waste income, or immediately on the first sign of a commitment.
-    if (obs.phase == "normal" && !ledger.plays && !ledger.recent.back() &&
-        obs.entities.empty() && obs.elapsed_ms.value_or(obs.tick * 50) < 12000 &&
-        obs.effective_elixir.value_or(0.) + 1.5 / 2.8 < 10.)
-        return cr::wait();
     const auto deadline = plans::Timer::now() + std::chrono::milliseconds(8);
     const s1::Board board(obs);
     const auto actions = s1::candidates(board, ledger);
