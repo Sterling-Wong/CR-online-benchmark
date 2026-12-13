@@ -111,7 +111,8 @@ struct Search {
                                                 const Result& stopped) const {
         if (stopped.loss[0] < 300. || stopped.won < 0 ||
             !ledger.seen.contains(guard.card->id) || !ledger.seen.contains(other.card->id) ||
-            guard.card == other.card || ledger.out_of_cycle(guard.card->id) || ledger.out_of_cycle(other.card->id) ||
+            guard.card->id == other.card->id || ledger.out_of_cycle(guard.card->id) ||
+            ledger.out_of_cycle(other.card->id) ||
             (guard.card->kind == Kind::building && other.card->kind == Kind::building))
             return std::nullopt;
         const double bank = std::min(10., ledger.estimate() + race.clock.earn(guard.delay));
@@ -129,9 +130,12 @@ struct Search {
 
     // Waiting and committing face the same price of breaking through
     // a single defender, an alternative guard, or a funded second card.
-    double defend(const Option& a, const Field& line, Evaluation& e) {
+    double defend(const Option& a, const Field& line, Evaluation& e, const Card* spent = nullptr) {
         const auto& r = e.open;
-        const double free = value(r, a.cost);
+        auto score = [&](const Result& outcome, double foe = 0.) {
+            return value(outcome, a.cost, foe) + race.initiative(outcome, a, spent, foe);
+        };
+        const double free = score(r);
         double defended = free;
         Result first_stop;
         auto test = [&](const auto& reply, Result* capture = nullptr) {
@@ -144,7 +148,7 @@ struct Search {
             // Do not promise an easy spell finish if that threshold
             // disappears as soon as the opponent buys a defense.
             e.future = std::min(e.future, .3 * race.progress(a, stopped));
-            return value(stopped, a.cost, reply.card->base_cost);
+            return score(stopped, reply.card->base_cost);
         };
         const double rate = s1::beam::regen(board);
         const bool informed = ledger.reactions.size >= 2;
@@ -167,7 +171,7 @@ struct Search {
                     ++work;
                     const auto blocked = contact::project(after, obs, horizon);
                     const double cost = guard->card->base_cost + follow->card->base_cost;
-                    const double joint = value(blocked, a.cost, cost);
+                    const double joint = score(blocked, cost);
                     if (joint < result) {
                         result = joint;
                         known = true;
@@ -370,7 +374,10 @@ struct Search {
         ++work;
         const auto saved = contact::project(covered, obs, horizon);
         lost &= saved.won < 0;
-        return value(saved, root.cost+reply->cost, incoming.cost);
+        auto pair = root;
+        pair.cost += reply->cost;
+        return value(saved, pair.cost, incoming.cost) +
+               race.initiative(saved, pair, reply->card, incoming.cost);
     }
 
     double counter(Evaluation& e) {
@@ -401,7 +408,7 @@ struct Search {
             if (pushed.loss[1] <= e.open.loss[1]+100. &&
                 pushed.won >= e.open.won)
                 continue;
-            double v = value(pushed, a.cost, c->base_cost);
+            double v = value(pushed, a.cost, c->base_cost) + race.initiative(pushed, a, nullptr, c->base_cost);
             bool lost = pushed.won < 0;
             if (lost || pushed.loss[1] > e.open.loss[1] + 100.)
                 v = std::max(v, answer(a, line, pressure, issue, lost));
@@ -500,7 +507,7 @@ struct Search {
         auto both = a.card ? a : b;
         both.cost = a.cost + b.cost;
         pair.future = a.card ? std::min(e.future, next.future) : next.future;
-        const double response = defend(both, line, pair);
+        const double response = defend(both, line, pair, b.card);
         const double score = response + pair.future + (a.card ? e.risk : 0.);
         if (!a.card) {
             if (timely_cover && pair.open.loss[1] + 250. >= next.open.loss[1])

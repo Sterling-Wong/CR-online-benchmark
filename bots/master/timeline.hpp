@@ -78,6 +78,59 @@ struct Race {
         return std::max(clock.ready(fee - bank), 1.25 * (fillers + int(root.card != nullptr)));
     }
 
+    // An exchange may leave a defender approaching the bridge. Look
+    // for a complement in the rotated hand, payable in time to join.
+    // Only value a future attack after the immediate defense holds.
+    double initiative(const contact::Result& r, const Option& root,
+                      const Card* spent, double enemy_cost) const {
+        if (r.won || r.destroyed[1] || r.loss[1] + r.exposed > 150. || r.end < 8.)
+            return 0.;
+        double best = 0.;
+        for (int side : {0, 1}) {
+            const auto& ours = r.waves[1][side];
+            if (ours.front < 650. && ours.ranged < 120.)
+                continue;
+            const double launch = r.end + std::max(0., ours.approach - 1.);
+            if (obs.remaining_ms.value_or(180000) * .001 < launch + 5.)
+                continue;
+            const double available = std::min(10., bank - root.cost + clock.earn(launch));
+            const double foe = std::min(10., ledger.estimate() - enemy_cost + clock.earn(launch));
+            const auto& opposite = r.waves[0][1-side];
+            const double reserve = std::min(4., opposite.dps / 140. + opposite.front / 1500.);
+            if (available < reserve)
+                continue;
+            double strength = std::min(ours.front / 1300., ours.ranged / 200.);
+            auto partner = [&](const Card* c) {
+                if (!c || (root.card && c->id == root.card->id) || (spent && c->id == spent->id) ||
+                    c->base_cost + reserve > available)
+                    return;
+                const auto& s = c->stats;
+                double join = 0.;
+                if (s1::remote(c->id) && ours.front >= 900.)
+                    join = std::min(1.5, ours.front / 1600.);
+                else if (c->kind == Kind::troop) {
+                    const double hp = s.ranked_hitpoints.value_or(0);
+                    const double pace = s.move_speed.value_or(60) / 50.;
+                    const double dps = s1::hit_rate(s) * std::min(3, s.count.value_or(1));
+                    if (ours.ranged >= 120. && hp >= 900. && pace >= .9)
+                        join = std::min(ours.ranged / 180., hp / 1600.);
+                    if (ours.front >= 650. && (s.range.value_or(0) >= 3500 || runner(*c)))
+                        join = std::max(join, std::min(ours.front / 1400., dps / 220.));
+                }
+                const double gap = std::max(0., foe - available + c->base_cost);
+                strength = std::max(strength, join / (1. + .16 * gap));
+            };
+            for (auto id : obs.own_player().hand)
+                partner(find(id));
+            if (root.card)
+                partner(preview);
+            const double contest = 1. + .10 * foe + .002 * r.waves[0][side].dps;
+            best = std::max(best, 520. * std::min(1.65, strength) /
+                                 (contest * (1. + .13 * ours.approach)));
+        }
+        return best;
+    }
+
     double progress(const Option& root, const contact::Result& r) const {
         const double low = r.nearest[0];
         const double left = obs.remaining_ms.value_or(180000) * .001;
@@ -95,7 +148,7 @@ struct Race {
             if (arrival > std::min(40., left))
                 continue;
             double stake = lethal ? 1800. : runner(*c) ? 320. : std::min(270., double(c->ranked_crown_damage));
-            if (root.card == c && r.loss[0] < 120.)
+            if (root.card && root.card->id == c->id && r.loss[0] < 120.)
                 stake *= .5;
             best = std::max(best, stake / (1. + .1 * ready));
         }

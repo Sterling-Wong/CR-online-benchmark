@@ -1245,7 +1245,31 @@ inline int choose(Piece& a, const Field& f, double now) {
     return best;
 }
 
+// At the end of a tactical exchange a surviving defender may be the
+// front or the back of the next push. Track when each reaches the river.
+struct Wave {
+    double front = 0., ranged = 0., dps = 0., approach = 100.;
+    void include(const Piece& unit, double now) {
+        if (unit.building || unit.speed <= .1 || unit.damage <= 0. || unit.burst)
+            return;
+        const double depth = unit.own ? unit.p.y : 32. - unit.p.y;
+        if (depth > 20. || (unit.in_range && depth < 11.))
+            return;
+        const double delay = std::max(0., unit.ready - now) + std::max(0., 15. - depth) / unit.speed;
+        if (delay > 8.)
+            return;
+        const double power = unit.damage / unit.period;
+        if (unit.range >= 3.5 && !unit.structures)
+            ranged += power * std::min(1., unit.hp / 500.);
+        else
+            front += unit.hp;
+        dps += power;
+        approach = std::min(approach, delay);
+    }
+};
+
 struct Result {
+    Wave waves[2][2]{};
     Point objective{};
     double priority = 0., progress[2]{};
     double follow = 0.;
@@ -1955,6 +1979,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (a.hp <= 0.)
                 ++out.destroyed[a.own];
         } else if (a.hp > 0 && a.arrival <= out.end) {
+            out.waves[a.own][a.p.x >= 9.].include(a, out.end);
             double retained = a.worth * (.25 + .75 * std::min(1., a.hp / a.full));
             out.survivors[a.own] += retained * (a.building ? .42 : 1.);
             // Beyond the horizon a surviving forward threat can still

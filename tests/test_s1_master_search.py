@@ -206,6 +206,42 @@ cr::Action decide(const cr::Observation& obs) {
     hit_wave.first[0] = 2.;
     assert(!defense_search.reinforce(pull, body, hit_wave));
 
+    // A surviving ranged unit can be screened by the next draw,
+    // provided its cost and the other lane's reserve are both met.
+    auto rotation = obs;
+    for (auto& player : rotation.players)
+        if (player.owner == rotation.owner) {
+            player.hand = {Skeletons.id, Zap.id, Log.id, Arrows.id};
+            player.next_card = Knight.id;
+        }
+    plans::Race response{rotation, defense_pair};
+    contact::Result survivors;
+    survivors.end = 9.6;
+    contact::Piece ranged{{3.5, 14.5}, 800., 900., 4., true, false};
+    ranged.range = 5.;
+    ranged.damage = 200.;
+    ranged.period = 1.;
+    auto& wave = survivors.waves[1][0];
+    ranged.building = true;
+    wave.include(ranged, survivors.end);
+    assert(wave.ranged == 0.);
+    ranged.building = false;
+    wave.include(ranged, survivors.end);
+    assert(wave.ranged == 200. && wave.approach < 1.);
+    const plans::Option cycle{cr::play(0, 3, 8), &Skeletons, &Skeletons.stats,
+                              {3.5, 8.5}, 1., plans::Intent::cycle, 0.};
+    assert(response.initiative(survivors, pass[0], nullptr, 0.) == 0.);
+    assert(response.initiative(survivors, cycle, nullptr, 0.) > 0.);
+    assert(response.initiative(survivors, cycle, &Knight, 0.) == 0.);
+    response.clock.elapsed = 50.;
+    response.bank = 2.;
+    assert(response.initiative(survivors, cycle, nullptr, 0.) > 0.);
+    survivors.waves[0][1].front = 3000.;
+    assert(response.initiative(survivors, cycle, nullptr, 0.) == 0.);
+    survivors.waves[0][1] = {};
+    survivors.loss[1] = 600.;
+    assert(response.initiative(survivors, cycle, nullptr, 0.) == 0.);
+
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.
     const plans::Timeline early{119.}, late{239.};
