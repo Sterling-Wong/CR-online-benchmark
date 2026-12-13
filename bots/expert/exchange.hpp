@@ -368,32 +368,206 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
            60. * (r.pressure[1] - r.pressure[0]);
 }
 
+// The next decision after a guard is revealed may be a spell, a
+// reinforcement elsewhere, or no follow-up. Forecast the remaining
+// hand at that point. None of these counterfactual orders is queued.
+struct Followup {
+    const cr::Observation& obs;
+    double enemy, rate;
+    std::chrono::steady_clock::time_point deadline;
+    struct Option {
+        const Card* card;
+        const Stats* stats;
+        double cost;
+        int slot;
+    };
+    std::vector<Option> hand;
+
+    Followup(const cr::Observation& o, double amount, std::chrono::steady_clock::time_point end)
+        : obs(o), enemy(amount), rate(o.elixir_multiplier.value_or(1.) / 2.8), deadline(end) {
+        for (int i = 0; i < cr::hand_size; ++i) {
+            const auto& p = o.placements[i];
+            if (!p)
+                continue;
+            const auto id = p->effective_card_id.value_or(p->visible_card_id.value_or(0));
+            const auto* c = find(id);
+            if (!c || id == Mirror.id)
+                continue;
+            const auto* s = find_stats(id, p->form_code.value_or(0));
+            hand.push_back({c, s ? s : &c->stats, p->effective_cost.value_or(c->base_cost), i});
+        }
+        if (auto* c = find(o.own_player().next_card.value_or(0)); c && c->id != Mirror.id)
+            hand.push_back({c, &c->stats, double(c->base_cost), -1});
+    }
+
+    double after(const Field& line, const Result& stop, const Order* first, const Intercept& reply,
+                 bool defending, int horizon) const {
+        const double open = utility(stop, enemy, true);
+        if (stop.won > 0 || stop.end <= reply.delay + 2.25 || rate <= 0.)
+            return open;
+        const double bank = obs.effective_elixir.value_or(0.) - (first ? first->cost : 0.);
+        double best = open;
+        const bool air = reply.card->stats.flying.value_or(false);
+        const bool left = reply.p.x < 9.;
+        for (auto [card, stats, cost, slot] : hand) {
+            if (std::chrono::steady_clock::now() >= deadline)
+                break;
+            if (slot == (first ? first->slot : -1))
+                continue;
+            const bool spell = card->kind == Kind::spell;
+            const bool building = card->kind == Kind::building;
+            if (spell && (card->id == GoblinBarrel.id || card->id == Graveyard.id ||
+                          expert::damage(card->id, *stats) <= 0. ||
+                          (air && !stats->targets_air.value_or(false))))
+                continue;
+            if (!spell && (!defending || stats->buildings_only.value_or(false) ||
+                           (air && !building && !stats->targets_air.value_or(false)) ||
+                           card->id == Miner.id || card->id == GoblinDrill.id || card->id == ElixirCollector.id))
+                continue;
+            double when = std::max(reply.delay + 1.25, .25 * std::ceil(4. * (cost - bank) / rate));
+            if (when > reply.delay + 3.5 || when + 1.25 >= stop.end)
+                continue;
+            Point p = reply.p;
+            if (defending) {
+                if (building)
+                    p = {left ? 7.5 : 10.5, 10.5};
+                else {
+                    const double speed = reply.card->stats.move_speed.value_or(60) / 50.;
+                    p.y = std::clamp(p.y - (when - reply.delay + .5) * speed, 5.5, 13.5);
+                    if (!spell && stats->range.value_or(0) >= 3500) {
+                        p.x += left ? 2. : -2.;
+                        p.y -= 3.;
+                    }
+                }
+            } else if (card->id != Log.id && card->id != BarbLog.id) {
+                // Include a nearby tower only when the spell also
+                // reaches the guard. Aim at the guard in other cases.
+                for (const auto& a : line) {
+                    if (!a.tower || a.own || a.king)
+                        continue;
+                    double radius = stats->spell_radius.value_or(2000) * .001;
+                    if (a.p.gap2(p) <= 4. * radius * radius)
+                        p = {.5 * (p.x + a.p.x), .5 * (p.y + a.p.y)};
+                }
+            }
+            if (expert::rolling(card->id)) {
+                p.y = std::min(14.5, p.y - 2.);
+                if (reply.p.y - p.y > (card->id == Log.id ? 10.7 : 5.1))
+                    continue;
+            }
+            p.x = std::floor(std::clamp(p.x, 0., 17.)) + .5;
+            p.y = std::floor(std::clamp(p.y, 0., 31.)) + .5;
+            if (!spell && std::ranges::any_of(line, [&](const Piece& a) {
+                    return a.building && a.p.gap2(p) < (building ? 9. : 2.25);
+                }))
+                continue;
+            auto evaluate = [&](double delay) {
+                auto next = line;
+                if (!spell)
+                    deploy(next, *card, *stats, p, cost, true, delay);
+                auto final = project(next, obs, horizon, spell ? Cast{card, p, delay} : Cast{});
+                double value = utility(final, enemy, true) - 235. * cost;
+                if (final.won <= 0 && (defending ? final.loss[1] >= stop.loss[1]
+                                                 : final.loss[0] <= stop.loss[0] && final.follow <= stop.follow))
+                    return open;
+                return value;
+            };
+            double gain = evaluate(when);
+            if (gain > best && std::chrono::steady_clock::now() < deadline) {
+                // A speculative line should survive one more observation.
+                double slow = evaluate(when + .25);
+                best = std::max(best, .5 * (gain + std::min(gain, slow)));
+            }
+        }
+        return open + .7 * (best - open);
+    }
+};
+
+// One affordable alternative to a local guard is a race for the
+// exposed crown. Only use already revealed cards back in rotation.
+template <class Memory>
+std::optional<Intercept> counterattack(const Field& f, const Memory& m, double refill) {
+    if (refill <= 0.)
+        return {};
+    std::optional<Intercept> best;
+    double priority = 0.;
+    for (const auto& [id, seen] : m.last_seen) {
+        if (m.enemy_plays - seen < 4)
+            continue;
+        auto* c = find(id);
+        if (!c || c->base_cost > m.enemy_elixir + 1.5 * refill)
+            continue;
+        const bool remote = id == GoblinBarrel.id || id == GoblinDrill.id || id == Miner.id;
+        const bool rush = id == RamRider.id || id == BattleRam.id || id == RoyalHogs.id ||
+                          id == HogRider.id || id == Wallbreakers.id || id == Balloon.id ||
+                          id == AngryBarbarians.id || id == Prince.id || id == Assassin.id;
+        if (!remote && !rush)
+            continue;
+        for (const auto& t : f) {
+            if (!t.own || !t.tower || (t.king && !t.damage))
+                continue;
+            double x = t.p.x;
+            if (t.king) {
+                x = 3.5;
+                for (const auto& other : f)
+                    if (other.own && other.tower && !other.king && other.p.x < 9.)
+                        x = 14.5;
+            }
+            double delay = std::max(.5, (c->base_cost - m.enemy_elixir) / refill);
+            double speed = std::max(.7, c->stats.move_speed.value_or(60) / 50.);
+            double arrival = delay + (remote ? 3.5 : 2. + (15.5 - t.p.y) / speed);
+            double damage = remote ? 350. : c->stats.ranked_damage.value_or(250) *
+                                                    std::min(3, c->stats.count.value_or(1));
+            double value = damage / (arrival * std::max(800., t.hp));
+            if (!remote)
+                for (const auto& a : f)
+                    if (a.own && !a.tower && std::abs(a.p.x - x) < 4. && a.p.y < 17.)
+                        value *= .65;
+            if (value > priority) {
+                priority = value;
+                Point p = remote ? Point{std::floor(t.p.x) + .5, std::floor(t.p.y + 1.) + .5}
+                                 : Point{x, 17.5};
+                best = Intercept{c, p, delay};
+            }
+        }
+    }
+    return best;
+}
+
 template <class Memory>
 double contest(const cr::Observation& o, const Memory& m, const Field& line, int horizon, Cast cast,
-               const Result& r) {
+               const Result& r, const Followup* plan = nullptr, const Order* first = nullptr) {
     const double prior = utility(r, m.enemy_elixir);
     const double refill = o.elixir_multiplier.value_or(1.) / 2.8;
     auto guard = intercept(line, r, m, refill);
-    if (!guard)
+    const auto race = plan ? counterattack(line, m, refill) : std::nullopt;
+    if (!guard && !race)
         return prior;
     const double open = utility(r, m.enemy_elixir, true);
     // Each response starts from the same deployment. The opponent can
     // decline an unfavorable trade. Never spend both cards together.
-    auto answer = [&](const Intercept& choice) {
+    auto answer = [&](const Intercept& choice, bool defending = false) {
         auto defended = line;
         choice.add(defended);
-        auto stopped = project(defended, o, horizon, cast);
-        double value = utility(stopped, m.enemy_elixir, true) + 200. * choice.card->base_cost;
+        if (cast.card)
+            defended.committed.push_back(cast);
+        auto stopped = project(defended, o, horizon);
+        const double benefit = plan ? plan->after(defended, stopped, first, choice, defending, horizon)
+                                    : utility(stopped, m.enemy_elixir, true);
+        double value = benefit + 200. * choice.card->base_cost;
         return std::min(open, value);
     };
-    double response = answer(*guard);
-    if (auto other = intercept(line, r, m, refill, guard->card)) {
+    double response = guard ? answer(*guard) : open;
+    auto other = guard ? intercept(line, r, m, refill, guard->card) : std::nullopt;
+    if (other) {
         const double second = answer(*other);
         // With a complete public rotation, protect against the better
         // reply. A partially revealed deck can use proxy cards, so
         // neither hypothesis should decide the entire exchange.
         response = m.last_seen.size() >= 8 ? std::min(response, second) : .5 * (response + second);
     }
+    if (race)
+        response += .6 * std::min(0., answer(*race, true) - response);
     return std::min(prior, open + .65 * (response - open));
 }
 
@@ -419,7 +593,8 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
         return 235. * move.cost + 165. * std::max(0., reserve - elixir + move.cost);
     };
     double best = 0.;
-    const double hold = contest(o, m, f, horizon, {}, idle);
+    const Followup plan(o, m.enemy_elixir, deadline);
+    const double hold = contest(o, m, f, horizon, {}, idle, &plan);
     // Include the standing wave when locating a possible pull or a
     // defender. The new card may be a spell, or pressure the other lane.
     auto marginal = [&](const Order& move, double delay) {
@@ -427,7 +602,7 @@ std::optional<cr::Action> counterpush(const cr::Observation& o, const Field& f, 
         move.add(line, delay);
         Cast cast = move.spell() ? Cast{move.card, move.p, delay} : Cast{};
         const auto r = project(line, o, horizon, cast);
-        return contest(o, m, line, horizon, cast, r) - hold;
+        return contest(o, m, line, horizon, cast, r, &plan, &move) - hold;
     };
     const Order* reinforcement = nullptr;
     std::stable_sort(choices.begin(), choices.end(), [](const Order& a, const Order& b) {
@@ -624,7 +799,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                 contact = true;
     }
     if (!contact && !incoming) {
-        if (!attack && wave_hp >= 500.)
+        if (!attack && (wave_hp >= 500. || (elixir >= 4. && o.tick % 10 == 0)))
             return counterpush(o, f, m, deadline);
         return std::nullopt;
     }
