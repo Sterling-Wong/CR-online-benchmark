@@ -505,7 +505,7 @@ inline double first_strike(std::string_view n) {
         return .3;
     if (n == "Barbarian" || n == "SkeletonDragon" || n.starts_with("MegaMinion") || n == "DarkPrinceHero" ||
         n == "DarkPrinceHero_Mount" || n == "LittlePrince" || n == "Assassin" || n == "RoyalHog" ||
-        n == "Tesla" || n == "RascalBoy" || n == "Goblin" || n == "BarbLogBarbarianHero")
+        n.starts_with("Tesla") || n == "RascalBoy" || n == "Goblin" || n == "BarbLogBarbarianHero")
         return .4;
     if (n == "PhoenixNoRespawn")
         return .5;
@@ -651,7 +651,7 @@ struct Piece {
     int target = -1, strikes = 0, beam = 0;
     double spear = -1., launch = -1.;
     bool reloading = false, drops_rage = false;
-    bool in_range = false, kept = false;
+    bool in_range = false, kept = false, collector = false;
     int pursuit = -1;
     double sight = 5.5;
     Point across{}, recoil{};
@@ -1166,9 +1166,13 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
     }
     if (building) {
         a.speed = 0.;
-        a.decay = full / 30.;
-        if (s && s->unit.starts_with("GoblinCage"))
-            a.decay = full / 20.;
+        // Locked buildings.json LifeTime. The drill overrides decay
+        // when it emerges, and the collector pays its side on death.
+        const auto name = s ? s->unit : std::string_view{};
+        const double life = name.starts_with("GoblinCage") ? 20. : name.starts_with("Tesla") ? 25. :
+                            name == "ElixirCollector" ? 110. : 30.;
+        a.decay = full / life;
+        a.collector = name == "ElixirCollector";
     }
     return a;
 }
@@ -3449,6 +3453,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
                 if (a.delayed)
                     f.blasts.push_back({a.p,until+3.,a.delayed,a.own});
+                if (a.collector)
+                    out.rewards.push_back({until,1.,a.own});
                 if (a.death_elixir > 0. && damage[i] > 0.)
                     out.rewards.push_back({until, a.death_elixir, !a.own});
                 if (a.spawn != Spawn::none)

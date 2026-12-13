@@ -635,7 +635,7 @@ void check_responses(const cr::Observation& obs) {
         Ledger guard;
         guard.lower = guard.upper = 2.;
         guard.plays = guard.seen[Cannon.id] = 1;
-        guard.defenses.prior[HogRider.id] = {Cannon.id,{7.5,21.5},25};
+        guard.defenses.remember(HogRider.id,{Cannon.id,{7.5,21.5},25});
         const std::vector<plans::Option> roots{pass[0],{
             cr::play(0,3,obs.own_row(4)),&Skeletons,&Skeletons.stats,
             {3.5,4.5},1.,plans::Intent::cycle,0.}};
@@ -816,7 +816,7 @@ cr::Action decide(const cr::Observation& obs) {
         escort.card_id = Skeletons.id;
         seen.defenses.observe(obs,escort);
         seen.defenses.observe(obs,stop);
-        assert(!seen.defenses.prior.contains(Skeletons.id));
+        assert(!seen.defenses.response(Skeletons.id));
         Defenses separate;
         separate.observe(obs,run);
         escort.tick = run.tick+30;
@@ -824,8 +824,18 @@ cr::Action decide(const cr::Observation& obs) {
         auto delayed = stop;
         delayed.tick = escort.tick+25;
         separate.observe(obs,delayed);
-        assert(separate.prior.at(Skeletons.id).lag == 25);
-        assert(seen.defenses.prior.at(HogRider.id).lag == 25);
+        assert(separate.response(Skeletons.id)->lag == 25);
+        separate.observe(obs,run);
+        separate.observe(obs,stop);
+        auto retry = stop;
+        retry.tick += 5;
+        retry.card_id = Knight.id;
+        separate.observe(obs,run);
+        separate.observe(obs,retry);
+        assert(separate.response(HogRider.id)->card == Knight.id);
+        assert(separate.response(HogRider.id)->lag == 30);
+        assert(separate.response(Skeletons.id)->lag == 25);
+        assert(seen.defenses.response(HogRider.id)->lag == 25);
         seen.plays = 4;
         seen.seen[Cannon.id] = 1;
         const Board state(obs);
@@ -867,7 +877,7 @@ cr::Action decide(const cr::Observation& obs) {
         recent.update(view);
         assert(recent.plays == 1);
         cast.seq = 2;
-        assert(recent.defenses.prior.at(GoblinBarrel.id).lag == 25);
+        assert(recent.defenses.response(GoblinBarrel.id)->lag == 25);
         assert(recent.reactions.quick() > .5 && recent.assault.answer == Arrows.id);
         Ledger deferred;
         view.events = {attack,cast};
@@ -1662,6 +1672,20 @@ void check_contacts(const cr::Observation& obs) {
             deploy(row,Bats,Bats.stats,{14.5,12.5},2.,own,0.);
             assert(row.size() == 5 && row.front().p.x < 13.6);
             assert((row.front().p.y > 12.5) == own);
+        }
+        const auto* evo = find_stats(Tesla.id,1);
+        assert(evo);
+        for (auto stats : {&Tesla.stats,evo}) {
+            auto tesla = body(stats,{9.,10.},1500.,1500.,4.,true,true);
+            assert(tesla.decay == 60. && tesla.windup == .4);
+        }
+        for (bool own : {false,true}) {
+            Field pump;
+            pump.push_back(body(&ElixirCollector.stats,{5.,5.},1.,1100.,6.,own,true));
+            assert(pump[0].collector && pump[0].decay == 10.);
+            pump[0].ready = 0.;
+            const auto result = project(pump,obs,2);
+            assert(result.elixir_earned(own) == 1. && result.elixir_earned(!own) == 0.);
         }
         Field siege;
         deploy(siege,Xbow,Xbow.stats,{2.5,12.5},6.,true,0.);

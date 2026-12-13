@@ -151,7 +151,23 @@ struct Defenses {
     struct Attack { cr::Id card = 0; int tick = 0; };
     struct Block { cr::Id card; Position point; int lag; };
     std::array<Attack,2> pending{};
-    std::map<cr::Id,Block> prior;
+    // One most recent response per distinct attacking card.
+    std::vector<std::pair<cr::Id, Block>> prior;
+
+    const Block* response(cr::Id attack) const {
+        for (const auto& [id, block] : prior)
+            if (id == attack) return &block;
+        return nullptr;
+    }
+
+    void remember(cr::Id attack, Block reply) {
+        for (auto& [id, block] : prior)
+            if (id == attack) {
+                block = reply;
+                return;
+            }
+        prior.emplace_back(attack,reply);
+    }
 
     void observe(const cr::Observation& obs,const cr::Event& e) {
         const auto* c = find(e.card_id.value_or(0));
@@ -180,7 +196,7 @@ struct Defenses {
             const int lag = e.tick-attack.tick;
             if (!attack.card || lag<20 || lag>80 || (side!=i && std::abs(p.x-9.)>2.)) continue;
             if (i) p.x = 18.-p.x;
-            prior[attack.card] = {c->id,p,lag};
+            remember(attack.card,{c->id,p,lag});
             attack = {};
             break;
         }

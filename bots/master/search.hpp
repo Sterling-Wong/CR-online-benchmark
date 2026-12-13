@@ -302,16 +302,13 @@ struct Search {
     // placement must still be in rotation, affordable and timely.
     std::optional<s1::initiative::Reply> recall(const Option& a) const {
         if (!a.card || a.p.y < 12.5 || a.p.y > 15.5 || std::abs(a.p.x-9.)<1.75) return {};
-        const auto& history = ledger.defenses.prior;
-        const auto it = history.find(a.card->id);
-        if (it==history.end()) return {};
-        const auto& b = it->second;
-        if (ledger.out_of_cycle(b.card)) return {};
-        const auto* c = find(b.card);
-        const double order = std::max(1.25,.05*b.lag);
+        const auto* b = ledger.defenses.response(a.card->id);
+        if (!b || ledger.out_of_cycle(b->card)) return {};
+        const auto* c = find(b->card);
+        const double order = std::max(1.25,.05*b->lag);
         const double when = std::max(order,race.clock.ready(c->base_cost-ledger.estimate()));
         if (when > order + 1.) return {};
-        const Point p{a.p.x >= 9. ? 18.-b.point.x : b.point.x, b.point.y};
+        const Point p{a.p.x >= 9. ? 18.-b->point.x : b->point.x, b->point.y};
         if (c->kind == Kind::building && std::ranges::any_of(initial,[&](const auto& u) {
                 return u.building && u.hp > 0. && p.gap2(u.p)<2.25;
             })) return {};
@@ -415,9 +412,9 @@ struct Search {
         if (!a.card || !runner(*a.card) || a.p.y < 12.5 || r.won || r.loss[1] ||
             waiting.loss[1] || waiting.exposed || r.first[0] > 7. ||
             race.bank - a.cost + race.clock.earn(1.5) < 2.5) return 0.;
-        const auto it = ledger.defenses.prior.find(a.card->id);
-        if (it == ledger.defenses.prior.end() || !ledger.out_of_cycle(it->second.card)) return 0.;
-        const int since = ledger.plays - ledger.seen.at(it->second.card);
+        const auto* it = ledger.defenses.response(a.card->id);
+        if (!it || !ledger.out_of_cycle(it->card)) return 0.;
+        const int since = ledger.plays - ledger.seen.at(it->card);
         const double damage = std::max(0.,r.loss[0]-waiting.loss[0]);
         return std::min(500.,.4*damage) * (4-since)/4.;
     }
@@ -850,8 +847,8 @@ struct Search {
             next->base_cost > 4 || e.losing_race || e.open.won || e.open.loss[0] ||
             e.open.loss[1] || e.open.exposed || expired())
             return 0.;
-        const auto known = ledger.defenses.prior.find(next->id);
-        if (known == ledger.defenses.prior.end() || !ledger.out_of_cycle(known->second.card))
+        const auto* known = ledger.defenses.response(next->id);
+        if (!known || !ledger.out_of_cycle(known->card))
             return 0.;
         const double fee = a.cost + next->base_cost;
         constexpr double issue = 1.25;
@@ -859,7 +856,7 @@ struct Search {
         const double remainder = std::min(10.,race.bank-a.cost+income)-next->base_cost;
         if (remainder < std::max(2.5,reserve))
             return 0.;
-        const auto* guard = find(known->second.card);
+        const auto* guard = find(known->card);
         const double recall = Rotation::theirs(race).ready(guard);
         double gain = 0.;
         for (int lane : {board.focus, 1-board.focus}) {
