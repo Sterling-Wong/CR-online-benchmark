@@ -22,6 +22,14 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
+    // Early hits, exhausted defenders and a small exchange keep their
+    // original expectation. A speculative late crown has a bounded upside.
+    const auto value = plans::Search::attack_value;
+    assert(value(5000., 0., .5, 6., 2.) == 2500.);
+    assert(value(5000., 0., .5, 1., 6.) == 2500.);
+    assert(value(400., 0., .5, 6., 6.) == 200.);
+    assert(value(5000., 0., .5, 6., 6.) == 300.);
+    assert(value(200., 500., .5, 6., 6.) == 200.);
     // A new building can pull by geometry, but cannot explain motion
     // that happened before its first appearance.
     auto bridge = [&](bool visible_before, int x, int gap) {

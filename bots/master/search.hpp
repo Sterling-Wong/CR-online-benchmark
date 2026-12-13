@@ -73,6 +73,15 @@ struct Search {
         return best;
     }
     s1::initiative::Reply wave{standing_spell()};
+    // Keep room to start an attack. Once troops have been committed,
+    // another payment must stand up to a timely defense of that wave.
+    bool reinforcing(int side) const {
+        return std::ranges::any_of(initial, [side](const contact::Piece& u) {
+            return u.own && !u.building && u.hp > 0. && u.p.y >= 11. &&
+                   (u.p.x >= 9.) == side;
+        });
+    }
+
     int work = 0;
     double idle = 0.;
     Result waiting{};
@@ -125,6 +134,18 @@ struct Search {
         if (other.p.gap2(guard.p) < 2.25)
             other.p.x += other.p.x >= 9. ? -2. : 2.;
         return other;
+    }
+
+    // The attacker can usually keep one hit when a block is late.
+    // A whole tower on the unanswered line is much less reliable. Give
+    // waiting the same option value as adding a card to an existing push.
+    static double attack_value(double open, double blocked, double confidence,
+                               double budget, double first_hit) {
+        const double window = std::clamp((first_hit - 2.) / 3., 0., 1.);
+        const double capacity = std::clamp((budget - 1.) / 3., 0., 1.);
+        const double upside = std::max(0., open - blocked);
+        const double plausible = std::lerp(upside, std::min(upside, 600.), window * capacity);
+        return std::min(open, blocked + (1. - confidence) * plausible);
     }
 
     // Waiting and committing face the same price of breaking through
@@ -205,7 +226,8 @@ struct Search {
                                   .2 + .45 * std::min(1., ledger.seen.size() / 8.);
         const double late = std::max(0., r.loss[0] - r.early[0]);
         const double open = free - std::min(.20, .02*ledger.estimate()) * late;
-        return std::min(open, std::lerp(free, defended, r.won > 0 || known ? .9 : confidence));
+        return std::min(open, attack_value(free, defended, r.won > 0 || known ? .9 : confidence,
+                                          reinforcing(r.objective.x >= 9.) ? ledger.estimate() : 0., r.first[0]));
     }
 
     double intent(const Option& a, const Result& r) const {
