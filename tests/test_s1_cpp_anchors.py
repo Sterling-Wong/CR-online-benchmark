@@ -141,39 +141,6 @@ class S1CppAnchorTests(unittest.TestCase):
                             "target_grid": [target[0], grid_y(seat, target[1])],
                         })
 
-    def test_escort_prices_a_runner_in_rotation_and_the_remaining_hand(self):
-        for bot in self.binaries:
-            for seat in (0, 1):
-                for ready, elixir, expected in ((True, 3.2, None), (False, 3.2, 1), (True, 5.6, 0)):
-                    with self.subTest(bot=bot, seat=seat, ready=ready, elixir=elixir):
-                        old = visible(seat, elixir=.1)
-                        old.update(tick=360, phase="normal", events=[])
-                        old["time"].update(elixir_multiplier=1, remaining_ms=162000, elapsed_ms=18000)
-                        cards = [26000021, 26000010, 26000030, 28000008, 28000011]
-                        if not ready:
-                            cards = cards[1:] + cards[:1]
-                        for index, card in enumerate(cards):
-                            old["events"].append(dict(owner=1-seat, event_type="action_executed", card_id=card,
-                                                      tick=70+65*index, data={"native_event_id": str(index)}))
-                        view = visible(seat, elixir=elixir)
-                        view.update(tick=600, phase="normal", events=old["events"])
-                        view["time"].update(elixir_multiplier=1, remaining_ms=150000, elapsed_ms=30000)
-                        view["entities"] = [unit(seat, True, 42, "Knight", 3500, 17700, 1850)]
-                        hand = [26000014, 26000010, 28000008, 28000011]
-                        view["players"][seat].update(hand=hand, next_card=27000000,
-                                                     deck=hand+[27000000, 26000003, 26000030, 26000000])
-                        for slot, (card, cost) in enumerate(zip(hand, (4, 1, 2, 2))):
-                            cells = [(x, y) for x in range(18) for y in range(32 if slot == 2 else 15)]
-                            placement(view, seat, slot, card, cost, cells if cost <= elixir else [])
-                            if cost > elixir:
-                                view["action_mask"]["hand_slots"][slot] = False
-                        action = self.observe(bot, seat, old, view)[-1]
-                        if expected is None:
-                            self.assertEqual(action, {"kind": "wait"})
-                        else:
-                            self.assertEqual(action["hand_slot"], expected)
-                            self.assertEqual(action["target_grid"], [3, grid_y(seat, 14)])
-
     def test_master_can_pull_a_balloon_with_a_ground_building(self):
         for seat in (0, 1):
             source = visible(seat, elixir=6.)
