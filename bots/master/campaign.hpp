@@ -175,12 +175,22 @@ struct Campaign {
         double no_reply = 0., contested = 0., loss = 0.;
         bool fatal = false;
         double floor_damage = 0.;
+        double floor_progress = 0.;
+
+        // While a crown down, count only damage that brings a tower
+        // closer to falling. Spending another tower is not a catch-up.
+        static double progress(const Result& r) {
+            if (r.won > 0) return 12000.;
+            if (r.destroyed[1]) return -6000.;
+            return r.low[0]-r.nearest[0] + (r.destroyed[0] ? 2400. : 0.);
+        }
 
         void challenge(const Result& hit, double value) {
             contested = std::min(contested,value);
             loss = std::max(loss,hit.loss[1]+hit.exposed);
             fatal |= hit.won < 0;
             floor_damage = std::min(floor_damage,hit.loss[0]);
+            floor_progress = std::min(floor_progress,progress(hit));
         }
     };
 
@@ -194,7 +204,7 @@ struct Campaign {
         ++work;
         const auto r = contact::project(f, obs, steps);
         const double base = micro.value(r, cost);
-        Estimate result{r, base, base, r.loss[1]+r.exposed, r.won < 0, r.loss[0]};
+        Estimate result{r, base, base, r.loss[1]+r.exposed, r.won < 0, r.loss[0], Estimate::progress(r)};
         const double rate = s1::beam::regen(board);
         auto check = [&](const auto& guard, const contact::Intercept* first = nullptr) {
             auto defended = f;
@@ -874,10 +884,69 @@ struct Campaign {
         return ledger.estimate() >= 3. && (!runner(*a.card) || liquid < 2.75);
     }
 
+    // With one crown to recover and only a few orders left, compare
+    // the current line and affordable two-card attacks on the weakest
+    // tower. Test the same guards on all lines. Recheck the second
+    // order against the live hand after committing the first.
+    int chase(const std::vector<Evaluation>& bids, int original) {
+        if (lead != -1 || obs.phase != "normal" || left > 26. || left < 4. ||
+            micro.finish || micro.waiting.destroyed[0] || micro.waiting.destroyed[1] ||
+            micro.waiting.won > 0 || micro.initial.size() > 22 ||
+            micro.options[original].intent == Intent::ability)
+            return original;
+        const auto until = std::min(micro.stop,Timer::now() + std::chrono::milliseconds(2));
+        if (Timer::now() >= until) return original;
+        std::array<int,cr::hand_size> starts{};
+        for (const auto& bid : bids) {
+            const auto& a = micro.options[bid.index];
+            const int slot = detail::slot_of(a);
+            if (slot < 0 || starts[slot] || !a.card || a.card->id == Mirror.id ||
+                a.p.y < 12. || (a.card->kind == Kind::building && !s1::siege(a.card->id)))
+                continue;
+            const auto* tower = board.lanes[detail::lane(a.p)].enemy;
+            if (!tower || tower->hitpoints.value_or(10000) > micro.waiting.low[0]+250.)
+                continue;
+            starts[slot] = bid.index;
+        }
+        if (starts == std::array<int,cr::hand_size>{}) return original;
+        const int steps = std::min(60,int(std::ceil(5.*left)));
+        auto score = [&](const Order& a,const Order& b) {
+            const auto line = test(a,b,steps);
+            return .65*line.floor_progress + .35*Estimate::progress(line.open)
+                 - 70.*(a.hand.cost+b.hand.cost);
+        };
+        double best = std::max(score({},{}),score(order(micro.options[original]),{})) + 350.;
+        int pick = original;
+        for (int i : starts) {
+            if (!i || Timer::now() >= until) continue;
+            auto first = order(micro.options[i]);
+            double value = score(first,{});
+            for (int j : starts) {
+                if (!j || i==j || Timer::now() >= until) continue;
+                auto next = order(micro.options[j]);
+                next.time = std::max(1.25,race.clock.ready(first.hand.cost+next.hand.cost-race.bank));
+                if (next.time > 3.5 || next.time+1.25 >= left) continue;
+                value = std::max(value,score(first,next));
+            }
+            if (value > best) {
+                pick = i;
+                best = value;
+            }
+        }
+        return pick;
+    }
+
     cr::Action decide() {
         auto bids = micro.analyze();
         const auto primary = choose(bids);
         auto selected = secure(bids,primary);
+        if (selected == primary) {
+            const int attack = chase(bids,selected);
+            if (attack != selected) {
+                mission = {};
+                return micro.options[attack].action;
+            }
+        }
         auto choice = std::ranges::find(bids, selected, &Evaluation::index);
         if (choice != bids.end() && (invite(*choice) || rebuild(*choice))) {
             mission = {};

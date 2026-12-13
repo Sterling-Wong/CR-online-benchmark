@@ -116,13 +116,6 @@ struct Search {
         return 235.*cost - 265.*overflow - 235.*(1.-refill)*surplus;
     }
 
-    // A purchase funded from imminent overflow hardly taxes their
-    // next response. Apply the same refill discount on both sides and
-    // never award negative credit for forcing a card.
-    static double reply_price(double cost, double bank, double income) {
-        return std::max(0.,spend(cost,bank,income)) * (200./235.);
-    }
-
     double price(double cost) const {
         return spend(cost,race.bank,race.clock.earn(2.));
     }
@@ -186,8 +179,7 @@ struct Search {
 
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
-        const double trade = reply_price(foe,ledger.estimate(),race.clock.earn(2.)) - price(cost);
-        if (r.won || finish) return utility + trade;
+        if (r.won || finish) return utility + 200. * foe - price(cost);
         // When the next crown decides the game, only the damage that
         // advances the closest tower counts in full. Recompute the
         // minimum after each forecast so switching lanes can still pay.
@@ -196,7 +188,7 @@ struct Search {
         };
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
-        double result = utility + focus * (race_gain(0) - race_gain(1)) + trade;
+        double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
         // A queued pair compares two issue times for the same card. A
         // fixed checkpoint can straddle their arrivals and bias that race.
         if (obs.pending_actions.empty())
@@ -578,53 +570,6 @@ struct Search {
             return {t.x,t.y};
         }
         return {s1::lane_x(side),17.5};
-    }
-
-    // A fast support troop or an unanswered group can do more damage
-    // than a building seeker. Compare the exposed lanes once, then give
-    // every finalist the same opposing card and a chance to answer it.
-    void compare_threats() {
-        if (waiting.won || waiting.first[1] < 3. || initial.size() > 20 || finish || screen)
-            return;
-        const Card* pick = race.threat;
-        double when = race.their_order;
-        double best = 300.;
-        auto pressure = [&](const Card& card,double issue) {
-            double harm = 0.;
-            for (int side : {0,1}) {
-                const auto* tower = board.lanes[side].own;
-                if (!tower || !tower->position || expired()) continue;
-                auto f = initial;
-                contact::deploy(f,card,card.stats,launch(card,side),card.base_cost,false,std::max(.25,issue));
-                ++work;
-                const auto r = contact::project(f,obs,horizon);
-                const double extra = r.loss[1]-waiting.loss[1];
-                const double crown = r.won < 0 ? 6000. : r.destroyed[1] > waiting.destroyed[1] ? 1800. : 0.;
-                harm = std::max(harm,(extra+crown)/(1.+.25*issue));
-            }
-            return harm;
-        };
-        bool tested = false;
-        for (const auto& [id,last] : ledger.seen) {
-            const auto* c = find(id);
-            if (!c || c == race.threat || c->kind != Kind::troop || ledger.plays-last < 4 ||
-                c->stats.ranked_damage.value_or(0) <= 0 || s1::remote(id))
-                continue;
-            const double issue = race.clock.ready(c->base_cost - ledger.upper);
-            if (issue > 1.5 || !Race::can_reach(*c,issue)) continue;
-            if (!tested && race.threat && race.their_order <= 2.5)
-                best = std::max(best,pressure(*race.threat,race.their_order)+200.);
-            tested = true;
-            const double harm = pressure(*c,issue);
-            if (expired()) return;
-            if (harm > best) {
-                best = harm;
-                pick = c;
-                when = issue;
-            }
-        }
-        race.threat = pick;
-        race.their_order = when;
     }
 
     double counter(Evaluation& e) {
@@ -1226,10 +1171,7 @@ struct Search {
             if (i && expired())
                 break;
             lines.push_back(evaluate(i));
-            if (!i) {
-                idle = lines.back().score;
-                compare_threats();
-            }
+            if (!i) idle = lines.back().score;
         }
         const auto order = [](const auto& a, const auto& b) { return a.score>b.score; };
         combat::rank_small(lines.begin(),lines.end(),order);

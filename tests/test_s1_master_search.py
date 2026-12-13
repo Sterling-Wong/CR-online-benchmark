@@ -27,12 +27,6 @@ void check_exchange(const cr::Observation& obs) {
     combat::rank_small(keys.begin(),keys.begin(),evens);
     combat::rank_small(keys.begin(),keys.end(),evens);
     assert((keys == std::array<int,6>{4,2,6,1,3,5}));
-    const auto reply_fee = plans::Search::reply_price;
-    assert(reply_fee(3.,4.,6./2.8) == 600.);
-    assert(reply_fee(3.,8.,4./2.8) == 300.);
-    assert(reply_fee(3.,8.,2./2.8) == 600.);
-    assert(reply_fee(1.,10.,4./2.8) == 0.);
-    assert(reply_fee(0.,6.,2./2.8) == 0.);
     const auto spend = plans::Search::spend;
     assert(spend(3.,8.,2./2.8) == 705.);
     assert(spend(3.,8.,4./2.8) == 352.5);
@@ -869,29 +863,6 @@ cr::Action decide(const cr::Observation& obs) {
     const std::vector<plans::Option> pass{
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
-    {
-        auto view = bare;
-        view.phase = "overtime";
-        view.remaining_ms = 50000;
-        for (auto& t : view.towers)
-            if (t.owner == obs.owner && t.tower_kind == "princess_left") t.hitpoints = 100;
-        const Board lanes(view);
-        const auto clear = contact::observe(view,{});
-        Ledger ammo;
-        ammo.seen[BlowdartGoblin.id] = 1;
-        auto threat = [&] {
-            plans::Search probe{lanes,view,ammo,clear,pass,plans::Timer::time_point::max(),{},{}};
-            probe.evaluate(0);
-            probe.compare_threats();
-            return probe.race.threat;
-        };
-        ammo.plays = 4;
-        assert(!threat());
-        ammo.plays = 5;
-        assert(threat() == find(BlowdartGoblin.id));
-        ammo.lower = ammo.upper = 0.;
-        assert(!threat());
-    }
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
     {
         auto duel = bare;
@@ -991,6 +962,35 @@ cr::Action decide(const cr::Observation& obs) {
         draw.race.bank = 5.;
         draw.race.preview = nullptr;
         assert(draw.draw_cover(cycle) == 0.);
+    }
+    {
+        auto view = bare;
+        view.phase = "normal";
+        view.remaining_ms = 17500;
+        for (auto& player : view.players)
+            player.crowns = player.owner == obs.owner ? 0 : 1;
+        for (auto& tower : view.towers) {
+            tower.hitpoints = tower.max_hitpoints;
+            if (tower.owner != obs.owner && tower.tower_kind == "princess_left") tower.hitpoints = 450;
+        }
+        const Board lane(view);
+        const auto board = contact::observe(view,{});
+        const std::vector<plans::Option> roots{pass[0],{
+            cr::play(0,3,obs.own_row(14)),&HogRider,&HogRider.stats,
+            {3.5,14.5},4.,plans::Intent::rush,0.}};
+        Ledger low;
+        low.lower = low.upper = 0.;
+        plans::Search drive{lane,view,low,board,roots,plans::Timer::time_point::max(),{},{}};
+        drive.race.bank = 5.;
+        const std::vector<plans::Evaluation> bids{drive.evaluate(0),drive.evaluate(1)};
+        plans::Mission plan;
+        plans::Campaign chase(drive,plan);
+        assert(chase.chase(bids,0) == 1);
+        chase.lead = 0;
+        assert(chase.chase(bids,0) == 0);
+        chase.lead = -1;
+        drive.waiting.destroyed[1] = 1;
+        assert(chase.chase(bids,0) == 0);
     }
     auto capacity = test;
     capacity.work = 104;
