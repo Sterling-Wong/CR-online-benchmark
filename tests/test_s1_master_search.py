@@ -1133,6 +1133,20 @@ cr::Action decide(const cr::Observation& obs) {
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
     {
+        auto extra = bare;
+        extra.phase = "overtime";
+        plans::Search last{exposed,extra,runner,field,pass,plans::Timer::time_point::max(),{},{}};
+        contact::Result solo;
+        assert(last.guard_budget(solo) == 0.);
+        solo.won = 1;
+        const double bank = last.guard_budget(solo);
+        assert(bank == runner.estimate() && bank >= 4.);
+        assert(plans::Search::attack_value(15000.,0.,.9,bank,6.) < 61.);
+        assert(plans::Search::attack_value(15000.,0.,.9,bank,2.) > 1400.);
+        extra.phase = "normal";
+        assert(last.guard_budget(solo) == 0.);
+    }
+    {
         auto duel = bare;
         duel.phase = "overtime";
         duel.remaining_ms = 55000;

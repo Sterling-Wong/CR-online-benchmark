@@ -260,6 +260,14 @@ struct Search {
         return std::min(open, blocked + (1. - confidence) * plausible);
     }
 
+    // A slow solo tower kill in sudden death also gives the defender
+    // time to react. Keep the full upside on ordinary first probes.
+    double guard_budget(const Result& r) const {
+        if (reinforcing(r.objective.x >= 9.) || (obs.phase == "overtime" && r.won > 0))
+            return ledger.estimate();
+        return 0.;
+    }
+
     // Before observing two exchanges, use the attacker's travel time.
     // Even an unknown hand can mount a defense if elixir is available
     // well before contact. Leave fast first hits at the ordinary prior.
@@ -387,7 +395,7 @@ struct Search {
             early && r.priority > 0. ? opening_guard(prior, funding_time, r.first[0]) : prior;
         const double open = free - open_risk(r,ledger.estimate(),funding_time);
         return std::min(open, attack_value(free, defended, r.won > 0 || known ? .9 : confidence,
-                                          reinforcing(r.objective.x >= 9.) ? ledger.estimate() : 0., r.first[0]));
+                                          guard_budget(r), r.first[0]));
     }
 
     // A counter previously used on this threat cannot be replayed
