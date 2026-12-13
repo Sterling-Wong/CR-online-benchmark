@@ -92,10 +92,6 @@ void check_exchange(const cr::Observation& obs) {
     assert(combat::profile("Knight").cost == Knight.base_cost);
     assert(combat::profile("electro_dragon_ev1").stats == find_stats(ElectroDragon.id,1));
     assert(combat::profile("ElixirGolem2").cost == .8);
-    const auto escort = plans::Search::needs_escort;
-    assert(escort(Golem.id) && escort(LavaHound.id));
-    assert(!escort(HogRider.id) && !escort(Xbow.id));
-    assert(!escort(Rocket.id) && !escort(0));
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));
@@ -2146,8 +2142,66 @@ void check_bandit_dash(const cr::Observation& obs) {
     }
 }
 
+void check_observed_assassin_dash(const cr::Observation& obs) {
+    using namespace contact;
+    for (bool own : {false,true}) {
+        auto current = obs;
+        cr::Entity assassin{};
+        assassin.entity_id = 221;
+        assassin.owner = own ? current.owner : 1-current.owner;
+        assassin.name = "Assassin";
+        assassin.entity_kind = "character";
+        assassin.hitpoints = assassin.max_hitpoints = 1447;
+        const int crown = own ? 25500 : 6500;
+        const int forward = own ? 1 : -1;
+        assassin.position = cr::Point{3500,current.own_y(crown-forward*6000)};
+        current.entities = {assassin};
+        History history;
+        history.update(current);
+        current.tick += 5;
+        assassin.position = cr::Point{3500,current.own_y(crown-forward*4000)};
+        current.entities = {assassin};
+        auto field = observe(current,history);
+        auto attacker = std::ranges::find(field,assassin.entity_id,&Piece::entity);
+        assert(attacker != field.end() && attacker->bandit_dashing);
+        assert(attacker->target >= 0 && field[attacker->target].tower);
+        assert(project(field,current,3).loss[!own] == 621.);
+
+        // A nearby alternative target leaves the actual dash aim ambiguous.
+        auto guard = assassin;
+        guard.entity_id = 222;
+        guard.owner = 1-assassin.owner;
+        guard.name = "Knight";
+        guard.position = cr::Point{3600,current.own_y(crown-forward*2800)};
+        current.entities.push_back(guard);
+        field = observe(current,history);
+        attacker = std::ranges::find(field,assassin.entity_id,&Piece::entity);
+        assert(attacker != field.end() && !attacker->bandit_dashing);
+
+        // A stationary attacker has already spent part of the wind-up.
+        History stationary;
+        assassin.position = cr::Point{3500,current.own_y(crown-forward*6000)};
+        current.entities = {assassin};
+        for (int k = 0; k < 3; ++k) {
+            stationary.update(current);
+            current.tick += 5;
+        }
+        field = observe(current,stationary);
+        attacker = std::ranges::find(field,assassin.entity_id,&Piece::entity);
+        assert(attacker != field.end() && !attacker->bandit_dashing);
+        assert(std::abs(attacker->bandit_windup-.15) < 1.e-6);
+        assert(project(field,current,5).loss[!own] == 621.);
+
+        current.tick += 10; // A gap in the public observations invalidates the timing.
+        field = observe(current,stationary);
+        attacker = std::ranges::find(field,assassin.entity_id,&Piece::entity);
+        assert(attacker != field.end() && attacker->bandit_windup < 0.);
+    }
+}
+
 cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
+    check_observed_assassin_dash(obs);
     check_bandit_dash(obs);
     check_future_river_jump(obs);
     check_royal_ghost(obs);

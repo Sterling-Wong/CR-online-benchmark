@@ -218,6 +218,7 @@ struct History {
         bool projectile = false;
         int hp = 0, shield = 0;
         double run = 0.;
+        int still_since = -1;
     };
     struct Zone {
         int owner;
@@ -472,8 +473,16 @@ struct History {
             Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
             const bool runner = e.name.starts_with("DarkPrince") || e.name == "Prince" ||
                                 e.name == "Ram" || e.name.starts_with("BattleRam");
+            int still = o.tick;
+            if (e.name == "Assassin" && tick + 5 == o.tick)
+                for (const auto& old : tracks)
+                    if (old.owner == e.owner && old.id == e.entity_id && !old.projectile &&
+                        old.p.gap2(p) < .0025) {
+                        still = old.still_since >= 0 ? old.still_since : tick;
+                        break;
+                    }
             next.push_back({e.owner, e.entity_id, p, e.entity_kind != "character", e.hitpoints.value_or(0),
-                            e.shield.value_or(0), runner ? run_up(e, p, o.tick) : 0.});
+                            e.shield.value_or(0), runner ? run_up(e, p, o.tick) : 0.,still});
         }
         tracks = std::move(next);
         tick = o.tick;
@@ -882,6 +891,13 @@ inline Point river_step(Point p, Point travel, double dt) {
     return offset(p,travel,std::clamp(until_bank,0.,dt));
 }
 
+inline Point bandit_goal(const Piece& a, const Piece& target) {
+    const double distance = std::sqrt(a.p.gap2(target.p));
+    const Point aim = offset(target.p,direction(target.p,a.p),std::min(distance,a.size+target.size));
+    return {.5*std::floor(2.*std::clamp(aim.x,0.,17.999))+.25,
+            .5*std::floor(2.*std::clamp(aim.y,0.,31.999))+.25};
+}
+
 // CRForge CharacterEntity.inDashRange, DashStart and RouteFollower.dashVisit.
 // Only plain Assassin uses this path. One 50 ms native visit advances up to
 // 500 units in 250-unit displacements and checks range after each.
@@ -903,9 +919,7 @@ inline bool bandit_step(Piece& a, const Field& f, int target, double now, double
         a.in_range = false;
         if (a.bandit_windup > now + 1.e-6)
             return true;
-        const Point aim = offset(b->p,direction(b->p,a.p),std::min(std::sqrt(d2),a.size+b->size));
-        a.bandit_goal = {.5*std::floor(2.*std::clamp(aim.x,0.,17.999))+.25,
-                         .5*std::floor(2.*std::clamp(aim.y,0.,31.999))+.25};
+        a.bandit_goal = bandit_goal(a,*b);
         a.bandit_windup = -1.;
         a.bandit_dashing = true;
     }
@@ -2111,6 +2125,48 @@ inline Field observe(const cr::Observation& o, const History& prev) {
     }
     track_shots(o, prev, f);
     track_missiles(o, prev, f);
+    // The public SDK has no dash phase. Resume an isolated tower approach
+    // only when consecutive positions distinguish the stopped wind-up or
+    // the fast dash from an ordinary walk.
+    if (prev.tick + 5 == o.tick)
+        for (auto& a : f) {
+            if (!a.bandit || a.entity < 0 || a.ready > 0. || a.next > 0.) continue;
+            const auto previous = std::ranges::find_if(prev.tracks,[&](const auto& t) {
+                return !t.projectile && t.id == a.entity && (t.owner == o.owner) == a.own;
+            });
+            if (previous == prev.tracks.end()) continue;
+            const double moved = a.p.gap2(previous->p);
+            const bool still = moved < .0025 && previous->still_since >= 0 &&
+                               o.tick-previous->still_since >= 5;
+            const bool fast = moved >= 1.3*1.3 && moved <= 2.6*2.6;
+            if (!still && !fast) continue;
+            bool contested = false;
+            int tower = -1;
+            for (int k = 0; k < int(f.size()); ++k) {
+                const auto& b = f[k];
+                if (!a.accepts(b,0.)) continue;
+                const double d = a.p.gap2(b.p);
+                if (!b.tower) {
+                    contested |= d <= std::pow(a.sight+a.size+b.size,2);
+                    continue;
+                }
+                const double minimum = still ? 3.5+a.size+b.size : a.reach(b)+.5;
+                if (d < minimum*minimum || d > std::pow(6.+b.size,2)) continue;
+                if (fast) {
+                    const auto along = direction(previous->p,a.p), toward = direction(a.p,b.p);
+                    if (along.x*toward.x + along.y*toward.y < .96) continue;
+                }
+                if (tower < 0 || d < a.p.gap2(f[tower].p)) tower = k;
+            }
+            if (contested || tower < 0) continue;
+            a.target = tower;
+            if (fast) {
+                a.bandit_goal = bandit_goal(a,f[tower]);
+                a.bandit_dashing = true;
+            } else {
+                a.bandit_windup = std::max(.05,.9-.05*(o.tick-previous->still_since));
+            }
+        }
     // A moving unit can already be pursuing someone other than the
     // nearest target. Infer a bearing only on consecutive observations.
     if (prev.tick + 5 == o.tick) {

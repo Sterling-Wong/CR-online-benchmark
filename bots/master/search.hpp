@@ -1210,23 +1210,10 @@ struct Search {
         return .35 * std::clamp(played-idle,-1800.,1800.);
     }
 
-    // A large front and its escort arrive together. A second forecast
-    // that advances just one play another five seconds can reverse the
-    // funded pair comparison, especially while the front is still walking.
-    static bool needs_escort(cr::Id id) {
-        const auto* c = find(id);
-        return c && c->kind == Kind::troop && c->base_cost >= 6 &&
-               c->stats.move_speed.value_or(0) <= 60 &&
-               c->stats.ranked_hitpoints.value_or(0) >= 2300;
-    }
-
     static constexpr int finalists = 7;
     void look_ahead(std::vector<Evaluation>& lines, int count) const {
         if (finish || screen || waiting.won || waiting.first[1] < 4. ||
             initial.size() > 20 || planning_time() < 16. ||
-            std::ranges::any_of(obs.own_player().hand,needs_escort) ||
-            std::ranges::any_of(ledger.recent,needs_escort) ||
-            (race.preview && needs_escort(race.preview->id)) ||
             Timer::now() >= stop)
             return;
         auto probe = *this;
