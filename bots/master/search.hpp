@@ -547,6 +547,69 @@ struct Search {
                                                        race.bank - race.clock.earn(delay + 1.5)));
     }
 
+    // A deployment can miss an interception by one cell. Rescore nearby
+    // legal cells both on schedule and with one observation of delay. Do
+    // not trade a guaranteed save for a fragile improvement in tower DPS.
+    static double defense_cost(const Result& r) {
+        return r.loss[1] + .6*r.exposed + 2400.*r.destroyed[1] + (r.won < 0 ? 12000. : 0.)
+             + 150.*(r.survivors[0] - r.survivors[1]);
+    }
+
+    cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
+        const auto& root = options[chosen.index];
+        if (finish || screen || waiting.loss[1] < 250. || chosen.open.won > 0 ||
+            chosen.losing_race || initial.size() > 30 || root.intent == Intent::ability ||
+            (root.card && (s1::remote(root.card->id) || root.p.y > 16.)))
+            return root.action;
+        const auto until = stop + std::chrono::milliseconds(2);
+        auto cost = [&](const Option& a, const Result& r) {
+            if (!a.card) return defense_cost(r);
+            auto line = initial;
+            add(line,a,.25);
+            const auto late = contact::project(line,obs,horizon);
+            const double now = defense_cost(r);
+            return price(a.cost) + now + .4 * std::max(0.,defense_cost(late) - now);
+        };
+        if (Timer::now() >= until) return root.action;
+        double best = cost(root,chosen.open) - 160.;
+        cr::Action action = root.action;
+        std::array<bool,cr::hand_size> tried{};
+        for (const auto& bid : bids) {
+            const auto& base = options[bid.index];
+            const int slot = detail::slot_of(base);
+            if (slot < 0 || tried[slot] || base.p.y > 16. || bid.losing_race ||
+                s1::remote(base.card->id) || (base.intent != Intent::guard &&
+                base.intent != Intent::spell && bid.index != chosen.index))
+                continue;
+            tried[slot] = true;
+            for (auto [dx,dy] : std::array<cr::Cell,13>{{{0,0},{1,0},{-1,0},{0,-1},{0,1},
+                    {1,-1},{-1,-1},{1,1},{-1,1},{2,0},{-2,0},{0,-2},{0,2}}}) {
+                if (Timer::now() >= until) return action;
+                const int x = int(base.p.x) + dx, y = int(base.p.y) + dy;
+                if (x < 0 || x >= cr::columns || y < 0 || y >= 16 ||
+                    !obs.is_legal_cell(slot,x,obs.own_row(y))) continue;
+                auto a = base;
+                a.action = cr::play(slot,x,obs.own_row(y));
+                a.p = {x+.5,y+.5};
+                auto line = initial;
+                add(line,a);
+                const auto r = contact::project(line,obs,horizon);
+                if (r.won < chosen.open.won || r.destroyed[1] > chosen.open.destroyed[1] ||
+                    r.destroyed[0] < chosen.open.destroyed[0] ||
+                    r.loss[1] > chosen.open.loss[1] || r.loss[0]+200. < chosen.open.loss[0] ||
+                    (slot != detail::slot_of(root) && r.loss[1]+300. > chosen.open.loss[1]) ||
+                    defense_cost(r)+price(a.cost) >= best || Timer::now() >= until)
+                    continue;
+                const double score = cost(a,r);
+                if (score < best) {
+                    action = a.action;
+                    best = score;
+                }
+            }
+        }
+        return action;
+    }
+
     std::vector<Evaluation> analyze() {
         std::vector<Evaluation> lines;
         for (int i = 0; i < int(options.size()); ++i) {

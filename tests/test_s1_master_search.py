@@ -30,6 +30,12 @@ cr::Action decide(const cr::Observation& obs) {
     assert(value(400., 0., .5, 6., 6.) == 200.);
     assert(value(5000., 0., .5, 6., 6.) == 300.);
     assert(value(200., 500., .5, 6., 6.) == 200.);
+    contact::Result cleared, exposed_tower;
+    exposed_tower.loss[1] = 500.;
+    exposed_tower.survivors[1] = 1.;
+    assert(plans::Search::defense_cost(exposed_tower) > plans::Search::defense_cost(cleared));
+    cleared.destroyed[1] = 1;
+    assert(plans::Search::defense_cost(exposed_tower) < plans::Search::defense_cost(cleared));
     // A building outside the runner's sight must not divert it.
     // At the edge of vision include both bodies' radii.
     for (bool own : {false, true}) {

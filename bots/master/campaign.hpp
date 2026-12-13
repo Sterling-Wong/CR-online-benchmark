@@ -834,9 +834,11 @@ struct Campaign {
             mission = {};
             return cr::wait();
         }
-        if (selected != primary)
+        const auto& original = micro.options[selected].action;
+        const auto action = choice == bids.end() ? original : micro.refine(*choice, bids);
+        if (selected != primary || !same(original,action))
             mission = {};
-        return micro.options[selected].action;
+        return action;
     }
 };
 } // namespace plans
