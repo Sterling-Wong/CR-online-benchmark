@@ -96,7 +96,7 @@ struct Search {
     void add(Field& line, const Option& a, double delay = 0.) const {
         if (a.card) {
             if (a.card->kind == Kind::spell && !s1::remote(a.card->id))
-                line.committed.push_back({a.card, a.p, delay, true});
+                line.cast(a.card,a.stats,a.p,delay);
             else
                 contact::deploy(line, *a.card, *a.stats, a.p, a.cost, true, delay);
         } else if (const auto* order = std::get_if<cr::ActivateAbility>(&a.action)) {
@@ -165,20 +165,9 @@ struct Search {
         return 0.;
     }
 
-    // A projected crown may require several more unopposed
-    // attacks after the other side can afford another answer.
-    // Preserve direct finishes and the cost of losing a race.
-    double terminal_value(const Result& r, double utility, double spent) const {
-        if (r.won <= 0 || finish || r.end <= 4. || r.priority <= 0.)
-            return utility;
-        const double refill = race.clock.ready(3. + spent - ledger.estimate());
-        const double window = std::clamp((r.end-std::max(4.,refill+2.))/5.,0.,1.);
-        return std::lerp(utility,4500.,window);
-    }
-
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
-        if (r.won || finish) return terminal_value(r,utility,foe) + 200. * foe - price(cost);
+        if (r.won || finish) return utility + 200. * foe - price(cost);
         // When the next crown decides the game, only the damage that
         // advances the closest tower counts in full. Recompute the
         // minimum after each forecast so switching lanes can still pay.
@@ -550,7 +539,7 @@ struct Search {
         auto covered = line;
         const Point p{reply->point.x, reply->point.y};
         if (reply->card->kind == Kind::spell)
-            covered.committed.push_back({reply->card, p, when, true});
+            covered.cast(reply->card,reply->stats,p,when);
         else
             contact::deploy(covered,*reply->card,*reply->stats, p, reply->cost, true, when);
         ++work;
@@ -744,7 +733,8 @@ struct Search {
             }
             aim = {std::floor(aim.x)+.5,std::floor(aim.y)+.5};
             auto after = f;
-            after.committed.push_back({spell,aim,at,true});
+            const int form = slot >= 0 ? obs.placements[slot]->form_code.value_or(0) : 0;
+            after.cast(spell,find_stats(spell->id,form),aim,at);
             ++work;
             const auto r = contact::project(after,obs,horizon);
             if (r.won < 0 || r.loss[1] > e.open.loss[1]) continue;

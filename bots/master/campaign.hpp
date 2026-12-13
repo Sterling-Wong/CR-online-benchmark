@@ -50,7 +50,7 @@ struct Campaign {
             if (!hand.card)
                 return;
             if (hand.card->kind == Kind::spell && !s1::remote(hand.card->id))
-                f.committed.push_back({hand.card, p, time, true});
+                f.cast(hand.card,hand.stats,p,time);
             else
                 contact::deploy(f, *hand.card, *hand.stats, p, hand.cost, true, time);
         }

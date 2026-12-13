@@ -32,6 +32,7 @@ struct Cast {
     double start = 0.;
     bool own = true;
     double rage_duration = 4.5;
+    bool second_zap = false;
 };
 
 // Ranges describe free space between bodies. A large melee attacker
@@ -447,6 +448,7 @@ struct History {
                 e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
                 e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
+                                             e.name == "DummyZap_EV1_Visual" ||
                                              e.name == "Rage" || e.name.starts_with("BarbarianRage") ||
                                              e.name == "HealSpirit" ||
                                              e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea" ||
@@ -737,6 +739,14 @@ struct Field : std::vector<Piece> {
             d = {&card, p, std::max(.25, reveal), landing};
     }
     std::vector<Cast> committed;
+
+    // Zap_EV1 schedules a separate, wider strike 1450 ms later.
+    // Give each impact its own hit mask so both can stun a survivor.
+    void cast(const Card* card, const Stats* stats, Point p, double start) {
+        committed.push_back({card,p,start,true});
+        if (card->id == Zap.id && stats && stats == find_stats(Zap.id,1))
+            committed.push_back({card,p,start+1.45,true,4.5,true});
+    }
     Activation activation;
 };
 
@@ -1529,6 +1539,13 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             const double fuse = e.name == "MightyMinerBomb" ? 1. : 3.;
             const auto remaining = ms > 0 ? .001 * ms : std::max(.05, fuse - prev.age(e,o.tick));
             f.blasts.push_back({p,remaining,hit,own});
+            continue;
+        }
+        // The marker lasts only until the second pulse. The original
+        // Zap area can outlive both strikes, and must not start a third.
+        if (e.entity_kind == "area" && e.name == "DummyZap_EV1_Visual") {
+            const double left = 1.45-prev.age(e,o.tick);
+            if (left > 0.) f.committed.push_back({&Zap,p,left-1.25,own,4.5,true});
             continue;
         }
         if (e.entity_kind == "area" && e.name == "HealSpirit") {
@@ -2606,7 +2623,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     }
                 continue;
             }
-            const double radius = .001 * s.spell_radius.value_or(2000);
+            const double radius = cast.second_zap ? 3. : .001 * s.spell_radius.value_or(2000);
             if (id == Lightning.id) {
                 // Each bolt reacquires after movement, shield breaks and
                 // casualties. A target can only receive one bolt per cast.

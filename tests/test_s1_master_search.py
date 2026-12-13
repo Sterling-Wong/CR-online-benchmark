@@ -814,22 +814,6 @@ cr::Action decide(const cr::Observation& obs) {
     defense_pair.plays = 6;
     plans::Search defense_search{exposed, bare, defense_pair, field, pass,
                                   plans::Timer::time_point::max(), {}, {}};
-    {
-        contact::Result race_end;
-        race_end.won = 1;
-        race_end.end = 9.;
-        assert(defense_search.terminal_value(race_end,15000.,0.) == 15000.);
-        race_end.priority = 1100.;
-        assert(defense_search.terminal_value(race_end,15000.,0.) == 4500.);
-        defense_pair.lower = defense_pair.upper = 0.;
-        assert(defense_search.terminal_value(race_end,15000.,7.) == 15000.);
-        defense_pair.lower = defense_pair.upper = 6.;
-        race_end.end = 4.;
-        assert(defense_search.terminal_value(race_end,18000.,0.) == 18000.);
-        race_end.won = -1;
-        race_end.end = 12.;
-        assert(defense_search.terminal_value(race_end,-15000.,0.) == -15000.);
-    }
     const contact::Intercept pull{&Cannon, {7.5, 21.5}, 1.25};
     const contact::Intercept body{&Knight, {7.5, 21.5}, 1.25};
     contact::Result hit_wave;
@@ -1546,6 +1530,24 @@ void check_fans(const cr::Observation& obs) {
     assert(who != snapshot.end() && std::abs(who->next-2.625) < 1.e-6);
 }
 
+void check_zap(const cr::Observation& obs) {
+    using namespace contact;
+    Field line;
+    Piece tower{{3.5,25.5},4800.,4800.,0.,false,true};
+    tower.tower = true;
+    tower.size = 1.;
+    line.push_back(tower);
+    line.cast(&Zap,&Zap.stats,tower.p,0.);
+    assert(project(line,obs,20).loss[0] == 77.);
+    line.committed.clear();
+    line.cast(&Zap,find_stats(Zap.id,1),tower.p,0.);
+    assert(project(line,obs,12).loss[0] == 77.);
+    assert(project(line,obs,15).loss[0] == 154.);
+    for (auto& cast : line.committed) cast.p.x += 3.75;
+    assert(project(line,obs,12).loss[0] == 0.);
+    assert(project(line,obs,15).loss[0] == 77.);
+}
+
 void check_cannon_barrage(const cr::Observation& obs) {
     using namespace contact;
     const auto* evolved = find_stats(Cannon.id,1);
@@ -1635,6 +1637,7 @@ cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
     check_fans(obs);
     check_cannon_barrage(obs);
+    check_zap(obs);
     return cr::wait();
 }
 '''

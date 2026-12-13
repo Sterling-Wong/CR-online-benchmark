@@ -23,7 +23,7 @@ struct Order {
     }
     void commit(Field& f, double after = 0.) const {
         if (spell())
-            f.committed.push_back({card, p, after});
+            f.cast(card,stats,p,after);
         else
             add(f, after);
     }
@@ -445,8 +445,8 @@ inline cr::Action in_transit(const cr::Observation& o, const History& history, d
             return cr::wait();
         auto outcome = [&](double when) {
             auto line = f;
-            move.add(line, when);
-            return project(line, o, horizon, move.spell() ? Cast{move.card, move.p, when} : Cast{});
+            move.commit(line,when);
+            return project(line,o,horizon);
         };
         const auto now = outcome(0.);
         const double cost = 235. * move.cost;
