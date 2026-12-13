@@ -138,11 +138,7 @@ struct Search {
         };
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
-        // With crowns even, splitting a push is worth less than making
-        // the first tower fall. Keep valuing defense in either lane.
-        const double attack = crown_lead ? focus : std::max(.65,focus);
-        double result = utility + attack * race_gain(0) - focus * race_gain(1)
-                        + 200. * foe - price(cost);
+        double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
         if (obs.phase == "normal" && crown_lead) {
             const int next = crown_lead + r.destroyed[0] - r.destroyed[1];
             const double gain = lead_value(next,r.live[1],r.live[0])
@@ -324,20 +320,6 @@ struct Search {
         return std::min(500.,.4*damage) * (4-since)/4.;
     }
 
-    // A spell also rotates the hand. Give that credit only when it
-    // banks real damage on the closest tower and leaves a full answer.
-    double chip(const Option& a, const Result& r) const {
-        if (a.intent != Intent::spell || a.p.y < 19. || a.card->ranked_crown_damage < 100 ||
-            r.won || waiting.won || waiting.loss[1] || r.loss[1] || waiting.exposed || r.exposed ||
-            crown_lead > 0 || race.bank - a.cost < 4.)
-            return 0.;
-        const double gain = waiting.nearest[0] - r.nearest[0];
-        if (gain < .8 * a.card->ranked_crown_damage) return 0.;
-        const bool late = obs.phase == "overtime" || obs.remaining_ms.value_or(180000) <= 60000;
-        if (!late && race.bank + race.clock.earn(1.) < 10.) return 0.;
-        return std::min(195. * a.cost, (late ? 4. : 2.5) * gain);
-    }
-
     double intent(const Option& a, const Result& r) const {
         double extra = 0.;
         if (finish && same(*finish, a.action))
@@ -348,7 +330,7 @@ struct Search {
             extra += std::clamp(180. * a.priority,-450., 1150.);
         if (!a.card)
             return extra;
-        extra += rotation_window(a,r) + chip(a,r);
+        extra += rotation_window(a,r);
         const auto* threat = board.lanes[a.p.x >= 9.].threat;
         if (race.threat && race.their_order <= 1. && obs.phase == "overtime" &&
             a.cost >= 5. && a.p.y < 8. && !r.won) {
@@ -487,30 +469,21 @@ struct Search {
         const s1::Candidate first{root.action, root.card, root.stats, {root.p.x, root.p.y}, 0., root.cost};
         const s1::beam::Reply rush{incoming.card, {incoming.p.x, incoming.p.y}};
         const double reveal = lead + 1.25;
-        const double budget = race.bank - root.cost + race.clock.earn(reveal+1.);
-        double best = -1.e9;
-        const Card* previous = nullptr;
-        // DPS per elixir ranks candidates, but a building can pull a
-        // runner that would simply run past a cheap melee defender.
-        for (int trial = 0; trial < 2; ++trial) {
-            const auto reply = s1::beam::response_to(board,root.card ? &first : nullptr,rush,budget,previous);
-            if (!reply) break;
-            const double when = std::max(reveal,race.clock.ready(root.cost+reply->cost-race.bank));
-            auto covered = line;
-            const Point p{reply->point.x,reply->point.y};
-            if (reply->card->kind == Kind::spell)
-                covered.committed.push_back({reply->card,p,when,true});
-            else
-                contact::deploy(covered,*reply->card,*reply->stats,p,reply->cost,true,when);
-            ++work;
-            const auto saved = contact::project(covered,obs,horizon);
-            lost &= saved.won < 0;
-            best = std::max(best,value(saved,root.cost+reply->cost,incoming.cost));
-            if (saved.won > 0 || (!saved.won && !saved.destroyed[1] && saved.loss[1] < 300.) || expired())
-                break;
-            previous = reply->card;
-        }
-        return best;
+        const auto reply = s1::beam::response_to(board, root.card ? &first : nullptr, rush,
+                                                  race.bank - root.cost + race.clock.earn(reveal+1.));
+        if (!reply)
+            return -1.e9;
+        const double when = std::max(reveal, race.clock.ready(root.cost + reply->cost - race.bank));
+        auto covered = line;
+        const Point p{reply->point.x, reply->point.y};
+        if (reply->card->kind == Kind::spell)
+            covered.committed.push_back({reply->card, p, when, true});
+        else
+            contact::deploy(covered,*reply->card,*reply->stats, p, reply->cost, true, when);
+        ++work;
+        const auto saved = contact::project(covered, obs, horizon);
+        lost &= saved.won < 0;
+        return value(saved, root.cost+reply->cost, incoming.cost);
     }
 
     double counter(Evaluation& e) {

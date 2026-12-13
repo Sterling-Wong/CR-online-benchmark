@@ -70,8 +70,7 @@ struct Reply {
 // that option, but also draws the public preview. Never issue the forecast
 // action directly: the next real decision checks its new placement mask.
 inline std::optional<Continuation> response_to(const Board& board, const Candidate* first,
-                                                const Reply& rush, double budget = -1.,
-                                                const Card* exclude = nullptr) {
+                                                const Reply& rush, double budget = -1.) {
     const auto& obs = board.obs;
     const int spent = first ? std::get<cr::Play>(first->action).slot : -1;
     const double bank = obs.effective_elixir.value_or(0.) - (first ? first->cost : 0.);
@@ -79,7 +78,7 @@ inline std::optional<Continuation> response_to(const Board& board, const Candida
     std::optional<Continuation> best;
     const int side = lane(rush.point);
     auto assess = [&](const Card& card, const Stats& stats, double cost) {
-        if (&card == exclude || (budget >= 0. ? budget : bank + regen(board) * 3. - .15) < cost)
+        if ((budget >= 0. ? budget : bank + regen(board) * 3. - .15) < cost)
             return;
         if (card.kind == Kind::spell) {
             if (rush.card->id != GoblinBarrel.id && rush.card->id != Graveyard.id)

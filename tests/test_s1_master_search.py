@@ -336,6 +336,31 @@ cr::Action decide(const cr::Observation& obs) {
     {
         auto view = obs;
         cr::Entity marker{};
+        contact::Field drill;
+        contact::deploy(drill,GoblinDrill,*find_stats(GoblinDrill.id,1),{3.5,23.5},4.,true,0.);
+        assert(drill.size() == 1 && drill.front().drill_hides == 2);
+        const double birth = drill.front().birth;
+        contact::hide_drill(drill,drill.front(),5.);
+        assert(drill.size() == 3 && drill[0].arrival == 6. && drill[0].birth == birth+1.);
+        assert(drill[1].ready == 5.55 && drill[2].ready == 5.55);
+        contact::hide_drill(drill,drill.front(),7.);
+        assert(drill.size() == 4 && drill[0].drill_hides == 0);
+        contact::release(drill,drill.front(),9.);
+        assert(drill.size() == 6);
+        marker.name = "GoblinDrill_EV1";
+        marker.entity_kind = "building";
+        marker.entity_id = 60;
+        marker.owner = 1-obs.owner;
+        marker.position = cr::Point{3500,obs.own_y(8500)};
+        marker.hitpoints = 1050;
+        marker.max_hitpoints = 2100;
+        view.entities = {marker};
+        auto seen = contact::observe(view,{});
+        assert(seen.back().spawn == contact::Spawn::drill && seen.back().drill_hides == 1);
+        contact::Field balloon;
+        contact::deploy(balloon,Balloon,*find_stats(Balloon.id,2),{3.5,23.5},5.,true,0.);
+        assert(balloon.front().delayed == 384.);
+        assert(contact::delayed_damage("BalloonHero_Bomb") == 384.);
         marker.name = "BalloonBomb";
         marker.entity_id = 79;
         marker.entity_kind = "building";
@@ -751,14 +776,6 @@ cr::Action decide(const cr::Observation& obs) {
     const beam::Reply left{&HogRider, {3.5, 17.5}}, right{&HogRider, {14.5, 17.5}};
     const auto keep = beam::response_to(board, nullptr, left);
     assert(keep && keep->card->id == Knight.id && lane(keep->point) == 0);
-    assert(!beam::response_to(board,nullptr,left,10.,keep->card));
-    assert(!beam::response_to(board,&first,left,10.,find(Valkyrie.id)));
-    auto two = obs;
-    two.hand_slots[1] = true;
-    two.placements[1] = two.placements[0];
-    two.placements[1]->visible_card_id = two.placements[1]->effective_card_id = Cannon.id;
-    const auto alternate = beam::response_to(Board(two),nullptr,left,10.,keep->card);
-    assert(alternate && alternate->card->id == Cannon.id);
     const auto respond = beam::response_to(board, &first, right);
     assert(respond && respond->card->id == Valkyrie.id && lane(respond->point) == 1);
     const beam::Reply air{&Balloon, right.point};
@@ -811,33 +828,6 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
-    {
-        auto cycle = test;
-        cycle.race.bank = 10.;
-        const plans::Option cast{cr::wait(),&Fireball,&Fireball.stats,{3.5,25.5},4.,plans::Intent::spell,0.};
-        cycle.waiting.nearest[0] = 1700.;
-        auto hit = cycle.waiting;
-        assert(cycle.chip(cast,hit) == 0.);
-        hit.nearest[0] -= Fireball.ranked_crown_damage;
-        assert(cycle.chip(cast,hit) > 0.);
-        cycle.race.bank = 7.;
-        assert(cycle.chip(cast,hit) == 0.);
-        cycle.race.bank = 10.;
-        cycle.waiting.loss[1] = 300.;
-        assert(cycle.chip(cast,hit) == 0.);
-    }
-    {
-        auto split = test;
-        split.crown_lead = 0;
-        contact::Result front;
-        front.low[0] = front.nearest[0] = 3500.;
-        front.loss[0] = front.progress[0] = 700.;
-        auto focused = front;
-        focused.nearest[0] -= 700.;
-        assert(split.value(focused,4.) > split.value(front,4.) + 400.);
-        front.nearest[0] -= 350.;
-        assert(split.value(focused,4.) > split.value(front,4.) + 200.);
-    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());

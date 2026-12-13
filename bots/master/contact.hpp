@@ -19,7 +19,7 @@ struct Point {
 // Locked 16.635.8 DeathAreaEffect rows. A zero-HP marker remains
 // visible during deployment. It must not attract building seekers.
 inline double delayed_damage(std::string_view name) {
-    if (name == "BalloonBomb") return 384.;
+    if (name == "BalloonBomb" || name == "BalloonHero_Bomb") return 384.;
     if (name == "GiantSkeletonBomb") return 1100.;
     if (name == "BombTowerBomb") return 355.;
     return 0.;
@@ -381,7 +381,8 @@ struct History {
         towers = std::move(current_towers);
         std::vector<Zone> current;
         for (const auto& e : o.entities)
-            if (e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
+            if (e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1" ||
+                e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
                 e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
                                              e.name == "Rage" || e.name == "HealSpirit" ||
@@ -539,6 +540,7 @@ struct Piece {
     double windup = -1., first_release = -1.;
     Spawn spawn = Spawn::none;
     bool second_spawn = false;
+    int drill_hides = 0;
     double birth = 1e6, death_elixir = 0., delayed = 0.;
     bool frost = false, ice = false, reflect = false, heals = false, healer = false;
     double chilled = 0., line = 0., blast = 0.;
@@ -671,7 +673,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.reflect = name.starts_with("ElectroGiant");
         a.heals = name == "HealSpirit";
         a.healer = name == "BattleHealer";
-        if (name == "Balloon") a.delayed = delayed_damage("BalloonBomb");
+        if (name == "Balloon" || name == "BalloonHero") a.delayed = delayed_damage("BalloonBomb");
         if (name == "GiantSkeleton") a.delayed = delayed_damage("GiantSkeletonBomb");
         if (name == "BombTower") a.delayed = delayed_damage("BombTowerBomb");
         if (name.starts_with("IceGolemite"))
@@ -874,11 +876,16 @@ inline void shield(Piece& a, double health) {
 
 // CRForge 81c05ce30c02180c3a03234ce6f77a3ea40e15cd, CharacterEntity.java
 // and CharacterSpawns.java. The first production tick overlaps deployment.
-inline void production(Piece& unit, double since) {
+inline void production(Piece& unit, double since, bool evolved = false) {
     unit.damage = unit.speed = 0.;
     unit.decay = unit.full / 10.;
     unit.size = .5;
     unit.spawn = Spawn::drill;
+    if (evolved) {
+        const int share = int(100. * unit.hp / unit.full);
+        unit.drill_hides = (share > 66) + (share > 33);
+        since = std::max(0.,since - (2 - unit.drill_hides));
+    }
     unit.birth = unit.arrival + 1.95 - since;
     while (unit.birth <= 1.e-6)
         unit.birth += 3.;
@@ -943,6 +950,26 @@ inline void produce(Field& f, Piece& parent, double until) {
     child.windup = first_strike("Goblin");
     child.arrival = child.ready = until;
     f.push_back(child);
+}
+
+// CRForge 81c05ce GoblinDrillRelocateRun and GoblinDrill_EV1_Hide_Group.
+// Stop the spawn clock while hidden. Keep the last visible tile until
+// the next observation supplies the relocated position on the tower ring.
+inline void hide_drill(Field& f, Piece& a, double now) {
+    const int count = a.drill_hides--;
+    a.arrival = a.ready = now + 1.;
+    a.birth += 1.;
+    const bool own = a.own;
+    const auto p = a.p;
+    for (int i = 0; i < count && f.size() < 54; ++i) {
+        const double hp = *Goblins.stats.ranked_hitpoints;
+        const double dx = (i ? .5 : -.5) * (own ? 1. : -1.);
+        auto child = body(&Goblins.stats,{p.x+dx,p.y},hp,hp,.6,own,false);
+        child.arrival = now + .05;
+        child.ready = child.arrival + .5;
+        child.windup = first_strike("Goblin");
+        f.push_back(child);
+    }
 }
 
 // Add descendants only after simultaneous hits have resolved. They may be
@@ -1431,14 +1458,8 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                     a.birth = std::max(a.birth,2.2-age);
             }
         }
-        if (e.name == "GoblinDrill")
-            production(a, prev.age(e, o.tick));
-        if (e.name == "GoblinDrill_EV1") {
-            // Resurfacing is not a new drill. Do not replay emergence hits.
-            a.damage = a.speed = 0.;
-            a.decay = a.full / 10.;
-            a.size = .5;
-        }
+        if (e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1")
+            production(a,prev.age(e,o.tick),e.name == "GoblinDrill_EV1");
         if (e.name.starts_with("AngryBarbarian_EV1")) {
             a.spear = std::max(0., 5. - .05 * (o.tick - prev.last_shot(o, e, p)));
             a.windup = e.name == "AngryBarbarian_EV1_2" ? .5 : .55;
@@ -1694,7 +1715,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         a.arrival = start + 1. + .05 * ticks;
         a.ready = a.arrival + 1.;
         a.hp -= std::floor(hp / 200.);
-        production(a, 0.);
+        production(a, 0., s.unit == "GoblinDrill_EV1_Dig");
         f.push_back(a);
         return;
     }
@@ -1853,7 +1874,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         strike(k, 491.);
                 }
             }
-            if (a.spawn == Spawn::drill && a.arrival > now + 1.e-6 &&
+            if (a.spawn == Spawn::drill && a.ready > a.arrival && a.arrival > now + 1.e-6 &&
                 a.arrival <= until + 1.e-6 && a.hp > 0.)
                 for (int k = 0; k < int(f.size()); ++k) {
                     const auto& u = f[k];
@@ -2384,7 +2405,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     out.rewards.push_back({until, a.death_elixir, !a.own});
                 if (a.spawn != Spawn::none)
                     release(f, a, until);
-            } else if (until + 1.e-6 >= a.birth)
+            } else if (a.drill_hides && until >= a.ready &&
+                       int(100. * a.hp / a.full) <= 33 * a.drill_hides)
+                hide_drill(f,a,until);
+            else if (until + 1.e-6 >= a.birth && until >= a.arrival)
                 produce(f, a, until);
         }
         out.end = until;
