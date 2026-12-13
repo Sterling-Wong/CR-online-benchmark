@@ -31,6 +31,7 @@ struct Cast {
     Point p{};
     double start = 0.;
     bool own = true;
+    double rage_duration = 4.5;
 };
 
 // Ranges describe free space between bodies. A large melee attacker
@@ -400,7 +401,8 @@ struct History {
                 e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
                 e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
-                                             e.name == "Rage" || e.name == "HealSpirit" ||
+                                             e.name == "Rage" || e.name.starts_with("BarbarianRage") ||
+                                             e.name == "HealSpirit" ||
                                              e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea" ||
                                              e.name == "Earthquake" || e.name == "Tornado")))
                 current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
@@ -569,7 +571,7 @@ struct Piece {
     bool taunted = false;
     int target = -1, strikes = 0, beam = 0;
     double spear = -1., launch = -1.;
-    bool reloading = false;
+    bool reloading = false, drops_rage = false;
     bool in_range = false;
     int pursuit = -1;
     double sight = 5.5;
@@ -686,6 +688,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         if (name.starts_with("AngryBarbarian_EV1"))
             a.spear = 0.;
         a.reloading = name == "ZapMachine";
+        a.drops_rage = name == "RageBarbarian" || name == "RageBarbarian_EV1";
         a.missile = missile(name);
         a.frost = name.starts_with("IceWizard");
         a.ice = name.starts_with("IceSpirits");
@@ -1277,10 +1280,12 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             f.committed.push_back({&Heal, p, -prev.age(e, o.tick), own});
             continue;
         }
-        if (e.entity_kind == "area" && e.name == "Rage") {
-            // The damage pulse may already have happened. Only carry
-            // forward the remaining acceleration on the visible field.
-            f.committed.push_back({&Rage, p, -1.75 - prev.age(e, o.tick), own});
+        // The visible zone appears one observation before the damage
+        // pulse. Never replay that pulse across a gap in our history.
+        if (e.entity_kind == "area" && (e.name == "Rage" || e.name == "BarbarianRage" ||
+                                       e.name == "BarbarianRageEvoAeO")) {
+            const double elapsed = prev.tick + 5 == o.tick ? prev.age(e,o.tick) : .25;
+            f.committed.push_back({&Rage,p,-1.25-elapsed,own,e.name == "Rage" ? 4.5 : 5.5});
             continue;
         }
         if (e.entity_kind == "area" &&
@@ -2072,8 +2077,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             bool haste = false;
             if (has_rage && !a.building)
                 for (const auto& zone : f.committed)
-                    if (zone.card->id == Rage.id && zone.own == a.own && now >= zone.start + 1.75 &&
-                        now < zone.start + 6.25 && a.p.gap2(zone.p) <= 9.) {
+                    if (zone.card->id == Rage.id && zone.own == a.own && now >= zone.start + 1.5 &&
+                        now < zone.start + 1.5 + zone.rage_duration && a.p.gap2(zone.p) <= 9.) {
                         haste = true;
                         break;
                     }
@@ -2273,7 +2278,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 continue;
             }
             if (id == Rage.id) {
-                if (now < cast.start + 1.75 && until >= cast.start + 1.75)
+                if (now < cast.start + 1.5 && until >= cast.start + 1.5)
                     for (int j = 0; j < int(f.size()); ++j) {
                         auto& u = f[j];
                         if (u.own != cast.own && u.hp > 0. && u.arrival <= now &&
@@ -2522,6 +2527,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         if (u.commander == i && u.spectral) u.hp = 0.;
                 }
                 if (a.commander >= 0 && revive(f,a,until)) continue;
+                // CRForge RageBarbarianDummyForSpawn -> bottle ->
+                // BarbarianRage. The death zone lasts one second longer.
+                if (a.drops_rage) {
+                    f.committed.push_back({&Rage,a.p,until+.55-1.5,a.own,5.5});
+                    has_rage = true;
+                }
                 if (a.delayed)
                     f.blasts.push_back({a.p,until+3.,a.delayed,a.own});
                 if (a.death_elixir > 0. && damage[i] > 0.)

@@ -247,6 +247,33 @@ void check_exchange(const cr::Observation& obs) {
         plans::detail::Pool poor(home);
         assert(poor.flank(0,0,true) < 0);
     }
+    {
+        auto view = obs;
+        view.entities.clear();
+        contact::History memory;
+        memory.update(view);
+        view.tick += 5;
+        cr::Entity zone{};
+        zone.owner = 1 - obs.owner;
+        zone.entity_kind = "area";
+        zone.entity_id = 2131;
+        zone.name = "BarbarianRage";
+        zone.position = cr::Point{3500,obs.own_y(6500)};
+        view.entities.push_back(zone);
+        const auto fresh = contact::observe(view,memory);
+        assert(fresh.committed.size() == 1 && fresh.committed[0].rage_duration == 5.5);
+        assert(contact::project(fresh,view,4).loss[1] == Rage.ranked_crown_damage);
+        memory.update(view);
+        view.tick += 5;
+        assert(contact::project(contact::observe(view,memory),view,4).loss[1] == 0.);
+        auto axe = contact::body(&RageBarbarian.stats,{3.5,6.5},1.,2049.,4.,false,false);
+        assert(axe.drops_rage);
+        view.entities.clear();
+        const auto towers = contact::observe(view,{});
+        const contact::Cast cast{&Rage,{3.5,6.5},0.,false};
+        assert(contact::project(towers,view,7,cast).loss[1] == 0.);
+        assert(contact::project(towers,view,8,cast).loss[1] == Rage.ranked_crown_damage);
+    }
     const auto lead_value = plans::Search::lead_value;
     assert(lead_value(0,3000.,3000.) == 0.);
     assert(lead_value(1,2000.,4000.) == -lead_value(-1,4000.,2000.));
