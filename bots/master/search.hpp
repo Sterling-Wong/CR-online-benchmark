@@ -103,9 +103,17 @@ struct Search {
         }
     }
 
+    // Elixir that will be replenished before the next exchange is
+    // cheaper to commit. Apply the same rate to both players, and to
+    // retained troops and death rewards, without discounting tower HP.
+    static double scarcity(const Timeline& clock) {
+        return 1. / std::sqrt(clock.earn(2.8));
+    }
+    double rate_value = scarcity(race.clock);
+
     double price(double cost) const {
         const double overflow = std::max(0., race.bank + race.clock.earn(2.) - 10.);
-        return 235. * cost - 265. * std::min(overflow, cost);
+        return rate_value * (235. * cost - 265. * std::min(overflow, cost));
     }
 
     // A crown advantage is secure only while our weakest remaining
@@ -126,7 +134,8 @@ struct Search {
 
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
-        if (r.won || finish) return utility + 200. * foe - price(cost);
+        const double payment = rate_value * 200. * foe - price(cost);
+        if (r.won || finish) return utility + payment;
         // When the next crown decides the game, only the damage that
         // advances the closest tower counts in full. Recompute the
         // minimum after each forecast so switching lanes can still pay.
@@ -135,7 +144,8 @@ struct Search {
         };
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
-        double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
+        double result = utility + focus * (race_gain(0) - race_gain(1)) + payment
+                      + (rate_value - 1.) * contact::material(r);
         if (obs.phase == "normal" && crown_lead) {
             const int next = crown_lead + r.destroyed[0] - r.destroyed[1];
             const double gain = lead_value(next,r.live[1],r.live[0])

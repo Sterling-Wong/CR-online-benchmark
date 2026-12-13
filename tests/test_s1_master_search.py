@@ -44,6 +44,14 @@ cr::Action decide(const cr::Observation& obs) {
         assert(gang.size() == 6);
         for (int i=0; i<3; ++i) assert((gang[i].p.y > gang[i+3].p.y) == own);
     }
+    const auto scarcity = plans::Search::scarcity;
+    assert(scarcity({0.}) == 1.);
+    assert(scarcity({119.}) < 1. && scarcity({119.}) > scarcity({120.}));
+    assert(scarcity({120.}) > scarcity({240.}) && scarcity({240.}) > .5);
+    contact::Result assets{};
+    assets.survivors[0] = 2.;
+    assets.rewards.push_back({1.,2.,true});
+    assert(contact::material(assets) == 20.);
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;
