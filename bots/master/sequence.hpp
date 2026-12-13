@@ -127,6 +127,28 @@ struct Sequence {
         line = std::move(best);
     }
 
+    struct Placement {
+        double alone, answered, exchange;
+
+        // Do not rely on predicting an exact continuation. The same cell
+        // must remain viable if neither player adds a card, or just the
+        // opponent does.
+        bool viable(const Placement& base) const {
+            return alone >= base.alone - 200. && answered >= base.answered - 200. &&
+                   exchange > base.exchange + 350.;
+        }
+    };
+
+    Placement compare(const Option& root) const {
+        auto line = begin(root);
+        const double alone = line.value();
+        advance(line, false);
+        const double answered = line.value();
+        advance(line, true);
+        advance(line, false);
+        return {alone, answered, line.value()};
+    }
+
     int choose(const std::vector<Evaluation>& bids, int selected) const {
         if (obs.own_player().hand.size() != cr::hand_size || micro.screen || micro.finish ||
             micro.ledger.plays < 5 || obs.remaining_ms.value_or(180000) < 15000 || micro.initial.size() > 20 ||
@@ -141,50 +163,42 @@ struct Sequence {
         const auto ref = std::ranges::find(bids, selected, &Evaluation::index);
         if (ref == bids.end() || ref->open.won || ref->losing_race)
             return selected;
+        // Compare the same commitment at alternative legal cells.
+        // The hand, payment and opportunity to respond are identical.
+        const auto& start = micro.options[selected];
+        if (!start.card || start.card->kind == Kind::spell || s1::remote(start.card->id))
+            return selected;
+        const int slot = detail::slot_of(start);
+        if (slot < 0)
+            return selected;
         std::vector<int> roots{selected};
-        std::array<bool, cr::hand_size> seen{};
-        if (int i = detail::slot_of(micro.options[selected]); i >= 0)
-            seen[i] = true;
-        for (const auto& b : bids) {
-            if (roots.size() >= 4)
+        for (const auto& bid : bids) {
+            if (roots.size() >= 5)
                 break;
-            if (b.index == selected || b.losing_race || b.open.won < 0 ||
-                b.open.loss[1] > ref->open.loss[1] + 350.)
+            const auto& a = micro.options[bid.index];
+            if (bid.index == selected || detail::slot_of(a) != slot || bid.losing_race ||
+                bid.open.won < 0 || bid.open.loss[1] > ref->open.loss[1] + 250.)
                 continue;
-            const auto& a = micro.options[b.index];
-            const int i = detail::slot_of(a);
-            if (i < 0 || !a.card || seen[i])
-                continue;
-            // Do not spend a reserve that the first search deliberately
-            // kept available. A real interception may use that reserve.
-            if (a.intent != Intent::guard && a.cost > micro.options[selected].cost &&
-                race.bank - a.cost + race.clock.earn(1.5) < micro.reserve)
-                continue;
-            seen[i] = true;
-            roots.push_back(b.index);
+            roots.push_back(bid.index);
         }
-        if (selected && micro.waiting.loss[1] <= ref->open.loss[1] + 250.)
-            roots.push_back(0);
         if (roots.size() < 2)
             return selected;
 
         // If a comparison is interrupted, no partially evaluated route
         // can displace the already legal tactical choice.
+        const auto base = compare(start);
         int choice = selected;
-        double best = 0.;
-        for (int root : roots) {
-            auto line = begin(micro.options[root]);
-            advance(line, false);
-            advance(line, true);
-            advance(line, false);
+        double best = base.exchange;
+        for (std::size_t i = 1; i < roots.size(); ++i) {
             if (Timer::now() >= micro.stop)
                 return selected;
-            if (root == selected || line.value() > best) {
-                best = line.value() + (root == selected ? 350. : 0.);
-                choice = root;
+            const auto candidate = compare(micro.options[roots[i]]);
+            if (candidate.viable(base) && candidate.exchange > best) {
+                best = candidate.exchange;
+                choice = roots[i];
             }
         }
-        return choice;
+        return Timer::now() < micro.stop ? choice : selected;
     }
 };
 } // namespace plans

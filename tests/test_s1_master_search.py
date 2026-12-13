@@ -236,6 +236,15 @@ cr::Action decide(const cr::Observation& obs) {
     assert(unavailable.opponent_paid == 0. && unavailable.reveal == 2.5);
     runner.plays = 5;
 
+    // A cell that wins only after predicting both follow-ups should
+    // not replace the original placement.
+    using Placement = plans::Sequence::Placement;
+    const Placement base_cell{100., -50., 100.};
+    assert((Placement{120., -60., 500.}.viable(base_cell)));
+    assert((!Placement{-200., -60., 500.}.viable(base_cell)));
+    assert((!Placement{120., -300., 500.}.viable(base_cell)));
+    assert((!Placement{120., -60., 200.}.viable(base_cell)));
+
     // The opponent has only one bank. Two individually playable
     // guards may not both arrive before the wave hits.
     Ledger defense_pair;
