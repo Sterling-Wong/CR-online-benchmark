@@ -589,6 +589,19 @@ cr::Action decide(const cr::Observation& obs) {
         assert(contact::choose(hog, targets, 0.) == 0);
         hog.p = p(9.5);
         assert(contact::choose(hog, targets, 0.) == 1);
+        hog.target = 0;
+        hog.p = p(25.5 - hog.reach(targets[0]) - .2);
+        targets[1].p = p(25.5 - hog.reach(targets[0]));
+        assert(contact::choose(hog, targets, 0.) == 1);
+        auto gun = contact::body(&Musketeer.stats, hog.p, 800., 800., 4., own, false);
+        gun.target = 0;
+        gun.p = p(25.5 - gun.reach(targets[0]) - .2);
+        targets[1].p = p(25.5 - gun.reach(targets[0]));
+        assert(contact::choose(gun, targets, 0.) == 1);
+        gun.in_range = true;
+        assert(contact::choose(gun, targets, 0.) == 0);
+        targets[0].p = p(26.);
+        assert(contact::choose(gun, targets, 0.) == 1);
     }
     // A new building can pull by geometry, but cannot explain motion
     // that happened before its first appearance.

@@ -1692,7 +1692,10 @@ inline int choose(Piece& a, const Field& f, double now) {
     }
     if (a.target >= 0) {
         const auto& b = f[a.target];
-        double d = a.p.gap2(b.p), r = a.reach(b) + (a.speed > 0 ? .65 : 0.);
+        // A projectile attacker already firing has extra tracking range.
+        // A walking unit can instead be pulled away by a nearer target.
+        const double margin = a.speed <= 0. ? 0. : a.missile && a.in_range ? .5 : .025;
+        const double d = a.p.gap2(b.p), r = a.reach(b) + margin;
         if (a.accepts(b, now) && (a.landing >= 0. || (d <= r * r && d >= a.blind * a.blind)))
             return a.target;
         a.landing = -1.;
