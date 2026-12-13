@@ -16,6 +16,15 @@ struct Point {
     }
 };
 
+// Locked 16.635.8 DeathAreaEffect rows. A zero-HP marker remains
+// visible during deployment. It must not attract building seekers.
+inline double delayed_damage(std::string_view name) {
+    if (name == "BalloonBomb") return 384.;
+    if (name == "GiantSkeletonBomb") return 1100.;
+    if (name == "BombTowerBomb") return 355.;
+    return 0.;
+}
+
 struct Cast {
     const Card* card = nullptr;
     Point p{};
@@ -313,7 +322,7 @@ struct History {
         towers = std::move(current_towers);
         std::vector<Zone> current;
         for (const auto& e : o.entities)
-            if (e.name == "DarkPrinceHero_Mount" ||
+            if (e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
                                              e.name == "Rage" || e.name == "HealSpirit" ||
                                              e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea" ||
@@ -445,7 +454,7 @@ struct Piece {
     bool rider = false, split = false, zap = false;
     double windup = -1., first_release = -1.;
     Spawn spawn = Spawn::none;
-    double birth = 1e6, death_elixir = 0.;
+    double birth = 1e6, death_elixir = 0., delayed = 0.;
     bool frost = false, ice = false, reflect = false, heals = false, healer = false;
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
@@ -524,7 +533,18 @@ struct Healing {
     }
 };
 
+// CRForge ShapeTests.withinCircleShape tests the nearest point on a
+// building square and the edge of a moving body's collision circle.
+inline bool overlaps(Point center, double radius, const Piece& a) {
+    if (!a.building) return center.gap2(a.p) < (radius+a.size)*(radius+a.size);
+    const double dx = std::max(0., std::abs(center.x-a.p.x)-a.size);
+    const double dy = std::max(0., std::abs(center.y-a.p.y)-a.size);
+    return dx*dx + dy*dy < radius*radius;
+}
+
 struct Field : std::vector<Piece> {
+    struct Blast { Point p; double at, damage; bool own; };
+    std::vector<Blast> blasts;
     std::vector<Healing> healing;
     std::array<Drop, 2> drops{};
     void notice(const Card& card, Point p, double reveal, double landing) {
@@ -565,6 +585,9 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.reflect = name.starts_with("ElectroGiant");
         a.heals = name == "HealSpirit";
         a.healer = name == "BattleHealer";
+        if (name == "Balloon") a.delayed = delayed_damage("BalloonBomb");
+        if (name == "GiantSkeleton") a.delayed = delayed_damage("GiantSkeletonBomb");
+        if (name == "BombTower") a.delayed = delayed_damage("BombTowerBomb");
         if (name.starts_with("IceGolemite"))
             a.blast = 134.;
         if (name == "Golem" || name.starts_with("Golem_EV"))
@@ -1033,6 +1056,13 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
         if (e.entity_kind == "area" &&
             (e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea")) {
             f.healing.push_back({p, -prev.age(e,o.tick), own, e.name == "BattleHealerHeal" ? 40 : 80});
+            continue;
+        }
+        if (const auto hit = delayed_damage(e.name)) {
+            const auto& clock = e.deployment_runtime;
+            const int ms = clock ? clock->remaining_wall_ms.value_or(clock->remaining_native_ms.value_or(0)) : 0;
+            const auto remaining = ms > 0 ? .001 * ms : std::max(.05, 3. - prev.age(e,o.tick));
+            f.blasts.push_back({p,remaining,hit,own});
             continue;
         }
         if (e.entity_kind == "area" && e.name == "HealSpirit") {
@@ -2043,6 +2073,14 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
         }
+        for (const auto& area : f.blasts) {
+            if (area.at <= now + 1.e-6 || area.at > until + 1.e-6) continue;
+            for (int k = 0; k < int(f.size()); ++k) {
+                const auto& b = f[k];
+                if (b.own != area.own && b.hp > 0. && b.arrival <= now && overlaps(area.p,3.,b))
+                    strike(k,area.damage);
+            }
+        }
         // Resolve a death explosion before the surviving bodies advance.
         for (size_t index = 0; index < f.size(); ++index) {
             const auto& a = f[index];
@@ -2140,6 +2178,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.shield = std::max(0., a.shield - damage[i]);
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
             if (a.hp <= 0.) {
+                if (a.delayed)
+                    f.blasts.push_back({a.p,until+3.,a.delayed,a.own});
                 if (a.death_elixir > 0. && damage[i] > 0.)
                     out.rewards.push_back({until, a.death_elixir, !a.own});
                 if (a.spawn != Spawn::none)

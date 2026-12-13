@@ -255,6 +255,35 @@ cr::Action decide(const cr::Observation& obs) {
         for (auto& u : locked) if (u.own && !u.tower) u.hp = 100.;
         assert(!plans::Search::tanking(locked,0));
     }
+    {
+        auto view = obs;
+        cr::Entity marker{};
+        marker.name = "BalloonBomb";
+        marker.entity_id = 79;
+        marker.entity_kind = "building";
+        marker.hitpoints = marker.max_hitpoints = 0;
+        marker.owner = 1-obs.owner;
+        marker.position = cr::Point{3500,obs.own_y(8500)};
+        view.entities = {marker};
+        contact::History prev;
+        const auto fresh = contact::observe(view,prev);
+        assert(fresh.blasts.size() == 1);
+        assert(contact::project(fresh,view,14).loss[1] == 0.);
+        assert(contact::project(fresh,view,16).loss[1] == 384.);
+        for (int i=0; i<10; ++i) {
+            prev.update(view);
+            view.tick += 5;
+        }
+        const auto near = contact::observe(view,prev);
+        assert(contact::project(near,view,3).loss[1] == 384.);
+        assert(contact::project(near,view,35).loss[1] == 384.);
+        auto tower = fresh.front();
+        tower.building = true;
+        tower.size = 1.;
+        tower.p = {4.,6.};
+        assert(contact::overlaps({7.,9.},3.,tower));
+        assert(!contact::overlaps({8.,6.},3.,tower));
+    }
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;
