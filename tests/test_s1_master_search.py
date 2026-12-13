@@ -65,6 +65,11 @@ cr::Action decide(const cr::Observation& obs) {
     assert(risk(vulnerable,0.,6.) == 0.);
     vulnerable.first[0] = 1.;
     assert(risk(vulnerable,5.,0.) == 120.);
+    const contact::Order joiner{2,{3,14},&Knight,&Knight.stats,3.,{3.5,14.5}};
+    assert(plans::can_join(joiner,0,5.,2.));
+    assert(!plans::can_join(joiner,2,5.,2.));
+    assert(!plans::can_join(joiner,0,4.9,2.));
+    assert(std::holds_alternative<cr::Wait>(plans::join_push(obs,{},{})));
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;

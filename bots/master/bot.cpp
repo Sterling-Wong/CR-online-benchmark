@@ -20,6 +20,8 @@ cr::Action decide(const cr::Observation& obs) {
         return cr::wait();
     if (!obs.pending_actions.empty()) {
         auto urgent = contact::in_transit(obs, history, ledger.estimate());
+        if (std::holds_alternative<cr::Wait>(urgent) && mission.phase == plans::Phase::free)
+            urgent = plans::join_push(obs,history,ledger);
         if (!std::holds_alternative<cr::Wait>(urgent))
             mission = {};
         return urgent;

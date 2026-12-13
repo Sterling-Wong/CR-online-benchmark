@@ -861,4 +861,62 @@ struct Campaign {
         return action;
     }
 };
+
+// The first bridge order is paid for but not yet revealed. A second
+// legal order can arrive alongside it. Require a gain over both holding
+// the card and playing it after the opponent sees the lead.
+inline bool can_join(const contact::Order& next, int used, double bank, double reserve) {
+    return next.slot != used && next.p.y >= 12. && next.cost + reserve <= bank &&
+           next.card->id != Mirror.id && (next.card->kind == Kind::troop || s1::remote(next.card->id));
+}
+
+inline cr::Action join_push(const cr::Observation& obs, const contact::History& history,
+                            const s1::Ledger& ledger) {
+    if (obs.pending_actions.size() != 1) return cr::wait();
+    const auto& sent = obs.pending_actions.front();
+    if (sent.kind != "play_card" || !sent.hand_slot || !sent.card_id || !sent.target_grid ||
+        sent.owner != obs.owner || obs.tick != sent.requested_tick + 5 ||
+        sent.expected_execution_tick <= obs.tick + 5) return cr::wait();
+    const auto* anchor = find(*sent.card_id);
+    const auto cell = *sent.target_grid;
+    if (!anchor || anchor->kind != Kind::troop || obs.own_row(cell[1]) < 12 ||
+        (anchor->stats.ranked_hitpoints.value_or(0) < 700 && !runner(*anchor))) return cr::wait();
+    const double bank = obs.effective_elixir.value_or(0.);
+    const double reserve = std::min(3.,ledger.estimate());
+    if (bank < 1. + reserve) return cr::wait();
+    const auto deadline = Timer::now() + std::chrono::milliseconds(4);
+    auto field = contact::observe(obs,history);
+    if (field.size() > 22) return cr::wait();
+    const Point p{cell[0]+.5,obs.own_row(cell[1])+.5};
+    contact::deploy(field,*anchor,anchor->stats,p,sent.effective_cost.value_or(anchor->base_cost),true,-.25);
+    const s1::Board board(obs);
+    const std::vector<Option> options{{cr::wait(),nullptr,nullptr,{},0.,Intent::wait,0.}};
+    Search check{board,obs,ledger,field,options,deadline,{},{}};
+    const auto idle = check.evaluate(0);
+    if (idle.open.won || idle.open.loss[1] > 0. || idle.open.exposed > 0.) return cr::wait();
+    const double delay = .25 * std::ceil((sent.expected_execution_tick-obs.tick)/5.);
+    double now = idle.exchange, later = idle.exchange;
+    cr::Action best = cr::wait();
+    for (const auto& next : contact::orders(obs,field,true)) {
+        if (!can_join(next,*sent.hand_slot,bank,reserve)) continue;
+        const Option support{cr::play(next.slot,next.cell[0],next.cell[1]),next.card,next.stats,next.p,
+                             next.cost,s1::remote(next.card->id) ? Intent::remote : Intent::support,0.};
+        for (const double at : {0.,delay}) {
+            if (check.expired()) return cr::wait();
+            auto line = field;
+            check.add(line,support,at);
+            Evaluation e;
+            e.open = contact::project(line,obs,Search::horizon);
+            if (e.open.won < 0 || e.open.loss[1] || e.open.exposed ||
+                e.open.loss[0] < idle.open.loss[0] + 300.) continue;
+            const double gain = check.defend(support,line,e);
+            if (at > 0.) later = std::max(later,gain);
+            else if (gain > now) {
+                best = support.action;
+                now = gain;
+            }
+        }
+    }
+    return !check.expired() && now > later+250. && now > idle.exchange+450. ? best : cr::wait();
+}
 } // namespace plans

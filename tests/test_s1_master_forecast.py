@@ -104,6 +104,24 @@ class S1MasterForecastTests(unittest.TestCase):
                     else:
                         self.assertEqual(action["hand_slot"], 1)
 
+    def test_queue_support_requires_a_spare_slot_and_paid_reserve(self):
+        cells = [(x, y) for x in range(18) for y in range(15)]
+        for seat in (0, 1):
+            for bank, slot, joins in ((6., 2, True), (4., 2, False), (6., 0, False)):
+                view = anchors.visible(seat, elixir=bank)
+                view["pending_actions"] = [dict(
+                    requested_tick=view["tick"] - 5, expected_execution_tick=view["tick"] + 16,
+                    status="queued", action=dict(owner=seat, kind="play_card", hand_slot=0, card_id=26000021,
+                                                 target_grid=[3, anchors.grid_y(seat, 14)]))]
+                view["action_mask"]["reasons"]["reserved_elixir"] = 4.
+                anchors.placement(view, seat, slot, 26000058, 2, cells)
+                action, = anchors.S1CppAnchorTests.observe(self, "master", seat, view)
+                if joins:
+                    self.assertEqual(action["hand_slot"], 2)
+                    self.assertEqual(action["target_grid"], [3, anchors.grid_y(seat, 14)])
+                else:
+                    self.assertEqual(action, {"kind": "wait"})
+
     def test_reconsider_defense_before_the_queued_order_arrives(self):
         cells = [(x, y) for x in range(18) for y in range(15)]
         for seat in (0, 1):
