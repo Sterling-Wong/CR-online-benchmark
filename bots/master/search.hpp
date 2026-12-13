@@ -565,6 +565,23 @@ struct Search {
              + 150.*(r.survivors[0] - r.survivors[1]);
     }
 
+    // Pull a melee attacker across the midpoint so both princesses
+    // can shoot. Ranged defenders also get a protected firing line
+    // behind the opposite shoulder of the threatened tower.
+    static std::array<cr::Cell,8> cover_cells(int lane) {
+        std::array<cr::Cell,8> cells{{{7,10},{8,9},{9,10},{8,12},
+                                      {6,7},{6,5},{2,8},{3,11}}};
+        if (lane) for (auto& cell : cells) cell[0] = cr::columns-1-cell[0];
+        return cells;
+    }
+
+    static bool cheaper_cover(const Option& a, const Option& base,
+                              const Result& r, const Result& original) {
+        return a.cost + 1. <= base.cost && r.exposed <= original.exposed &&
+               r.loss[1] <= original.loss[1] && r.loss[0] >= original.loss[0] &&
+               r.survivors[0] <= original.survivors[0] + .5;
+    }
+
     cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
         const auto& root = options[chosen.index];
         if (finish || screen || waiting.loss[1] < 250. || chosen.open.won > 0 ||
@@ -592,10 +609,17 @@ struct Search {
                 base.intent != Intent::spell && bid.index != chosen.index))
                 continue;
             tried[slot] = true;
-            for (auto [dx,dy] : std::array<cr::Cell,13>{{{0,0},{1,0},{-1,0},{0,-1},{0,1},
-                    {1,-1},{-1,-1},{1,1},{-1,1},{2,0},{-2,0},{0,-2},{0,2}}}) {
+            const int side = detail::lane(base.p);
+            const auto cover = cover_cells(side);
+            constexpr std::array<cr::Cell,13> near{{{0,0},{1,0},{-1,0},{0,-1},{0,1},
+                    {1,-1},{-1,-1},{1,1},{-1,1},{2,0},{-2,0},{0,-2},{0,2}}};
+            const int extra = base.card->kind != Kind::spell && board.lanes[side].threat ? cover.size() : 0;
+            for (int i = -extra; i < int(near.size()); ++i) {
                 if (Timer::now() >= until) return action;
-                const int x = int(base.p.x) + dx, y = int(base.p.y) + dy;
+                const int x = i < 0 ? cover[i+extra][0] : int(base.p.x) + near[i][0];
+                const int y = i < 0 ? cover[i+extra][1] : int(base.p.y) + near[i][1];
+                if (i < 0 && std::abs(x-int(base.p.x)) + std::abs(y-int(base.p.y)) <= 2)
+                    continue;
                 if (x < 0 || x >= cr::columns || y < 0 || y >= 16 ||
                     !obs.is_legal_cell(slot,x,obs.own_row(y))) continue;
                 auto a = base;
@@ -607,7 +631,8 @@ struct Search {
                 if (r.won < chosen.open.won || r.destroyed[1] > chosen.open.destroyed[1] ||
                     r.destroyed[0] < chosen.open.destroyed[0] ||
                     r.loss[1] > chosen.open.loss[1] || r.loss[0]+200. < chosen.open.loss[0] ||
-                    (slot != detail::slot_of(root) && r.loss[1]+300. > chosen.open.loss[1]) ||
+                    (slot != detail::slot_of(root) && r.loss[1]+300. > chosen.open.loss[1] &&
+                     !cheaper_cover(a,root,r,chosen.open)) ||
                     defense_cost(r)+price(a.cost) >= best || Timer::now() >= until)
                     continue;
                 const double score = cost(a,r);

@@ -32,6 +32,17 @@ cr::Action decide(const cr::Observation& obs) {
     ending.won = -1;
     ending.end = 15.;
     assert(contact::utility(ending, 4.) < -11000.);
+    const auto left_cover = plans::Search::cover_cells(0), right_cover = plans::Search::cover_cells(1);
+    for (size_t i=0; i<left_cover.size(); ++i) {
+        assert(left_cover[i][0] + right_cover[i][0] == cr::columns - 1);
+        assert(left_cover[i][1] == right_cover[i][1]);
+    }
+    plans::Option costly{}, cheap{};
+    costly.cost = 4.; cheap.cost = 2.;
+    contact::Result kite{}, direct{};
+    assert(plans::Search::cheaper_cover(cheap,costly,kite,direct));
+    kite.exposed = 100.;
+    assert(!plans::Search::cheaper_cover(cheap,costly,kite,direct));
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;
