@@ -184,12 +184,7 @@ struct Search {
 
     static double exchange_timing(const Result& r, double income,
                                   double ours, double theirs) {
-        // A forecast crown before either side has time to respond
-        // is decisive. If the tower is still untouched four seconds
-        // in, price the intervening exchange even if it falls later.
-        // Its crown and clock bonuses remain in the terminal score.
-        if (r.won || r.end < 6. || (r.destroyed[0] && r.first[0] <= 4.) ||
-            (r.destroyed[1] && r.first[1] <= 4.))
+        if (r.won || r.destroyed[0] || r.destroyed[1] || r.end < 6.)
             return 0.;
         const double material = r.survivors[1] - r.survivors[0];
         const double late = r.loss[0] - r.early[0] - (r.loss[1] - r.early[1]);

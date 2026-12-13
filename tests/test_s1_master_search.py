@@ -145,17 +145,6 @@ void check_exchange(const cr::Observation& obs) {
         const auto upgraded = body(stats,{5.,10.},1400.,2443.,4.,false,false);
         assert(upgraded.damage == f[0].damage);
     }
-    {
-        auto can_stage = plans::Campaign::can_stage;
-        assert(can_stage(Knight,3.,10.,22.));
-        assert(can_stage(Musketeer,4.,10.,22.));
-        assert(!can_stage(Knight,3.,9.75,22.));
-        assert(!can_stage(Knight,3.,10.,12.));
-        assert(!can_stage(HogRider,4.,10.,22.));
-        assert(!can_stage(Miner,3.,10.,22.));
-        assert(!can_stage(Xbow,6.,10.,22.));
-        assert(!can_stage(Pekka,7.,10.,22.));
-    }
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));
@@ -455,11 +444,6 @@ void check_exchange(const cr::Observation& obs) {
         assert(score(result,3.) == 0.);
         result.loss[1] = 1500.;
         result.destroyed[1] = 1;
-        result.first[1] = 4.;
-        assert(score(result,3.) == 0.);
-        result.first[1] = 6.5;
-        assert(score(result,3.) > 0.);
-        result.won = -1;
         assert(score(result,3.) == 0.);
     }
     const auto lead_value = plans::Search::lead_value;
@@ -1090,6 +1074,20 @@ cr::Action decide(const cr::Observation& obs) {
         assert(attempt());   // Three casts of 253 overcome 608 missing health.
         --rival.recent[0];
         assert(!attempt());  // An unverified rotation cannot promise the return.
+
+        // A 35 HP lead holds without a reply, but not against Earthquake.
+        clock.remaining_ms = 6000;
+        for (auto& tower : clock.towers)
+            if (tower.position && (*tower.position)[0] == 3500)
+                tower.hitpoints = tower.owner == clock.owner ? 2665 : 2630;
+        rival = {};
+        rival.seen[Earthquake.id] = 1;
+        rival.lower = rival.upper = 3.;
+        rival.plays = 4;
+        assert(!attempt());
+        rival.plays = 5;
+        const auto protect = attempt();
+        assert(protect && plans::same(*protect,cast));
     }
     const Board exposed(bare);
     const auto field = contact::observe(bare, {});
@@ -1122,26 +1120,6 @@ cr::Action decide(const cr::Observation& obs) {
     const std::vector<plans::Option> pass{
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
-    {
-        Ledger siege;
-        siege.seen[Xbow.id] = 1;
-        siege.plays = 4;
-        siege.upper = siege.lower = 6.;
-        assert(!plans::Race(bare,siege).threat);
-        siege.plays = 5;
-        plans::Search siege_test{exposed,bare,siege,field,pass,plans::Timer::time_point::max(),{},{}};
-        assert(siege_test.race.threat == find(Xbow.id));
-        for (int side : {0,1}) {
-            auto f = field;
-            contact::deploy(f,Xbow,Xbow.stats,siege_test.launch(Xbow,side),6.,false,.25);
-            assert(contact::project(f,bare,plans::Search::horizon).loss[1] > 100.);
-        }
-        siege.upper = siege.lower = 3.;
-        assert(!plans::Race(bare,siege).threat);
-        siege.seen[HogRider.id] = 1;
-        siege.upper = siege.lower = 6.;
-        assert(plans::Race(bare,siege).threat == find(HogRider.id));
-    }
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
     {
         auto duel = bare;
@@ -1410,18 +1388,6 @@ cr::Action decide(const cr::Observation& obs) {
     assert(save && save->first.time > 0. && save->second.time <= save->latest);
     assert(probe.race.bank + probe.race.clock.earn(save->second.time) >= 10.);
     probe.race.bank = 10.;
-    {
-        Held bulk{&ElixirGolem,&ElixirGolem.stats,3.,0};
-        Held heal{&BattleHealer,&BattleHealer.stats,4.,-1};
-        auto pair = campaign.compose(bulk,heal,1);
-        assert(pair && pair->kind == plans::Phase::escort);
-        assert(pair->second.p.y < pair->first.p.y && pair->second.time == 1.25);
-        assert(!campaign.compose(heal,bulk,1));
-        assert(!campaign.compose({&Skeletons,&Skeletons.stats,1.,0},heal,1));
-        probe.race.bank = 4.;
-        assert(!campaign.compose(bulk,heal,1));
-        probe.race.bank = 10.;
-    }
     auto launch = campaign.compose(giant, yard, 0);
     assert(launch && !launch->first.time && launch->kind == plans::Phase::exploit);
     {

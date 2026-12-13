@@ -237,7 +237,8 @@ inline std::optional<cr::Action> tiebreak(const Board& board, const Ledger& ledg
     if (field.size() > 24 || std::ranges::any_of(field.committed, [](const auto& c) { return c.own; }))
         return std::nullopt;
     const auto idle = contact::project(field,obs,40);
-    if (idle.won > 0 || idle.loss[1] > 120. || idle.destroyed[1] || idle.exposed > 0.)
+    // A projected win on tower health still leaves time for a known reply.
+    if (idle.destroyed[0] || idle.loss[1] > 120. || idle.destroyed[1] || idle.exposed > 0.)
         return std::nullopt;
     const double need = *enemy->hitpoints - idle.nearest[1] + reply + 1.;
     if (need <= 0. || idle.nearest[1] <= reply)
