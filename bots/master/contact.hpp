@@ -682,8 +682,9 @@ struct Piece {
 };
 // Only a candidate generated from the current owner's public action mask
 // carries an activation. It is not part of subsequent observations.
-enum class Power { none, shield, turret, dismount, whirl, switch_lanes };
+enum class Power { none, shield, turret, dismount, whirl, switch_lanes, upgrade };
 inline Power power(std::string_view id) {
+    if (id == "MiniPekkHeroAbility") return Power::upgrade;
     if (id == "MightyMinerLaneSwitch")
         return Power::switch_lanes;
     if (id == "Knight_hero_Ability")
@@ -1056,6 +1057,8 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         }
         a.period = std::max(.25, s->hit_speed_ms.value_or(1200) * .001);
         a.damage = s->ranked_damage.value_or(0);
+        if (name == "MiniPekkaHero" && full > 2220.)
+            a.damage = std::floor(full * 295. / 543.);
         a.range = s->range.value_or(1250) * .001;
         a.blind = s->minimum_range.value_or(0) * .001;
         a.speed = s->move_speed.value_or(60) * .02;
@@ -1273,7 +1276,20 @@ inline void deliver(Field& f, int step) {
     auto& hero = f[event.source];
     if (hero.hp <= 0.)
         return;
-    if (event.kind == Power::switch_lanes) {
+    if (event.kind == Power::upgrade) {
+        // The public action has a 950 ms cast and a 200 ms trigger.
+        // The quest counter is private. Credit the guaranteed one level
+        // until the public maximum reveals the actual upgrade.
+        hero.ready = std::max(hero.ready,event.delay+1.95);
+        if (since + 1.e-6 < 1.2) return;
+        if (hero.full == 2220.) {
+            const int share = int(hero.hp) * 100000 / 2220;
+            const int raised = std::max(int(hero.hp),2443 * share / 100000);
+            hero.full = 2443.;
+            hero.hp = raised + (2443-raised) * 30 / 100;
+            hero.damage = 1327.;
+        }
+    } else if (event.kind == Power::switch_lanes) {
         // CharacterEntity.switchLanes @ 81c05ce. The trigger follows
         // execution by 500 ms. Only an alive miner leaves the bomb.
         if (since + 1.e-6 < 1.6) return;

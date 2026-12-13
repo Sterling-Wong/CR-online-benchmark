@@ -127,6 +127,24 @@ void check_exchange(const cr::Observation& obs) {
         contact::deploy(f,GoblinBarrel,GoblinBarrel.stats,{3.5,25.5},3.,own,0.);
         assert(f.size() == 3);
     }
+    {
+        using namespace contact;
+        Field f;
+        const auto* stats = find_stats(MiniPekka.id,2);
+        f.push_back(body(stats,{5.,10.},893.,2220.,4.,true,false));
+        f.activation = {power("MiniPekkHeroAbility"),0};
+        deliver(f,4);
+        assert(f[0].ready < 1. && f[0].hp == 893.);
+        deliver(f,5);
+        assert(f[0].ready == 1.95 && f[0].full == 2220.);
+        deliver(f,6);
+        assert(f.size() == 1 && f[0].full == 2443. && f[0].hp == 1420.);
+        assert(f[0].damage == 1327.);
+        deliver(f,7);
+        assert(f[0].hp == 1420.);
+        const auto upgraded = body(stats,{5.,10.},1400.,2443.,4.,false,false);
+        assert(upgraded.damage == f[0].damage);
+    }
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));
