@@ -516,7 +516,7 @@ inline double first_strike(std::string_view n) {
         return .75;
     return .5;
 }
-enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, drill, tomb, hut };
+enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, drill, tomb, hut, lumberjack };
 // Speeds in tiles per second. Restrict flight tracking to ordinary
 // targeted attacks whose projectiles identify a single source type.
 struct Missile {
@@ -616,6 +616,7 @@ struct Piece {
     bool second_spawn = false;
     bool general = false, soldier = false, spectral = false;
     GhostForm ghost = GhostForm::none;
+    double rage_leash = 0.;
     bool ghost_invisible = false, ghost_hit = false;
     double ghost_idle = 0.;
     int commander = -1;
@@ -650,7 +651,7 @@ struct Piece {
         strikes = 0;
         run = 0.;
     }
-    bool bridges_only() const { return !air && ghost == GhostForm::none; }
+    bool bridges_only() const { return !air && ghost == GhostForm::none && !rage_leash; }
     bool accepts(const Piece& b, double now, bool area = false) const {
         return own != b.own && !b.spectral && (area || !b.ghost_invisible) && b.hp > 0 &&
                now >= b.arrival && (!structures || b.building) && (b.air ? vs_air : vs_ground);
@@ -996,6 +997,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         if (name.starts_with("AngryBarbarian_EV1"))
             a.spear = 0.;
         a.reloading = name == "ZapMachine";
+        if (name == "RageBarbarian_EV1") a.spawn = Spawn::lumberjack;
         a.drops_rage = name == "RageBarbarian" || name == "RageBarbarian_EV1";
         a.missile = missile(name);
         a.frost = name.starts_with("IceWizard");
@@ -1349,6 +1351,18 @@ inline void hide_drill(Field& f, Piece& a, double now) {
     }
 }
 
+// CRForge 81c05ce, BattleRageBarbarianEvoTest. The ghost consumes
+// Rage as a lifetime refresh, without gaining speed or dropping a bottle.
+inline Piece lumber_ghost(Point p, bool own, double arrival) {
+    auto a = body(&RageBarbarian.stats,p,4.,4.,0.,own,false);
+    a.drops_rage = false;
+    a.ghost_invisible = true;
+    a.arrival = arrival;
+    a.ready = std::max(0.,arrival + 1.);
+    a.rage_leash = std::max(0.,arrival) + 1.;
+    return a;
+}
+
 // Add descendants only after simultaneous hits have resolved. They may be
 // targeted on the next step and pay their own deployment delay.
 inline void release(Field& f, const Piece dead, double now) {
@@ -1359,6 +1373,9 @@ inline void release(Field& f, const Piece dead, double now) {
     double hp = 0., delay = .6, spread = .65, value = 0.;
     std::string_view name;
     switch (dead.spawn) {
+    case Spawn::lumberjack:
+        f.push_back(lumber_ghost(dead.p,dead.own,now+.55));
+        return;
     case Spawn::barbarians:
         s = &Barbarians.stats;
         delay = 1.;
@@ -1868,6 +1885,8 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
         if (e.name.starts_with("Ghost_EV1_Summon_"))
             a = ghost_summon(p,hp,e.max_hitpoints.value_or(130),e.owner == o.owner);
+        if (e.name == "RageBarbarianEvoGhost")
+            a = lumber_ghost(p,e.owner == o.owner,-prev.age(e,o.tick));
         if (e.name == "BarrelGoblin" || e.name == "Goblin")
             a.windup = first_strike(e.name);
         a.entity = e.entity_id;
@@ -2392,6 +2411,18 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         for (int i = 0; i < int(f.size()); ++i) {
             Piece& a = f[i];
             pos[i] = a.p;
+            if (a.rage_leash && now >= a.arrival && a.hp > 0.) {
+                for (const auto& zone : f.committed) {
+                    const double start = zone.start + 1.5;
+                    if (zone.card->id != Rage.id || zone.own != a.own || now < start ||
+                        now >= start + zone.rage_duration || a.p.gap2(zone.p) > 12.25)
+                        continue;
+                    const double end = std::min(now + 1., start + zone.rage_duration);
+                    a.rage_leash = std::max(a.rage_leash,end);
+                }
+                if (now >= std::min(a.rage_leash,a.arrival + 5.5))
+                    a.hp = 0.;
+            }
             if (i == skill.child && skill.kind == Power::dismount && age == 3 && a.hp > 0.) {
                 for (int k = 0; k < int(f.size()); ++k) {
                     auto& b = f[k];
@@ -2483,7 +2514,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
             bool haste = false;
-            if (has_rage && !a.building)
+            if (has_rage && !a.building && !a.rage_leash)
                 for (const auto& zone : f.committed)
                     if (zone.card->id == Rage.id && zone.own == a.own && now >= zone.start + 1.5 &&
                         now < zone.start + 1.5 + zone.rage_duration && a.p.gap2(zone.p) <= 9.) {
@@ -2636,6 +2667,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             if (a.frost || a.ice)
                 cold[j] = std::max<int>(cold[j], a.ice ? 2 : 1);
+            if (a.rage_leash && b.tower) hit = std::ceil(hit * .5);
             strike(j, hit * (a.miner && b.tower ? .2 : 1.));
             if (a.ghost != GhostForm::none && a.ghost_invisible) {
                 a.ghost_hit = true;
