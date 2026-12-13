@@ -125,7 +125,41 @@ struct Assault {
     }
 };
 
+// Remember a possible reply, never an order. A card in the other
+// lane can teach the same placement after reflecting its column.
+struct Defenses {
+    struct Attack { cr::Id card = 0; int tick = 0; };
+    struct Block { cr::Id card; Position point; int lag; };
+    std::array<Attack,2> pending{};
+    std::map<cr::Id,Block> prior;
+
+    void observe(const cr::Observation& obs,const cr::Event& e) {
+        const auto* c = find(e.card_id.value_or(0));
+        if (!c || !e.owner || !e.position || remote(c->id)) return;
+        auto p = position(obs,*e.position);
+        const int side = lane(p);
+        if (*e.owner == obs.owner) {
+            if (p.y >= 12.5 && std::abs(p.x-9.) >= 1.75 && c->kind == Kind::troop)
+                pending[side] = {c->id,e.tick};
+            return;
+        }
+        if (p.y < (c->kind == Kind::spell ? 11. : 16.) || c->stats.buildings_only.value_or(false) ||
+            c->id == ElixirCollector.id || c->id == Mirror.id)
+            return;
+        for (int i : {side,1-side}) {
+            auto& attack = pending[i];
+            const int lag = e.tick-attack.tick;
+            if (!attack.card || lag<20 || lag>80 || (side!=i && std::abs(p.x-9.)>2.)) continue;
+            if (i) p.x = 18.-p.x;
+            prior[attack.card] = {c->id,p,lag};
+            attack = {};
+            break;
+        }
+    }
+};
+
 struct Ledger {
+    Defenses defenses;
     Assault assault;
     Reactions reactions;
     int tick = 0;
@@ -165,6 +199,7 @@ struct Ledger {
             const auto id = event.card_id.value_or(0);
             reactions.settle(event.tick);
             reactions.observe(obs, event);
+            defenses.observe(obs,event);
             assault.update(obs,event);
             if (*event.owner == obs.owner) {
                 own_remote_plays += remote(id);

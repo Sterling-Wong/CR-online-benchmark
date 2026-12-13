@@ -356,6 +356,25 @@ cr::Action decide(const cr::Observation& obs) {
     stop.owner = 1 - obs.owner;
     stop.position = cr::Point{7500, obs.own_y(21500)};
     stop.card_id = Cannon.id;
+    {
+        Ledger seen;
+        seen.defenses.observe(obs,run);
+        seen.defenses.observe(obs,stop);
+        assert(seen.defenses.prior.at(HogRider.id).lag == 25);
+        seen.plays = 4;
+        seen.seen[Cannon.id] = 1;
+        const Board state(obs);
+        const contact::Field f{};
+        const std::vector<plans::Option> empty;
+        plans::Search search{state,obs,seen,f,empty,plans::Timer::now(),{},{}};
+        plans::Option try_right{cr::wait(),&HogRider,&HogRider.stats,{14.5,14.5},4.,plans::Intent::rush,0.};
+        assert(!search.recall(try_right));
+        ++seen.plays;
+        const auto mirror = search.recall(try_right);
+        assert(mirror && mirror->at.x == 10.5 && mirror->delay == 1.25);
+        seen.lower = seen.upper = 0.;
+        assert(!search.recall(try_right));
+    }
     habits.observe(obs, run);
     habits.observe(obs, stop);
     habits.observe(obs, stop);

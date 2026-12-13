@@ -183,6 +183,26 @@ struct Search {
         return std::min(open, blocked + (1. - confidence) * plausible);
     }
 
+    // Revisit the first defense seen against this attacker. A remembered
+    // placement must still be in rotation, affordable and timely.
+    std::optional<s1::initiative::Reply> recall(const Option& a) const {
+        if (!a.card || a.p.y < 12.5 || a.p.y > 15.5 || std::abs(a.p.x-9.)<1.75) return {};
+        const auto& history = ledger.defenses.prior;
+        const auto it = history.find(a.card->id);
+        if (it==history.end()) return {};
+        const auto& b = it->second;
+        if (ledger.out_of_cycle(b.card)) return {};
+        const auto* c = find(b.card);
+        const double order = std::max(1.25,.05*b.lag);
+        const double when = std::max(order,race.clock.ready(c->base_cost-ledger.estimate()));
+        if (when > order + 1.) return {};
+        const Point p{a.p.x >= 9. ? 18.-b.point.x : b.point.x, b.point.y};
+        if (c->kind == Kind::building && std::ranges::any_of(initial,[&](const auto& u) {
+                return u.building && u.hp > 0. && p.gap2(u.p)<2.25;
+            })) return {};
+        return s1::initiative::Reply{c,p,when};
+    }
+
     // Waiting and committing face the same price of breaking through
     // a single defender, an alternative guard, or a funded second card.
     double defend(const Option& a, const Field& line, Evaluation& e) {
@@ -255,8 +275,14 @@ struct Search {
             if (spell.card)
                 defended = std::min(defended, test(spell));
         }
-        // The previous few defenses only change the likelihood of an
-        // affordable response. They do not identify a card or a cell.
+        if (r.priority >= 240. && !expired()) {
+            if (auto block = recall(a)) {
+                const double repeat = test(*block);
+                if (repeat < defended)
+                    defended = .5 * (defended + repeat);
+            }
+        }
+        // Recent reaction speed controls the discount on an open line.
         const double confidence = informed ? .5 + .4 * ledger.reactions.quick() :
                                   .2 + .45 * std::min(1., ledger.seen.size() / 8.);
         const double late = std::max(0., r.loss[0] - r.early[0]);
