@@ -165,9 +165,20 @@ struct Search {
         return 0.;
     }
 
+    // A projected crown may require several more unopposed
+    // attacks after the other side can afford another answer.
+    // Preserve direct finishes and the cost of losing a race.
+    double terminal_value(const Result& r, double utility, double spent) const {
+        if (r.won <= 0 || finish || r.end <= 4. || r.priority <= 0.)
+            return utility;
+        const double refill = race.clock.ready(3. + spent - ledger.estimate());
+        const double window = std::clamp((r.end-std::max(4.,refill+2.))/5.,0.,1.);
+        return std::lerp(utility,4500.,window);
+    }
+
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
-        if (r.won || finish) return utility + 200. * foe - price(cost);
+        if (r.won || finish) return terminal_value(r,utility,foe) + 200. * foe - price(cost);
         // When the next crown decides the game, only the damage that
         // advances the closest tower counts in full. Recompute the
         // minimum after each forecast so switching lanes can still pay.

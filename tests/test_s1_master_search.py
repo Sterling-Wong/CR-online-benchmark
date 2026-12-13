@@ -809,6 +809,22 @@ cr::Action decide(const cr::Observation& obs) {
     defense_pair.plays = 6;
     plans::Search defense_search{exposed, bare, defense_pair, field, pass,
                                   plans::Timer::time_point::max(), {}, {}};
+    {
+        contact::Result race_end;
+        race_end.won = 1;
+        race_end.end = 9.;
+        assert(defense_search.terminal_value(race_end,15000.,0.) == 15000.);
+        race_end.priority = 1100.;
+        assert(defense_search.terminal_value(race_end,15000.,0.) == 4500.);
+        defense_pair.lower = defense_pair.upper = 0.;
+        assert(defense_search.terminal_value(race_end,15000.,7.) == 15000.);
+        defense_pair.lower = defense_pair.upper = 6.;
+        race_end.end = 4.;
+        assert(defense_search.terminal_value(race_end,18000.,0.) == 18000.);
+        race_end.won = -1;
+        race_end.end = 12.;
+        assert(defense_search.terminal_value(race_end,-15000.,0.) == -15000.);
+    }
     const contact::Intercept pull{&Cannon, {7.5, 21.5}, 1.25};
     const contact::Intercept body{&Knight, {7.5, 21.5}, 1.25};
     contact::Result hit_wave;
