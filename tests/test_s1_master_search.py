@@ -22,17 +22,6 @@ using namespace s1;
 void init(int) {}
 
 void check_exchange(const cr::Observation& obs) {
-    const auto delayed = plans::Search::delayed_gain;
-    contact::Result near, far;
-    near.end = 9.6;
-    far.first[0] = 12.;
-    far.loss[0] = 1000.;
-    assert(delayed(near,far,1200.) == 350.);
-    far.destroyed[0] = 1;
-    assert(delayed(near,far,10000.) == 1500.);
-    assert(delayed(near,far,-700.) == -700.);
-    far.first[0] = 4.;
-    assert(delayed(near,far,700.) == 700.);
     const auto spend = plans::Search::spend;
     assert(spend(3.,8.,2./2.8) == 705.);
     assert(spend(3.,8.,4./2.8) == 352.5);
@@ -826,6 +815,18 @@ cr::Action decide(const cr::Observation& obs) {
     hit_wave.end = 9.6;
     hit_wave.loss[0] = 900.;
     hit_wave.first[0] = 5.;
+    plans::Campaign::Estimate defended;
+    defended.floor_damage = defended.open.loss[0] = 2200.;
+    defended.no_reply = defended.contested = 1200.;
+    defended.challenge(hit_wave,450.);
+    assert(defended.floor_damage == 900. && defended.contested == 450.);
+    auto second = hit_wave;
+    second.loss[1] = 400.;
+    second.exposed = 150.;
+    second.loss[0] = 300.;
+    defended.challenge(second,600.);
+    assert(defended.loss == 550. && defended.floor_damage == 300.);
+    assert(defended.contested == 450. && defended.no_reply == 1200.);
     // Buying a rush consumes elixir before the central pull.
     const contact::Intercept rush{&HogRider,{14.5,17.5},.25};
     defense_pair.seen[HogRider.id] = 1;

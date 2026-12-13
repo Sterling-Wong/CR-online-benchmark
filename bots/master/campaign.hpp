@@ -175,6 +175,13 @@ struct Campaign {
         double no_reply = 0., contested = 0., loss = 0.;
         bool fatal = false;
         double floor_damage = 0.;
+
+        void challenge(const Result& hit, double value) {
+            contested = std::min(contested,value);
+            loss = std::max(loss,hit.loss[1]+hit.exposed);
+            fatal |= hit.won < 0;
+            floor_damage = std::min(floor_damage,hit.loss[0]);
+        }
     };
 
     // Evaluate a coordinated attack and the decision not to invest on
@@ -189,20 +196,25 @@ struct Campaign {
         const double base = micro.value(r, cost);
         Estimate result{r, base, base, r.loss[1]+r.exposed, r.won < 0, r.loss[0]};
         const double rate = s1::beam::regen(board);
-        auto check = [&](const auto& guard) {
+        auto check = [&](const auto& guard, const contact::Intercept* first = nullptr) {
             auto defended = f;
+            if (first) first->add(defended);
             guard.add(defended);
             ++work;
             const auto hit = contact::project(defended, obs, steps);
-            result.contested = std::min(result.contested, micro.value(hit, cost, guard.card->base_cost));
-            result.loss = std::max(result.loss, hit.loss[1] + hit.exposed);
-            result.fatal |= hit.won < 0;
-            result.floor_damage = std::min(result.floor_damage,hit.loss[0]);
+            const double fee = guard.card->base_cost + (first ? first->card->base_cost : 0.);
+            result.challenge(hit,micro.value(hit,cost,fee));
+            return hit;
         };
         if (auto guard = contact::intercept(f, r, micro.model, rate)) {
-            check(*guard);
-            if (auto other = contact::intercept(f, r, micro.model, rate, guard->card))
+            const auto stopped = check(*guard);
+            if (auto other = contact::intercept(f, r, micro.model, rate, guard->card)) {
                 check(*other);
+                // The attack spans several orders. Use the same
+                // affordable second defense as the short search.
+                if (auto next = micro.reinforce(*guard,*other,stopped); next && Timer::now() < micro.stop)
+                    check(*next,&*guard);
+            }
         }
         const auto& drop = f.drops[r.objective.x >= 9.];
         if (drop.card) {
