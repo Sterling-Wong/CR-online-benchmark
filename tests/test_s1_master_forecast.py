@@ -23,6 +23,35 @@ class S1MasterForecastTests(unittest.TestCase):
         subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
         cls.binaries = {"master": binary}
 
+    def test_bridge_attack_keeps_a_defensive_reserve(self):
+        for seat in (0, 1):
+            source = anchors.visible(seat, elixir=6.29, enemy_left_hp=3844)
+            source.update(tick=800, phase="normal")
+            source["time"].update(elapsed_ms=40000, remaining_ms=140000, elixir_multiplier=1)
+            source["towers"][seat * 3 + 1]["hitpoints"] = 3337
+            cannon = anchors.unit(seat, True, 53, "Cannon", 10500, 11500, 504)
+            cannon.update(entity_kind="building", max_hitpoints=1316)
+            source["entities"] = [cannon]
+            source["events"] = [
+                dict(owner=1 - seat, event_type="action_executed", card_id=card, tick=tick,
+                     data={"native_event_id": str(tick)})
+                for tick, card in [(115, 26000038), (140, 26000010), (165, 26000021), (180, 26000030),
+                                   (250, 28000011), (430, 26000038), (475, 26000010)]
+            ]
+            hand = (26000064, 26000021, 26000065, 26000010)
+            source["players"][seat].update(hand=hand, next_card=28000014)
+            cells = [(x, y) for x in range(18) for y in range(15)]
+            for slot, (card, cost) in enumerate(zip(hand, (3, 4, 4, 1))):
+                anchors.placement(source, seat, slot, card, cost, cells)
+            source["action_mask"]["reasons"]["effective_elixir"] = 5.
+            hold, = anchors.S1CppAnchorTests.observe(self, "master", seat, source)
+            self.assertEqual(hold["kind"], "wait")
+            source["action_mask"]["reasons"]["effective_elixir"] = 6.29
+            action, = anchors.S1CppAnchorTests.observe(self, "master", seat, source)
+            self.assertEqual(action.get("hand_slot"), 1)
+            self.assertLess(action["target_grid"][0], 9)
+            self.assertEqual(anchors.grid_y(seat, action["target_grid"][1]), 14)
+
     def test_cover_lingering_tank_while_barbarians_counterpush(self):
         for seat in (0, 1):
             view = anchors.visible(seat, elixir=4.15)

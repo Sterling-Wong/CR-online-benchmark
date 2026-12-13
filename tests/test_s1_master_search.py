@@ -13,7 +13,7 @@ PACKAGE = anchors.ROOT / "bots/master"
 
 
 PROBE = r'''
-#include "beam.hpp"
+#include "initiative.hpp"
 #include "screen.hpp"
 
 #include <cassert>
@@ -23,6 +23,28 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
+    // Check both the hand and the issue time before crediting a response.
+    Ledger enemy;
+    enemy.seen[Cannon.id] = 1;
+    enemy.seen[Log.id] = 2;
+    enemy.plays = 4;
+    auto answers = [&] {
+        return initiative::answers(enemy, HogRider, HogRider.stats, {3.5, 14.5}, .5, 1.25);
+    };
+    assert(!answers()[0].card);
+    enemy.plays = 5;
+    enemy.upper = .5;
+    assert(!answers()[0].card);
+    enemy.upper = 2.;
+    const auto reply = answers()[0];
+    assert(reply.card && reply.card->id == Cannon.id && reply.delay == 2.);
+    assert(!answers()[1].card);
+    enemy.plays = 6;
+    const auto against_swarm = initiative::answers(enemy, GoblinBarrel, GoblinBarrel.stats,
+                                                    {3.5, 25.5}, .5, 1.25);
+    assert(against_swarm[1].card && against_swarm[1].card->id == Log.id);
+    assert(enemy.plays == 6 && enemy.seen.size() == 2 && enemy.upper == 2.);
+
     const Board board(obs);
     auto view = obs;
     cr::Event ghost{};
@@ -81,7 +103,8 @@ class S1MasterSearchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             package = Path(folder) / "probe"
             package.mkdir()
-            for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp"):
+            for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp",
+                           "initiative.hpp", "exchange.hpp", "contact.hpp", "spells.hpp", "profile.hpp"):
                 shutil.copyfile(PACKAGE / header, package / header)
             (package / "bot.cpp").write_text(PROBE)
             binary = Path(folder) / "bot"

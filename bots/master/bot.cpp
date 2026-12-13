@@ -2,18 +2,12 @@
 // exchanges with a self-contained copy of the public contact model.
 #include "beam.hpp"
 #include "screen.hpp"
-#include "exchange.hpp"
+#include "initiative.hpp"
 
 namespace {
 s1::Ledger ledger;
 s1::Screen screen;
 contact::History history;
-
-struct Belief {
-    double enemy_elixir;
-    int enemy_plays;
-    const std::map<cr::Id, int>& last_seen;
-};
 
 bool needs_long_view(const s1::Board& board, const std::vector<s1::Candidate>& choices) {
     if (board.obs.remaining_ms.value_or(180000) <= 6000 ||
@@ -64,10 +58,11 @@ cr::Action decide(const cr::Observation& obs) {
     if (auto block = screen.block(board))
         return *block;
     if (!needs_long_view(board, actions)) {
-        const Belief belief{ledger.estimate(), ledger.plays, ledger.seen};
+        const s1::initiative::Belief belief{ledger.estimate(), ledger.plays, ledger.seen};
         if (auto order = contact::respond(obs, history, belief, std::nullopt))
-            return *order;
+            return s1::initiative::choose(board, ledger, history, actions, *order, deadline);
     }
     auto baseline = s1::forecast::choose(board, ledger, actions);
-    return s1::beam::choose(board, ledger, actions, std::move(baseline), deadline);
+    auto prior = s1::beam::choose(board, ledger, actions, std::move(baseline), deadline);
+    return s1::initiative::choose(board, ledger, history, actions, std::move(prior), deadline);
 }
