@@ -91,7 +91,41 @@ struct Reactions {
     }
 };
 
+// Record the start and the observed cost of a response separately.
+// A sunk payment does not tell us that the lane is open.
+struct Assault {
+    cr::Id core = 0, answer = 0;
+    int side = 0, start = -1;
+
+    bool active(int tick) const {
+        return core && start <= tick && tick - start <= 240;
+    }
+    void update(const cr::Observation& obs, const cr::Event& event) {
+        const Card* c = find(event.card_id.value_or(0));
+        if (!event.position || !event.owner || !c)
+            return;
+        const auto p = position(obs,*event.position);
+        if (*event.owner == obs.owner) {
+            if (std::abs(p.x - 9.) < 1.75)
+                return;
+            const bool direct = remote(c->id) && p.y >= 20.;
+            const bool bridge = p.y >= 12.5 && c->kind == Kind::troop &&
+                ((c->stats.buildings_only.value_or(false) && c->id != IceGolemite.id) ||
+                 c->id == Prince.id || c->id == Assassin.id || c->stats.ranked_hitpoints.value_or(0) >= 2500);
+            if (direct || bridge || (siege(c->id) && p.y >= 11.))
+                *this = {c->id,0,lane(p),event.tick};
+            return;
+        }
+        if (!active(event.tick) || event.tick - start > 130 || remote(c->id) ||
+            c->stats.buildings_only.value_or(false) || (lane(p) != side && std::abs(p.x-9.) > 2.) ||
+            p.y < (c->kind == Kind::spell ? 11. : 16.))
+            return;
+        answer = c->id;
+    }
+};
+
 struct Ledger {
+    Assault assault;
     Reactions reactions;
     int tick = 0;
     cr::Id sequence = 0;
@@ -126,6 +160,7 @@ struct Ledger {
             const auto id = event.card_id.value_or(0);
             reactions.settle(event.tick);
             reactions.observe(obs, event);
+            assault.update(obs,event);
             if (*event.owner == obs.owner) {
                 own_remote_plays += remote(id);
                 std::rotate(recent.begin(), recent.begin() + 1, recent.end());
