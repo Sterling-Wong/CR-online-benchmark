@@ -540,6 +540,8 @@ struct Piece {
     double windup = -1., first_release = -1.;
     Spawn spawn = Spawn::none;
     bool second_spawn = false;
+    bool general = false, soldier = false, spectral = false;
+    int commander = -1;
     int drill_hides = 0;
     double birth = 1e6, death_elixir = 0., delayed = 0.;
     bool frost = false, ice = false, reflect = false, heals = false, healer = false;
@@ -560,7 +562,7 @@ struct Piece {
     double size = .5; // Collision radius in tiles.
     double reach(const Piece& b) const { return range + size + b.size; }
     bool accepts(const Piece& b, double now) const {
-        return own != b.own && b.hp > 0 && now >= b.arrival && (!structures || b.building) &&
+        return own != b.own && !b.spectral && b.hp > 0 && now >= b.arrival && (!structures || b.building) &&
                (b.air ? vs_air : vs_ground);
     }
 };
@@ -1362,6 +1364,31 @@ inline void track_missiles(const cr::Observation& o, const History& prev, Field&
     }
 }
 
+// 16.635.8 SkeletonArmy_EV1_Check_General_Alive. Infer the group
+// only when a single general is visible for the soldiers' owner.
+inline void arm_general(Piece& a) {
+    a.general = true;
+    a.damage = 130.;
+    a.worth = .2;
+    a.speed = 1.8;
+    a.period = 1.;
+    a.windup = .5;
+    a.range = 1.6;
+}
+
+inline bool revive(Field& f, Piece& a, double now) {
+    if (a.commander < 0 || f[a.commander].hp <= 0.) return false;
+    const Point p = a.p;
+    const int index = a.commander;
+    a = body(&Skeletons.stats,p,4.,4.,.2,a.own,false);
+    a.speed = 1.2;
+    a.arrival = now + .05;
+    a.ready = a.arrival + 1.;
+    a.spectral = true;
+    a.commander = index;
+    return true;
+}
+
 inline Field observe(const cr::Observation& o, const History& prev) {
     Field f;
     f.reserve(o.entities.size() + 12);
@@ -1401,7 +1428,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         if (!e.position || (e.entity_kind != "character" && e.entity_kind != "building"))
             continue;
         auto [s, cost] = combat::profile(e.name);
-        if (e.name == "Graveyard_rework_Skeleton") {
+        if (e.name == "Graveyard_rework_Skeleton" || e.name == "SkeletonArmy_EV1_Spectral") {
             s = &Skeletons.stats;
             cost = .35;
         }
@@ -1479,7 +1506,11 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                     if (!track.projectile && track.owner == e.owner && track.id == e.entity_id && track.run > 0.)
                         a.run = std::min(a.charge, prev.run_up(e, p, o.tick));
         }
-        shield(a, e.shield.value_or(0));
+        if (e.name == "SkeletonArmy_EV1_General") arm_general(a);
+        a.spectral = e.name == "SkeletonArmy_EV1_Spectral";
+        a.soldier = a.spectral || e.name == "SkeletonArmy_EV1_Soldier";
+        if (a.spectral) a.speed = 1.2;
+        shield(a, e.shield.value_or(a.general && !e.hitpoints ? 130 : 0));
         if (e.deployment_runtime) {
             const auto& clock = *e.deployment_runtime;
             a.ready = clock.remaining_wall_ms.value_or(clock.remaining_native_ms.value_or(0)) * .001;
@@ -1619,6 +1650,16 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
     }
 
+    if (std::ranges::any_of(f, &Piece::general)) {
+        for (auto& u : f) {
+            if (!u.soldier) continue;
+            for (int i = 0; i < int(f.size()); ++i) {
+                if (!f[i].general || f[i].own != u.own) continue;
+                if (u.commander >= 0) { u.commander = -1; break; }
+                u.commander = i;
+            }
+        }
+    }
     arrivals(o, prev, f);
     return f;
 }
@@ -1720,6 +1761,16 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         return;
     }
     const Stats& stats = s;
+    const bool army = s.unit == "SkeletonArmy_EV1_Soldier";
+    const int commander = int(f.size());
+    if (army) {
+        auto leader = body(&Skeletons.stats,{p.x,p.y+(own ? -1. : 1.)},130.,130.,.2,own,false);
+        arm_general(leader);
+        shield(leader,130.);
+        leader.arrival = start+1.;
+        leader.ready = start+2.;
+        f.push_back(leader);
+    }
     const bool gang = id == GoblinGang.id, rascals = id == Rascals.id;
     const int count = gang ? 6 : rascals ? 3 : std::clamp(stats.count.value_or(1), 1, 15);
     const double hp = stats.ranked_hitpoints.value_or(400);
@@ -1730,6 +1781,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             q.y += (i / 3) * .65 * (own ? -1 : 1);
         }
         auto a = body(&stats, q, hp, hp, cost / count, own, card.kind == Kind::building);
+        if (army) a.commander = commander;
         if (gang && i >= 3)
             a = body(&SpearGoblins.stats, q, 212., 212., cost / count, own, false);
         if (rascals && i > 0) {
@@ -2399,6 +2451,11 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.shield = std::max(0., a.shield - damage[i]);
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
             if (a.hp <= 0.) {
+                if (a.general) {
+                    for (auto& u : f)
+                        if (u.commander == i && u.spectral) u.hp = 0.;
+                }
+                if (a.commander >= 0 && revive(f,a,until)) continue;
                 if (a.delayed)
                     f.blasts.push_back({a.p,until+3.,a.delayed,a.own});
                 if (a.death_elixir > 0. && damage[i] > 0.)
