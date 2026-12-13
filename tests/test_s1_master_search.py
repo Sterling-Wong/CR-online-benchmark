@@ -1747,6 +1747,42 @@ void check_contacts(const cr::Observation& obs) {
         assert(!contact::overlaps({7.,9.},3.,tower));
     }
     {
+        // A defender crosses an X-Bow bolt already heading to the
+        // princess. The nearer unit must not steal the observed lock.
+        auto view = obs;
+        cr::Entity bow{};
+        bow.entity_id = 110;
+        bow.owner = obs.owner;
+        bow.name = "Xbow";
+        bow.entity_kind = "building";
+        bow.position = cr::Point{2500,obs.own_y(12500)};
+        bow.hitpoints = bow.max_hitpoints = 2556;
+        cr::Entity decoy = bow;
+        decoy.owner = 1-obs.owner;
+        decoy.entity_id = 111;
+        decoy.name = "IceSpirits";
+        decoy.entity_kind = "character";
+        decoy.position = cr::Point{3391,obs.own_y(18914)};
+        decoy.hitpoints = decoy.max_hitpoints = 230;
+        cr::Entity bolt{};
+        bolt.entity_id = 112;
+        bolt.owner = obs.owner;
+        bolt.name = "xbow_projectile";
+        bolt.entity_kind = "projectile";
+        bolt.position = cr::Point{2576,obs.own_y(13497)};
+        view.entities = {bow,decoy,bolt};
+        auto check = [&](bool tower) {
+            const auto f = contact::observe(view,{});
+            const auto a = std::ranges::find(f,bow.entity_id,&contact::Piece::entity);
+            assert(a != f.end() && a->missile && a->missile->speed == 32.);
+            assert(a->destination >= 0 && f[a->destination].tower == tower);
+            assert(a->target == a->destination && a->in_range);
+        };
+        check(true);
+        view.entities.back().position = cr::Point{2775,obs.own_y(14480)};
+        check(false);
+    }
+    {
         const auto& original = obs;
         using namespace contact;
         auto obs=original;

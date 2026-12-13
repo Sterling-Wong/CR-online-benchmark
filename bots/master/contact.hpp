@@ -545,6 +545,7 @@ inline constexpr Missile missiles[] = {
     {"LittlePrince", 16., "LittlePrinceProjectile"},
     {"WitchMother", 12., "VoodooProjectile"},
     {"LavaHound", 8., "LavaHoundProjectile"},
+    {"Xbow", 32., "xbow_projectile"},
     {"Cannon", 20., "TowerCannonball"},
     {"Princess", 12., "PrincessProjectile"},
     {"BabyDragon", 10., "BabyDragonProjectile"},
@@ -1839,8 +1840,12 @@ inline void track_missiles(const cr::Observation& o, const History& prev, Field&
                     continue;
                 const double x = b.p.x - p.x, y = b.p.y - p.y;
                 const double along = x * dx + y * dy;
-                double miss = std::abs(x * dy - y * dx) + .12 * std::abs(along) +
-                              2. * std::max(0., -along) + .05 * traveled;
+                // A stationary tower can remain locked while a closer
+                // defender walks into the line of an X-Bow bolt.
+                const double lateral = std::abs(x * dy - y * dx);
+                const bool aligned = b.tower && kind->unit == "Xbow" && lateral < .06;
+                const double miss = lateral + (aligned ? .005 : .12) * std::abs(along) +
+                                    2. * std::max(0., -along) + .05 * traveled;
                 if (miss < error) {
                     source = &a;
                     target = i;
