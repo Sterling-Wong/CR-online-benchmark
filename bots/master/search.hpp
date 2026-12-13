@@ -183,6 +183,18 @@ struct Search {
         return std::min(open, blocked + (1. - confidence) * plausible);
     }
 
+    // A late sequence of hits is exposed to a future block even
+    // when the two sampled defenders miss. Cap only the unanswered
+    // line. A simulated successful defense already removes that damage.
+    static double open_risk(const Result& r, double funds, double time_to_fund) {
+        const double late = std::max(0.,r.loss[0]-r.early[0]);
+        const double baseline = std::min(.20,.02*funds) * late;
+        if (r.priority <= 0. || r.won < 0 || !late) return baseline;
+        const double window = std::clamp((r.first[0]-time_to_fund-1.)/4.,0.,1.);
+        const double exposed = std::min(late,r.priority);
+        return std::max(baseline,.5 * window * exposed);
+    }
+
     // Revisit the first defense seen against this attacker. A remembered
     // placement must still be in rotation, affordable and timely.
     std::optional<s1::initiative::Reply> recall(const Option& a) const {
@@ -285,8 +297,8 @@ struct Search {
         // Recent reaction speed controls the discount on an open line.
         const double confidence = informed ? .5 + .4 * ledger.reactions.quick() :
                                   .2 + .45 * std::min(1., ledger.seen.size() / 8.);
-        const double late = std::max(0., r.loss[0] - r.early[0]);
-        const double open = free - std::min(.20, .02*ledger.estimate()) * late;
+        const double funding_time = informed ? race.clock.ready(3.-ledger.estimate()) : r.end;
+        const double open = free - open_risk(r,ledger.estimate(),funding_time);
         return std::min(open, attack_value(free, defended, r.won > 0 || known ? .9 : confidence,
                                           reinforcing(r.objective.x >= 9.) ? ledger.estimate() : 0., r.first[0]));
     }

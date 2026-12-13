@@ -52,6 +52,19 @@ cr::Action decide(const cr::Observation& obs) {
         contact::release(tomb,tomb[0],1.);
         assert(tomb.size() == 7);
     }
+    // No extra discount for spell damage or a payment that cannot
+    // arrive until after contact.
+    contact::Result vulnerable{};
+    vulnerable.loss[0] = 1600.;
+    vulnerable.early[0] = 400.;
+    vulnerable.first[0] = 5.;
+    const auto risk = plans::Search::open_risk;
+    assert(risk(vulnerable,5.,0.) == 120.);
+    vulnerable.priority = 1400.;
+    assert(risk(vulnerable,5.,0.) == 600.);
+    assert(risk(vulnerable,0.,6.) == 0.);
+    vulnerable.first[0] = 1.;
+    assert(risk(vulnerable,5.,0.) == 120.);
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;
