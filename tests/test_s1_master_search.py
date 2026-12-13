@@ -27,6 +27,31 @@ cr::Action decide(const cr::Observation& obs) {
     assert(recovered(2000.,1200.,1700.) == 175.);
     assert(recovered(2000.,1200.,9000.) == 325.);
     assert(recovered(1200.,1500.,2000.) == 0.);
+    for (bool own : {false,true}) {
+        contact::Field huts;
+        contact::deploy(huts,GoblinHut,GoblinHut.stats,{9.,12.},4.,own,0.);
+        assert(huts[0].birth == 2.);
+        contact::produce(huts,huts[0],2.);
+        assert(huts.size() == 1);
+        huts.push_back(contact::body(&Knight.stats,{1.5,12.},1000.,1000.,3.,!own,false));
+        contact::produce(huts,huts[0],2.);
+        assert(huts.size() == 2);
+        huts[1].p.x += .01;
+        contact::produce(huts,huts[0],2.);
+        assert(huts.size() == 3 && huts[2].own == own && huts[2].ready == 2.5);
+        assert(std::abs(huts[0].birth - 4.2) < 1.e-6);
+        contact::Field tomb;
+        contact::deploy(tomb,Tombstone,Tombstone.stats,{9.,12.},3.,own,0.);
+        assert(tomb[0].birth == 1.75);
+        contact::produce(tomb,tomb[0],1.8);
+        assert(tomb[0].birth == 2.25);
+        contact::produce(tomb,tomb[0],2.4);
+        assert(tomb[0].birth == 5.75);
+        contact::spawner(tomb[0] = {}, "Tombstone",1.25);
+        assert(tomb[0].birth == 3.5);
+        contact::release(tomb,tomb[0],1.);
+        assert(tomb.size() == 7);
+    }
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;

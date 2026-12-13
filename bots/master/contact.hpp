@@ -381,7 +381,8 @@ struct History {
         towers = std::move(current_towers);
         std::vector<Zone> current;
         for (const auto& e : o.entities)
-            if (e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
+            if (e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
+                e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
                                              e.name == "Rage" || e.name == "HealSpirit" ||
                                              e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea" ||
@@ -446,7 +447,7 @@ inline double first_strike(std::string_view n) {
         return .75;
     return .5;
 }
-enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, drill };
+enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, drill, tomb, hut };
 // Speeds in tiles per second. Restrict flight tracking to ordinary
 // targeted attacks whose projectiles identify a single source type.
 struct Missile {
@@ -515,6 +516,7 @@ struct Piece {
     bool rider = false, split = false, zap = false;
     double windup = -1., first_release = -1.;
     Spawn spawn = Spawn::none;
+    bool second_spawn = false;
     double birth = 1e6, death_elixir = 0., delayed = 0.;
     bool frost = false, ice = false, reflect = false, heals = false, healer = false;
     double chilled = 0., line = 0., blast = 0.;
@@ -859,10 +861,58 @@ inline void production(Piece& unit, double since) {
         unit.birth += 3.;
 }
 
+// Tombstone produces pairs four seconds apart, starting while
+// deploying. The reworked hut waits for a target in its seven-tile
+// search circle (GoblinHutLifeState and BattleGoblinHutTest, 81c05ce).
+inline void spawner(Piece& a, std::string_view name, double age) {
+    if (name == "Tombstone") {
+        a.spawn = Spawn::tomb;
+        a.birth = a.arrival + .75 - age;
+        while (a.birth <= 1.e-6) {
+            a.birth += a.second_spawn ? 3.5 : .5;
+            a.second_spawn = !a.second_spawn;
+        }
+    } else if (name == "GoblinHut_Rework") {
+        a.spawn = Spawn::hut;
+        a.birth = a.arrival + std::max(0.,1.-age);
+    }
+}
+
 inline void produce(Field& f, Piece& parent, double until) {
     if (f.size() >= 54)
         return;
     Point p = parent.p;
+    if (parent.spawn == Spawn::hut) {
+        if (parent.ready > until) return;
+        const Piece* nearest = nullptr;
+        for (const auto& u : f)
+            if (parent.accepts(u,until) && overlaps(p,7.,u) &&
+                (!nearest || p.gap2(u.p) < p.gap2(nearest->p)))
+                nearest = &u;
+        if (!nearest) return;
+        const double angle = std::atan2(nearest->p.y-p.y,nearest->p.x-p.x) +
+                             (parent.second_spawn ? -.349066 : .349066);
+        p.x += 1.2*std::cos(angle);
+        p.y += 1.2*std::sin(angle);
+        parent.second_spawn = !parent.second_spawn;
+        parent.birth = until + 2.2;
+        const double hp = *SpearGoblins.stats.ranked_hitpoints;
+        auto child = body(&SpearGoblins.stats,p,hp,hp,.5,parent.own,false);
+        child.arrival = until;
+        child.ready = until + .5;
+        f.push_back(child);
+        return;
+    }
+    if (parent.spawn == Spawn::tomb) {
+        p.y += parent.own ? 1.5 : -1.5;
+        parent.birth += parent.second_spawn ? 3.5 : .5;
+        parent.second_spawn = !parent.second_spawn;
+        const double hp = *Skeletons.stats.ranked_hitpoints;
+        auto child = body(&Skeletons.stats,p,hp,hp,.2,parent.own,false);
+        child.arrival = child.ready = until;
+        f.push_back(child);
+        return;
+    }
     p.y += parent.own ? 1. : -1.;
     parent.birth += 3.;
     const double hp = Goblins.stats.ranked_hitpoints.value_or(323);
@@ -887,6 +937,16 @@ inline void release(Field& f, const Piece dead, double now) {
         delay = 1.;
         value = 1.;
         break;
+    case Spawn::tomb:
+        s = &Skeletons.stats;
+        count = 4;
+        delay = .5;
+        spread = 1.;
+        value = .2;
+        break;
+    case Spawn::hut:
+        count = 1;
+        [[fallthrough]];
     case Spawn::spears:
         s = &SpearGoblins.stats;
         delay = .7;
@@ -1335,6 +1395,18 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
         secondary(a, e.name);
+        if (a.building) spawner(a,e.name,prev.age(e,o.tick));
+        if (a.spawn == Spawn::hut) {
+            // A recently observed child near the hut establishes a
+            // lower bound on the time to its next production cycle.
+            for (const auto& u : o.entities) {
+                if (u.name != "SpearGoblin_Dummy" || u.owner != e.owner || !u.position) continue;
+                Point q{(*u.position)[0]*.001,o.own_y((*u.position)[1])*.001};
+                const double age = prev.age(u,o.tick);
+                if (age < 2.2 && p.gap2(q) < std::pow(1.8+2.4*age,2))
+                    a.birth = std::max(a.birth,2.2-age);
+            }
+        }
         if (e.name == "GoblinDrill")
             production(a, prev.age(e, o.tick));
         if (e.name == "GoblinDrill_EV1") {
@@ -1632,6 +1704,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         if (id == SkeletonWarriors.id)
             shield(a, 409.);
         a.arrival = start + 1.;
+        if (a.building) spawner(a,stats.unit,0.);
         if (a.healer)
             f.healing.push_back({a.p, a.arrival, own, 80, int(f.size())});
         a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id) ? 3.5 : id == Golem.id ? 3. : 1.);
