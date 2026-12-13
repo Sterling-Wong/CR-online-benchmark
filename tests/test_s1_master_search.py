@@ -22,6 +22,11 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
+    // A different landing may invalidate the original follow-up.
+    plans::Evaluation coarse{};
+    coarse.score = 1100.;
+    coarse.follow = 750.;
+    assert(plans::Campaign::launch_value(coarse,300.) == 650.);
     contact::Result ending{};
     ending.won = 1;
     ending.end = 9.6;

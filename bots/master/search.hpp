@@ -648,7 +648,11 @@ struct Search {
     // For a committed attack compare the same purchase at nearby cells.
     // Let the same opponent answer each deployment. A baited tower can
     // cover more distant landing cells, particularly behind the target.
-    cr::Action approach(const Evaluation& chosen) const {
+    struct Landing {
+        cr::Action action;
+        double gain = 0.;
+    };
+    Landing approach(const Evaluation& chosen) const {
         const auto& root = options[chosen.index];
         const int slot = detail::slot_of(root);
         if (slot < 0 || finish || screen || chosen.losing_race || chosen.open.won < 0 ||
@@ -657,15 +661,15 @@ struct Search {
             (root.intent != Intent::remote && root.intent != Intent::rush &&
              root.intent != Intent::pocket && root.intent != Intent::siege &&
              root.intent != Intent::support))
-            return root.action;
+            return {root.action};
         const int side = detail::lane(root.p);
         const bool direct = s1::remote(root.card->id);
         const bool locked = direct && tanking(initial,side);
-        if (root.card->id == Graveyard.id && !locked) return root.action;
+        if (root.card->id == Graveyard.id && !locked) return {root.action};
         auto probe = *this;
         probe.stop += std::chrono::milliseconds(2);
         probe.work = 0;
-        if (probe.expired()) return root.action;
+        if (probe.expired()) return {root.action};
         auto score = [&](const Option& a, const Field& line, const Result& r) {
             Evaluation e;
             e.open = r;
@@ -675,7 +679,8 @@ struct Search {
         };
         auto base = initial;
         add(base,root);
-        double best = score(root,base,chosen.open) + 180.;
+        const double original = score(root,base,chosen.open);
+        double best = original + 180.;
         cr::Action action = root.action;
         constexpr std::array<cr::Cell,16> moves{{{1,0},{-1,0},{0,1},{0,-1},
             {1,1},{-1,1},{1,-1},{-1,-1},{2,0},{-2,0},{0,-2},{0,2},
@@ -701,12 +706,12 @@ struct Search {
                 action = trial.action;
             }
         }
-        return action;
+        return {action,same(action,root.action) ? 0. : best-original};
     }
 
     cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
         const auto& root = options[chosen.index];
-        if (waiting.loss[1] < 250.) return approach(chosen);
+        if (waiting.loss[1] < 250.) return approach(chosen).action;
         if (finish || screen || chosen.open.won > 0 ||
             chosen.losing_race || initial.size() > 30 || root.intent == Intent::ability ||
             (root.card && (s1::remote(root.card->id) || root.p.y > 16.)))
