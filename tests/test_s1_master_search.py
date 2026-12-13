@@ -283,6 +283,19 @@ cr::Action decide(const cr::Observation& obs) {
         tower.p = {4.,6.};
         assert(contact::overlaps({7.,9.},3.,tower));
         assert(!contact::overlaps({8.,6.},3.,tower));
+        tower.own = false;
+        tower.damage = 0.;
+        contact::Field field;
+        field.push_back(tower);
+        const double radius = Fireball.stats.spell_radius.value()*.001;
+        const auto hit = [&](double x) {
+            return contact::project(field,obs,25,{&Fireball,{x,6.},0.,true}).loss[0];
+        };
+        assert(hit(4.+radius+.95) == Fireball.ranked_crown_damage);
+        assert(hit(4.+radius+1.) == 0.);
+        tower.building = false;
+        assert(contact::overlaps({7.,8.},3.,tower));
+        assert(!contact::overlaps({7.,9.},3.,tower));
     }
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.

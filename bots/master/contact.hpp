@@ -1670,12 +1670,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     const auto& u = f[k];
                     if (u.own == a.own || u.air || u.hp <= 0. || u.arrival > until)
                         continue;
-                    // AreaEffectEntity.java uses a square footprint for buildings.
-                    const double pad = u.building ? u.size : 0.;
-                    const double dx = std::max(0., std::abs(a.p.x - u.p.x) - pad);
-                    const double dy = std::max(0., std::abs(a.p.y - u.p.y) - pad);
-                    const double radius = u.building ? 2. : 2. + u.size;
-                    if (dx * dx + dy * dy < radius * radius)
+                    if (overlaps(a.p,2.,u))
                         strike(k, u.tower ? 32. : 135.);
                 }
             if (a.destination >= 0 && until >= a.flight) {
@@ -1946,7 +1941,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     for (int j = 0; j < int(f.size()); ++j) {
                         auto& u = f[j];
                         if (u.own != cast.own && u.hp > 0. && u.arrival <= now &&
-                            u.p.gap2(cast.p) <= std::pow(u.tower ? 3.65 : 3., 2)) {
+                            overlaps(cast.p,3.,u)) {
                             if (u.tower)
                                 u.spell_damage += Rage.ranked_crown_damage;
                             strike(j, u.tower ? Rage.ranked_crown_damage : 286.);
@@ -1969,7 +1964,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     if (a.own == cast.own || a.hp <= 0. || a.arrival > now || (connected[i] & bit))
                         continue;
                     double d = a.p.gap2(cast.p);
-                    if (d > std::pow(radius + (a.tower ? .65 : 0.), 2))
+                    if (!overlaps(cast.p,radius,a))
                         continue;
                     if (pick < 0 || a.hp > f[pick].hp || (a.hp == f[pick].hp && d < gap)) {
                         pick = i;
@@ -1999,7 +1994,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 if (id == Tornado.id) {
                     const double time = until - cast.start;
                     if (time <= 1. || time > 2. ||
-                        cast.p.gap2(a.p) > std::pow(radius + (a.tower ? 1.5 : .35), 2))
+                        !overlaps(cast.p,radius,a))
                         continue;
                     if (!a.building) {
                         double d = std::sqrt(cast.p.gap2(a.p));
@@ -2046,10 +2041,13 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         continue;
                 } else if (at <= now + 1e-6 || at > until + 1e-6)
                     continue;
-                if (!expert::contact(
-                        id, cast.p.x, direction * cast.p.y,
-                        {a.p.x, direction * a.p.y, a.hp, 0, false, a.building, a.tower, true, a.king},
-                        radius))
+                // AreaDamage.java and AreaEffectEntity.java both use the
+                // target footprint. Rolling contacts follow a swept path.
+                if (expert::rolling(id)) {
+                    if (!expert::contact(id,cast.p.x,direction*cast.p.y,
+                        {a.p.x,direction*a.p.y,a.hp,0,false,a.building,a.tower,true,a.king},radius))
+                        continue;
+                } else if (!overlaps(cast.p,radius,a))
                     continue;
                 if (waves == 1)
                     connected[i] |= bit;
