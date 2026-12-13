@@ -62,6 +62,10 @@ void check_exchange(const cr::Observation& obs) {
     late_block.exposed = 0.;
     late_block.loss[1] = 600.;
     assert(!saves(early_block,late_block));
+    const auto escort = plans::Search::needs_escort;
+    assert(escort(Golem.id) && escort(LavaHound.id));
+    assert(!escort(HogRider.id) && !escort(Xbow.id));
+    assert(!escort(Rocket.id) && !escort(0));
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));
