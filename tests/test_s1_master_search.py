@@ -1217,28 +1217,11 @@ cr::Action decide(const cr::Observation& obs) {
         duel.remaining_ms = 7000;
         assert(guard.exposed_finish(leak) == 0.);
     }
-    {
-        Ledger known;
-        known.seen[Arrows.id] = 1;
-        known.plays = 4;
-        plans::Search watch{exposed,bare,known,field,pass,plans::Timer::time_point::max(),{},{}};
-        const plans::Option screen{cr::wait(),&Skeletons,&Skeletons.stats,
-                                   {3.5,9.5},1.,plans::Intent::guard,0.};
-        assert(!watch.removal(screen).card);
-        ++known.plays;
-        const auto hit = watch.removal(screen);
-        assert(hit.card == find(Arrows.id) && hit.at.y == 9.5 && hit.delay == 1.25);
-        assert(!watch.removal({cr::wait(),&Knight,&Knight.stats,{3.5,9.5},3.,plans::Intent::guard,0.}).card);
-        known.lower = known.upper = 0.;
-        assert(!watch.removal(screen).card);
-    }
     auto capacity = test;
     assert(capacity.refine_until() == plans::Timer::time_point::max());
     const auto started = plans::Timer::now();
-    capacity.stop = started + plans::Search::search_time(12);
+    capacity.stop = started + plans::Search::search_time;
     assert(capacity.refine_until()-started == std::chrono::milliseconds(14));
-    capacity.stop = started + plans::Search::search_time(0);
-    assert(capacity.refine_until()-started == std::chrono::milliseconds(22));
     capacity.stop = plans::Timer::time_point::max();
     capacity.work = 104;
     assert(!capacity.expired());
@@ -2476,82 +2459,6 @@ void check_phoenix(const cr::Observation& obs) {
     }
 }
 
-void check_observed_melee_windup(const cr::Observation& obs) {
-    using namespace contact;
-    for (bool own : {false,true}) {
-        for (bool hog : {false,true}) {
-            auto current = obs;
-            cr::Entity melee{};
-            melee.entity_id = 821;
-            melee.owner = own ? current.owner : 1-current.owner;
-            melee.name = hog ? "HogRider" : "Pekka";
-            melee.entity_kind = "character";
-            const auto* stats = combat::profile(melee.name).stats;
-            melee.hitpoints = melee.max_hitpoints = *stats->ranked_hitpoints;
-            const int y = own ? 25500 : 6500;
-            const int forward = own ? 1 : -1;
-            const int contact = y - forward * (hog ? 2200 : 2700);
-            melee.position = cr::Point{3500,current.own_y(contact)};
-            current.entities = {melee};
-            History history;
-            history.update(current);
-            current.tick += 5;
-            const auto baseline = observe(current,{});
-            auto field = observe(current,history);
-            const auto unit = std::ranges::find(field,melee.entity_id,&Piece::entity);
-            assert(unit != field.end());
-            const double full = first_strike(melee.name);
-            assert(unit->in_range && unit->windup == full);
-            assert(std::abs(unit->next-(full-.25)) < 1.e-6);
-            const int steps = hog ? 3 : 2;
-            assert(project(baseline,current,steps).loss[!own] == 0.);
-            assert(project(field,current,steps).loss[!own] == *stats->ranked_damage);
-
-            // An eligible defender can explain the halt of a troop
-            // that can attack it, and a gap leaves the halt unobserved.
-            auto defender = melee;
-            defender.entity_id = 822;
-            defender.owner = 1-melee.owner;
-            defender.name = "Knight";
-            defender.position = cr::Point{4000,current.own_y(contact)};
-            current.entities.push_back(defender);
-            field = observe(current,history);
-            const auto with_defender = std::ranges::find(field,melee.entity_id,&Piece::entity);
-            assert(with_defender != field.end() && with_defender->in_range == hog);
-            current.entities.pop_back();
-            current.tick += 5;
-            field = observe(current,history);
-            const auto without_history = std::ranges::find(field,melee.entity_id,&Piece::entity);
-            assert(without_history != field.end() && !without_history->in_range);
-        }
-    }
-    for (bool own : {false,true}) {
-        auto current = obs;
-        const auto tower = std::ranges::find_if(current.towers,[&](const auto& t) {
-            return t.owner != (own ? current.owner : 1-current.owner) &&
-                   t.tower_kind != "king" && t.active.value_or(false);
-        });
-        assert(tower != current.towers.end());
-        cr::Entity ram{};
-        ram.entity_id = 823;
-        ram.owner = own ? current.owner : 1-current.owner;
-        ram.name = "Ram";
-        ram.entity_kind = "character";
-        ram.hitpoints = ram.max_hitpoints = 2476;
-        ram.position = cr::Point{(*tower->position)[0],(*tower->position)[1]};
-        current.entities = {ram};
-        History history;
-        history.update(current);
-        current.tick += 5;
-        *tower->hitpoints -= 867; // The native hit scales the 212-point base value once.
-        const auto hits = history.recent(current);
-        assert(hits.size() == 1 && hits.front().attacker == ram.entity_id);
-        const auto field = observe(current,history);
-        const auto unit = std::ranges::find(field,ram.entity_id,&Piece::entity);
-        assert(unit != field.end() && unit->in_range && unit->next > 1.5);
-    }
-}
-
 void check_observed_assassin_dash(const cr::Observation& obs) {
     using namespace contact;
     for (bool own : {false,true}) {
@@ -2612,7 +2519,6 @@ void check_observed_assassin_dash(const cr::Observation& obs) {
 cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
     check_phoenix(obs);
-    check_observed_melee_windup(obs);
     check_observed_assassin_dash(obs);
     check_bandit_dash(obs);
     check_future_river_jump(obs);

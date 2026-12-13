@@ -93,9 +93,7 @@ struct Search {
     static constexpr int max_work = 160;
     // Keep the finite work limits as the ordinary stopping rule. Allow
     // short scheduling interruptions before abandoning an entire pass.
-    static constexpr auto search_time(std::size_t entities) {
-        return std::chrono::milliseconds(entities < 12 ? 20 : 12);
-    }
+    static constexpr auto search_time = std::chrono::milliseconds(12);
     Timer::time_point refine_until() const {
         constexpr auto extra = std::chrono::milliseconds(2);
         return std::min(stop,Timer::time_point::max()-extra) + extra;
@@ -516,28 +514,6 @@ struct Search {
         return loss;
     }
 
-    // A fragile stop can lose part of its value after the defender
-    // becomes visible. Only withdraw the credit for the hits that a
-    // known affordable spell can actually restore in the forecast.
-    s1::initiative::Reply removal(const Option& guard) const {
-        if (!guard.card || guard.card->kind != Kind::troop || guard.p.y > 12.5 ||
-            guard.stats->buildings_only.value_or(false) || s1::remote(guard.card->id))
-            return {};
-        const double hp = guard.stats->ranked_hitpoints.value_or(0);
-        if (!hp || hp > 1100.) return {};
-        const Card* best = nullptr;
-        for (const auto& [id,last] : ledger.seen) {
-            const auto* c = find(id);
-            if (!c || ledger.plays-last < 4 || c->kind != Kind::spell ||
-                s1::remote(id) || expert::rolling(id) || c->base_cost > ledger.estimate()+race.clock.earn(1.25) ||
-                (guard.stats->flying.value_or(false) && !c->stats.targets_air.value_or(false)) ||
-                expert::damage(id,c->stats) < hp || (best && best->base_cost <= c->base_cost))
-                continue;
-            best = c;
-        }
-        return {best,guard.p,1.25};
-    }
-
     Evaluation evaluate(int i) {
         const auto& root = options[i];
         Field line = initial;
@@ -567,17 +543,7 @@ struct Search {
                 // Keep a confirmed interception when the alternative
                 // depends on an unavailable card and a perfect arrival.
                 timely_cover = true;
-                double credit = std::min(320., .30 * saving);
-                if (credit > 0. && !expired()) {
-                    const auto spell = removal(root);
-                    if (spell.card) {
-                        spell.add(line);
-                        ++work;
-                        const auto hit = contact::project(line,obs,horizon);
-                        credit -= std::clamp(.30*(hit.loss[1]-e.open.loss[1]-200.*spell.card->base_cost),0.,credit);
-                    }
-                }
-                e.score += credit;
+                e.score += std::min(320., .30 * saving);
             } else if (!saves && !covering)
                 e.score -= std::max((push ? 165. : 290.) * debt, funding(root));
             if (!saves && !covering && race.bank < 8. && !push &&
