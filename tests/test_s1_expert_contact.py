@@ -470,6 +470,52 @@ class ExpertContactTests(unittest.TestCase):
                     else:
                         self.assertEqual(play["target_grid"], [8, grid_y(seat, 7)])
 
+    def test_check_neighboring_intercepts_against_the_mask(self):
+        for seat in (0, 1):
+            for blocked in (False, True):
+                with self.subTest(seat=seat, blocked=blocked):
+                    view = visible(seat, elixir=4.)
+                    view.update(tick=1780, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=91000, elapsed_ms=89000)
+                    view["entities"] = [unit(seat, False, 33, "Giant", 3500, 14400, 2450)]
+                    cells = [(x, y) for x in range(1, 10) for y in range(5, 15)
+                             if not blocked or (x, y) != (3, 11)]
+                    placement(view, seat, 0, 27000000, 3, cells)
+                    placement(view, seat, 1, 26000010, 1, cells)
+                    placement(view, seat, 2, 26000014, 4, cells)
+                    result = self.observe(seat, view)
+                    self.assertEqual(result["hand_slot"], 1)
+                    self.assertEqual(result["target_grid"], [3, grid_y(seat, 12 if blocked else 11)])
+
+    def test_follow_runner_bearing_only_on_consecutive_views(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        cells = [(x, y) for x in range(1, 10) for y in range(5, 15)]
+        for seat in (0, 1):
+            for lateral, gap in ((False, 5), (True, 5), (True, 10)):
+                with self.subTest(seat=seat, lateral=lateral, gap=gap):
+                    view = visible(seat, elixir=5.)
+                    view.update(tick=1260, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=117000, elapsed_ms=63000)
+                    lure = unit(seat, True, 34, "Cannon", 7500, 9500, 870)
+                    lure["entity_kind"] = "building"
+                    view["entities"] = [unit(seat, False, 33, "HogRider", 3500, 9900, 1250), lure]
+                    previous = copy.deepcopy(view)
+                    previous["tick"] -= gap
+                    previous["action_mask"]["reasons"]["effective_elixir"] = 0.
+                    last = (3100, 10050) if lateral else (3500, 10350)
+                    previous["entities"][0]["position"] = point(seat, *last)
+                    for index, card, cost in ((0, 26000000, 3), (1, 26000010, 1),
+                                              (2, 26000014, 4), (3, 28000011, 2)):
+                        placement(view, seat, index, card, cost, cells)
+                    action = S1CppAnchorTests.observe(self, "expert", seat, previous, view)[-1]
+                    # A runner already turning into the cannon needs no
+                    # distraction. A stale observation cannot establish it.
+                    if lateral and gap == 5:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], 1)
+
     def test_pull_depends_on_an_available_follow_up(self):
         # Against a supported tank, a central pull can buy the time needed
         # for a cheap distraction. Remove that slot and reprice the opener.

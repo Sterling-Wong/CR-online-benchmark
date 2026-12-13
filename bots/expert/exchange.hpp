@@ -730,6 +730,67 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
             chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
         }
     }
+    // Refine an interception around the best coarse cells. A single
+    // radius boundary can buy a fictitious hit. Keep only savings that
+    // survive a later deployment against the same baseline response.
+    if (contact && residual >= 200. && residual <= idle.loss[1] && Clock::now() < deadline) {
+        const auto stop = std::min(deadline, Clock::now() + std::chrono::microseconds(1800));
+        const auto& original = chosen;
+        const double original_loss = residual;
+        const auto* play = std::get_if<cr::Play>(&original);
+        const Order* anchor = nullptr;
+        for (const auto& move : choices)
+            if (play && play->slot == move.slot && play->cell == move.cell)
+                anchor = &move;
+        auto test = [&](const Order& move, double delay) {
+            auto line = f;
+            move.add(line, delay);
+            const auto cast = move.spell() ? Cast{move.card, move.p, delay} : Cast{};
+            auto r = project(line, o, horizon, cast);
+            double value = contest(o, m, line, horizon, cast, r) - budget(move.cost);
+            return std::pair{r, value};
+        };
+        if (anchor || std::holds_alternative<cr::Wait>(original)) {
+            const auto [late, base] = anchor ? test(*anchor, .25) : std::pair{idle, best};
+            const double nominal = best;
+            std::array<bool, cr::hand_size> tried{};
+            for (const auto& candidate : continuations.candidates()) {
+                const auto& at = *candidate.order;
+                if (at.p.y >= 15. || at.forward() || tried[at.slot] || at.card->id == ElixirCollector.id)
+                    continue;
+                tried[at.slot] = true;
+                constexpr std::array<cr::Cell, 8> neighbors{{
+                    {0, -1}, {1, 0}, {-1, 0}, {0, 1}, {1, -1}, {-1, -1}, {1, 1}, {-1, 1}}};
+                for (auto offset : neighbors) {
+                    if (Clock::now() >= stop)
+                        break;
+                    Order probe = at;
+                    probe.p.x += offset[0];
+                    probe.p.y += offset[1];
+                    if (probe.p.x < 0. || probe.p.x > 18. || probe.p.y < 0. || probe.p.y > 15.)
+                        continue;
+                    probe.cell = {int(probe.p.x), o.own_row(int(probe.p.y))};
+                    if (!o.is_legal_cell(probe.slot, probe.cell[0], probe.cell[1]) ||
+                        std::ranges::any_of(choices, [&](const Order& m) {
+                            return m.slot == probe.slot && m.cell == probe.cell;
+                        }))
+                        continue;
+                    auto [played, value] = test(probe, 0.);
+                    if (value <= best || played.loss[1] >= original_loss || played.won < 0)
+                        continue;
+                    auto [slow, delayed] = test(probe, .25);
+                    if (slow.loss[1] > late.loss[1] || slow.won < late.won || delayed <= base)
+                        continue;
+                    value = nominal + .5 * (value - nominal + std::min(value - nominal, delayed - base));
+                    if (value > best) {
+                        best = value;
+                        residual = played.loss[1];
+                        chosen = cr::play(probe.slot, probe.cell[0], probe.cell[1]);
+                    }
+                }
+            }
+        }
+    }
     // The second action is conditional. It can intercept during the
     // command delay, but a new attack must wait for a fresh observation
     // after delivery. The actual slot, budget and mask are checked anew.

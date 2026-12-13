@@ -300,6 +300,28 @@ inline const Missile* missile(std::string_view n) {
     return nullptr;
 }
 
+inline double sight_range(std::string_view name) {
+    if (name == "HogRider" || name == "Princess" || name == "RoyalHog" || name == "VoodooHog")
+        return 9.5;
+    if (name == "Firecracker")
+        return 8.;
+    if (name == "Balloon" || name == "SkeletonBalloon")
+        return 7.7;
+    if (name == "ElectroGiant" || name == "EliteArcher" || name.starts_with("ElixirGolem") ||
+        name == "Fisherman" || name == "Giant" || name == "GoblinGiant" || name == "Golem" ||
+        name == "Ram" || name == "RoyalGiant")
+        return 7.5;
+    if (name == "BlowdartGoblin" || name == "Golemite" || name == "IceGolemite" || name.starts_with("Wallbreaker"))
+        return 7.;
+    if (name == "BattleRam")
+        return 6.5;
+    if (name == "Musketeer" || name == "AngryBarbarian" || name == "Assassin")
+        return 6.;
+    if (name == "GiantSkeleton" || name == "MiniZapMachine" || name == "Pekka" || name == "ZapMachine")
+        return 5.;
+    return 5.5;
+}
+
 struct Piece {
     Point p;
     double hp, full, worth;
@@ -322,6 +344,8 @@ struct Piece {
     bool taunted = false;
     int target = -1, strikes = 0, beam = 0;
     bool in_range = false;
+    int pursuit = -1;
+    double sight = 5.5;
     double size = .5; // Collision radius in tiles.
     double reach(const Piece& b) const { return range + size + b.size; }
     bool accepts(const Piece& b, double now) const {
@@ -360,6 +384,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
     if (s) {
         const auto name = s->unit;
         a.size = radius(name);
+        a.sight = sight_range(name);
         a.period = std::max(.25, s->hit_speed_ms.value_or(1200) * .001);
         a.damage = s->ranked_damage.value_or(0);
         a.range = s->range.value_or(1250) * .001;
@@ -446,8 +471,10 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
 // Secondary bodies may not have an independent card. Keep them in the
 // same tile, second and level-16 damage units as the public card table.
 inline void secondary(Piece& a, std::string_view name) {
-    if (!name.empty())
+    if (!name.empty()) {
         a.size = radius(name);
+        a.sight = sight_range(name);
+    }
     if (name.starts_with("Golemite")) {
         a.blast = 159.;
         a.structures = true;
@@ -1014,6 +1041,39 @@ inline Field observe(const cr::Observation& o, const History& prev) {
     }
     track_shots(o, prev, f);
     track_missiles(o, prev, f);
+    // A moving unit can already be pursuing someone other than the
+    // nearest target. Infer a bearing only on consecutive observations.
+    if (prev.tick + 5 == o.tick) {
+        for (auto& a : f) {
+            if (a.building || a.target >= 0 || a.entity < 0 || a.speed <= 0. || a.ready > 0.)
+                continue;
+            for (const auto& t : prev.tracks) {
+                if (t.id != a.entity || t.projectile || (t.owner == o.owner) != a.own)
+                    continue;
+                const double travel = std::sqrt(t.p.gap2(a.p));
+                if (travel < .125 || travel > std::max(.5, .65 * a.speed))
+                    break;
+                double score = 0.;
+                for (int i = 0; i < int(f.size()); ++i) {
+                    const auto& b = f[i];
+                    if (!a.accepts(b, 0.) || (!a.air && (a.p.y - 16.) * (b.p.y - 16.) < 0.))
+                        continue;
+                    const auto d = std::sqrt(a.p.gap2(b.p));
+                    if (d > a.sight + a.size + b.size || d <= a.blind || d < .01)
+                        continue;
+                    const double cosine = ((b.p.x - a.p.x) * (a.p.x - t.p.x) +
+                                           (b.p.y - a.p.y) * (a.p.y - t.p.y)) / (d * travel);
+                    const double match = .055 - (1. - cosine) - .004 * d;
+                    if (match > score) {
+                        score = match;
+                        a.pursuit = i;
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     arrivals(o, prev, f);
     return f;
 }
@@ -1040,10 +1100,17 @@ inline int choose(Piece& a, const Field& f, double now) {
         if (!a.accepts(b, now))
             continue;
         double d = a.p.gap2(b.p), r = a.reach(b);
-        if ((d > r * r && (!a.speed || (!b.building && d > 30.25))) || d < a.blind * a.blind)
+        const double sight = a.sight;
+        if ((d > r * r && (!a.speed || (!b.building && d > sight * sight))) || d < a.blind * a.blind)
             continue;
         if (!a.air && (a.p.y - 16.) * (b.p.y - 16.) < 0 && (a.p.x - 9.) * (b.p.x - 9.) < 0)
             d += 18.;
+        // Compare center distances. For the first second a clear
+        // approach vector breaks close calls, but a nearer lure
+        // can still pull a moving unit off its predicted route.
+        d = std::sqrt(d);
+        if (i == a.pursuit && now < 1.)
+            d -= 1.;
         if (d < distance) {
             distance = d;
             best = i;
