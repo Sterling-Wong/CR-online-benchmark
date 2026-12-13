@@ -92,4 +92,32 @@ struct Plan {
         return true;
     }
 };
+
+// The two orders share a first move. Never use a predicted defender as
+// evidence: only a new public play of that card selects the second branch.
+struct Contingency {
+    Plan open{}, blocked{};
+    cr::Id guard = 0;
+    int reveal = 0, seen = 0;
+
+    Plan observe(const World& w, const ValueHead& v) {
+        if (guard) {
+            auto it = w.enemy.seen.find(guard);
+            if (it != w.enemy.seen.end() && it->second > seen && w.enemy.plays == seen + 1) {
+                open = blocked;
+                open.seen = w.enemy.plays;
+                guard = 0;
+            } else if (w.enemy.plays != seen || v.deadline < 3. ||
+                       (open.next ? open.lead : blocked.lead) != w.lead) {
+                *this = {};
+            } else if (w.obs.tick < reveal) {
+                return {};
+            } else {
+                guard = 0;
+            }
+        }
+        if (!open.live(w,v)) open = {};
+        return open;
+    }
+};
 } // namespace strategy

@@ -37,13 +37,14 @@ inline Agenda allocate(const World& w, const ValueHead& v, bool finish, bool scr
 struct Line {
     plans::Evaluation local;
     double worth;
-    Plan next{};
+    Contingency next{};
 };
 
 struct Planner {
     const World& w;
-    Plan& plan;
+    Contingency& policy;
     Timer::time_point stop;
+    Plan plan{};
     const cr::Observation& o = w.obs;
 
     // Compare a follow-up and stopping after the first order under the
@@ -55,20 +56,22 @@ struct Planner {
         const auto& lane = w.board.lanes[side];
         contact::Field start = w.field;
         micro.add(start,root);
-        const auto guard = contact::intercept(start,line.local.open,micro.model,s1::beam::regen(w.board));
         const int steps = 65;
         const auto baseline = contact::project(start,o,steps);
         ++micro.work;
         if (baseline.won || micro.expired()) return;
-        double hold = v.future(baseline,root.cost,0.);
+        const auto guard = contact::intercept(start,baseline,micro.model,s1::beam::regen(w.board));
+        const double hold = v.future(baseline,root.cost,0.);
+        double defended = hold;
         if (guard) {
             auto defense = start;
             guard->add(defense);
             const auto stopped = contact::project(defense,o,steps);
             ++micro.work;
-            hold = std::lerp(hold, std::min(hold, v.future(stopped, root.cost, guard->card->base_cost)),
-                             .8 - .4*v.risk);
+            defended = v.future(stopped,root.cost,guard->card->base_cost);
         }
+        const double weight = guard ? .8 - .4*v.risk : 0.;
+        const double reveal = guard ? guard->delay + 1.25 : 0.;
         // The preview enters the vacated slot only after a real card play.
         // Its estimated position must be re-requested from a future mask.
         std::vector<Option> later;
@@ -88,7 +91,18 @@ struct Planner {
                 std::ranges::any_of(later, [&](const Option& b) { return b.card == a.card; })) continue;
             later.push_back(a);
         }
-        double best = 0.;
+        // Keep a switch of lane available against a committed defender.
+        if (guard) {
+            auto switch_lane = std::ranges::find_if(micro.options,[&](const Option& a) {
+                return a.card && plans::runner(*a.card) && a.card->id != root.card->id &&
+                       plans::detail::slot_of(a) != plans::detail::slot_of(root) &&
+                       (a.p.x >= 9.) != side && a.p.y >= 13.;
+            });
+            if (switch_lane != micro.options.end())
+                later.insert(later.begin() + std::min<std::size_t>(1,later.size()),*switch_lane);
+        }
+        double common = 0., best_open = 0., best_blocked = 0.;
+        Plan unopposed, opposed;
         int tried = 0;
         for (const auto& b : later) {
             if (budget <= 0 || tried == 3 || micro.expired()) break;
@@ -101,30 +115,52 @@ struct Planner {
             micro.add(next,b,at);
             const auto open = contact::project(next,o,steps);
             ++micro.work;
-            if (open.won < 0 || open.destroyed[1] > baseline.destroyed[1]) continue;
-            double future = v.future(open,paid,0.);
-            // A new attack can elicit a different defense. Compare the
-            // strongest available interception with refusing the exchange.
-            auto reply = contact::intercept(next,open,micro.model,s1::beam::regen(w.board));
-            if (!reply) reply = guard;
-            if (reply) {
+            const double debt = std::max(0., v.reserve + paid - w.race.bank - w.race.clock.earn(at+1.));
+            const double fee = 100.*at + 180.*debt;
+            double gain = v.future(open,paid,0.) - hold - fee;
+            if (open.won < 0 || open.destroyed[1] > baseline.destroyed[1]) gain = -1.e8;
+            // An unopposed first move can still draw a response to the second.
+            if (!guard && gain > 0.) {
+                if (auto reply = contact::intercept(next,open,micro.model,s1::beam::regen(w.board))) {
+                    if (micro.expired()) break;
+                    reply->add(next);
+                    const auto stopped = contact::project(next,o,steps);
+                    ++micro.work;
+                    const double after = v.future(stopped,paid,reply->card->base_cost) - hold - fee;
+                    gain = std::lerp(gain,std::min(gain,after),.8-.4*v.risk);
+                }
+            }
+            double blocked = gain;
+            if (guard) {
                 if (micro.expired()) break;
-                reply->add(next);
+                guard->add(next);
                 const auto stopped = contact::project(next,o,steps);
                 ++micro.work;
-                if (stopped.won < 0) continue;
-                future = std::lerp(future, std::min(future,v.future(stopped,paid,reply->card->base_cost)),
-                                   .8 - .4*v.risk);
+                blocked = stopped.won < 0 ? -1.e8 :
+                    v.future(stopped,paid,guard->card->base_cost) - defended - fee;
             }
-            const double debt = std::max(0., v.reserve + paid - w.race.bank - w.race.clock.earn(at+1.));
-            const double gain = future - hold - 100.*at - 180.*debt;
-            if (gain <= best || gain < 160.) continue;
-            best = gain;
             const int due = o.tick + int(std::round(20.*at));
-            line.next = {b.intent == Intent::guard ? Task::defend : Task::attack,side,
-                         due,due+45,w.lead,w.enemy.plays,b.card->id,b.cost};
+            const Plan follow{b.intent == Intent::guard ? Task::defend : Task::attack,
+                              int(b.p.x >= 9.),due,due+45,w.lead,w.enemy.plays,b.card->id,b.cost};
+            if (guard && at >= reveal) {
+                // Both branches may stop for zero incremental value.
+                if (gain > best_open) { best_open = gain; unopposed = follow; }
+                if (blocked > best_blocked) { best_blocked = blocked; opposed = follow; }
+            } else {
+                const double shared = std::lerp(gain,blocked,weight);
+                if (shared > common && shared >= 160.) {
+                    common = shared;
+                    line.next = {follow};
+                }
+            }
         }
-        line.worth += std::min(680., .32 * best);
+        const double conditional = std::lerp(best_open,best_blocked,weight);
+        if (guard && conditional > common && conditional >= 160.) {
+            line.next = {unopposed,opposed,guard->card->id,
+                         o.tick + int(std::ceil(20.*reveal)),w.enemy.plays};
+            common = conditional;
+        }
+        line.worth += std::min(680., .32 * common);
     }
 
     double strategic(const plans::Evaluation& e, const Option& a, const ValueHead& v,
@@ -180,12 +216,12 @@ struct Planner {
         if (w.race.bank < 1.) return cr::wait();
         if (!o.pending_actions.empty()) {
             auto save = contact::in_transit(o,history,w.enemy.estimate());
-            if (!std::holds_alternative<cr::Wait>(save)) plan = {};
+            if (!std::holds_alternative<cr::Wait>(save)) policy = {};
             return save;
         }
         const auto idle = contact::project(w.field,o,plans::Search::horizon);
         const ValueHead v(w,idle);
-        if (!plan.live(w,v)) plan = {};
+        plan = policy.observe(w,v);
         const auto tactical = s1::candidates(w.board,w.enemy);
         auto finish = s1::finish::choose(w.board,w.enemy,tactical,history);
         if (o.phase == "normal" && w.remaining <= 6.) {
@@ -230,7 +266,7 @@ struct Planner {
         const auto& winner = *std::max_element(lines.begin(),lines.begin()+count,
             [](const Line& a,const Line& b){return a.worth<b.worth;});
         const auto& selected = options[winner.local.index];
-        if (winner.local.index) plan = winner.next;
+        if (winner.local.index) policy = winner.next;
         return selected.action;
     }
 };

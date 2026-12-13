@@ -1,7 +1,7 @@
 #include "strategy.hpp"
 
 namespace {
-strategy::Plan plan;
+strategy::Contingency plan;
 s1::Ledger ledger;
 s1::Screen screen;
 contact::History history;
