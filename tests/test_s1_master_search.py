@@ -519,6 +519,11 @@ void check_exchange(const cr::Observation& obs) {
         for (auto& player : hand.players)
             if (player.owner == hand.owner) player.hand.push_back(Golem.id);
         assert(plans::Search::split_push(hand,position));
+        hand.effective_elixir = 5.;
+        hand.elapsed_ms = 30000;
+        assert(!plans::Search::split_push(hand,position));
+        hand.elapsed_ms = 245000;
+        assert(plans::Search::split_push(hand,position));
         auto march = position;
         march[0].spawn = contact::Spawn::halves;
         assert(plans::Search::split_push(obs,march));

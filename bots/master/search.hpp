@@ -197,8 +197,13 @@ struct Search {
     // when the four-second snapshot is taken. Compare every line on
     // the full exchange while it is available or marching.
     static bool split_push(const cr::Observation& view, const Field& field) {
+        // A tank we cannot buy before the checkpoint does not
+        // change the immediate choice between defense and cycling.
+        const double by_contact = view.effective_elixir.value_or(0.) +
+            Timeline{.001 * view.elapsed_ms.value_or(view.tick * 50)}.earn(4.);
         for (auto id : view.own_player().hand)
-            if (id == Golem.id || id == ElixirGolem.id) return true;
+            if ((id == Golem.id && by_contact >= Golem.base_cost) ||
+                (id == ElixirGolem.id && by_contact >= ElixirGolem.base_cost)) return true;
         for (const auto& u : field)
             if (u.own && u.hp > 0. && (u.spawn == contact::Spawn::golemites ||
                 u.spawn == contact::Spawn::halves || u.spawn == contact::Spawn::blobs))
