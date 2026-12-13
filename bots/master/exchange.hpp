@@ -302,21 +302,12 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
             return std::nullopt;
         objective = r.approach;
     }
-    // Use the same edge-to-edge reach as contact. A siege building
-    // cannot close even a small gap, so a fixed half-tile radius
-    // would hide valid shots just outside the bridge column.
-    double target_radius = 1.;
-    for (const auto& t : f)
-        if (t.tower && !t.own && t.p.gap2(objective) < .01) {
-            target_radius = t.size;
-            break;
-        }
     const Piece* lead = nullptr;
     double priority = 0.;
     for (const auto& a : f) {
         if (!a.own || a.tower || a.damage <= 0. || a.hp <= 0. || a.p.y < 9.)
             continue;
-        double gap = std::max(0., std::sqrt(a.p.gap2(objective)) - target_radius - a.size - a.range);
+        double gap = std::max(0., std::sqrt(a.p.gap2(objective)) - 1.5 - a.range);
         if (!a.speed && gap > 0.)
             continue;
         const double time = a.ready + gap / std::max(.1, a.speed);
@@ -393,8 +384,7 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
            (1. - confidence) * (r.loss[0] - r.early[0]) +
            .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]) +
-           // A future kill can be delayed or overflow the bank.
-           185. * (r.elixir_earned(true) - r.elixir_earned(false) + .5 * r.unclaimed);
+           185. * (r.elixir_earned(true) - r.elixir_earned(false));
 }
 
 inline bool available(const cr::Observation& o, const cr::Ability& a) {

@@ -93,9 +93,7 @@ struct Search {
     static constexpr int max_work = 160;
     // Keep the finite work limits as the ordinary stopping rule. Allow
     // short scheduling interruptions before abandoning an entire pass.
-    static constexpr auto search_time(std::size_t entities) {
-        return std::chrono::milliseconds(entities < 18 ? 36 : 12);
-    }
+    static constexpr auto search_time = std::chrono::milliseconds(12);
     Timer::time_point refine_until() const {
         constexpr auto extra = std::chrono::milliseconds(2);
         return std::min(stop,Timer::time_point::max()-extra) + extra;
@@ -195,21 +193,20 @@ struct Search {
         return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.);
     }
 
-    // The four-second snapshot can precede a siege building's first
-    // shot or a ground tank's split. Compare all deployments on the
-    // full exchange while those options are in hand or setting up.
-    static bool long_setup(const cr::Observation& view, const Field& field) {
+    // A ground tank that splits at the bridge may still be walking
+    // when the four-second snapshot is taken. Compare every line on
+    // the full exchange while it is available or marching.
+    static bool split_push(const cr::Observation& view, const Field& field) {
         for (auto id : view.own_player().hand)
-            if (id == Golem.id || id == ElixirGolem.id || s1::siege(id)) return true;
+            if (id == Golem.id || id == ElixirGolem.id) return true;
         for (const auto& u : field)
             if (u.own && u.hp > 0. && (u.spawn == contact::Spawn::golemites ||
-                u.spawn == contact::Spawn::halves || u.spawn == contact::Spawn::blobs ||
-                (u.building && !u.tower && u.range >= 10. && u.ready > 0.)))
+                u.spawn == contact::Spawn::halves || u.spawn == contact::Spawn::blobs))
                 return true;
         return false;
     }
 
-    bool short_exchange = obs.pending_actions.empty() && !long_setup(obs,initial);
+    bool short_exchange = obs.pending_actions.empty() && !split_push(obs,initial);
 
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
@@ -423,22 +420,13 @@ struct Search {
     // tying up a bridge defender. Only use this way to avoid overflow
     // if it leaves a full reserve and creates new damage on its own.
     double force_response(const Option& a, const Result& r) const {
-        const bool chip = a.intent == Intent::spell && a.card &&
-                          a.card->ranked_crown_damage >= 60. * a.cost;
-        if ((!chip && a.intent != Intent::remote) || a.cost > 4. || a.p.y < 20. ||
+        if (a.intent != Intent::remote || a.cost > 4. || a.p.y < 20. ||
             race.bank - a.cost < 4. || race.bank + race.clock.earn(1.25) < 10. ||
             waiting.won || r.won || r.woke[0] || r.loss[1] || waiting.loss[1] ||
             waiting.exposed || r.exposed || r.first[0] > 6.) return 0.;
         const double fresh = r.loss[0] - waiting.loss[0];
-        const double leaked = race.bank + race.clock.earn(3.) - 10.;
-        // A direct spell cannot force a guard. Use surplus only when
-        // the full hit advances the closest tower and leaves cover.
-        if (chip) {
-            const double gain = waiting.nearest[0] - r.nearest[0];
-            if (gain + .5 < a.card->ranked_crown_damage || fresh + .5 < gain) return 0.;
-            return std::min({235.*leaked, gain, 300.});
-        }
         if (fresh < 250.) return 0.;
+        const double leaked = race.bank + race.clock.earn(3.) - 10.;
         return std::min({235.*leaked, .5*fresh, 300.});
     }
 
@@ -743,7 +731,7 @@ struct Search {
         const double delay = std::max(1.25,race.clock.ready(root.cost+card->base_cost-race.bank));
         if (delay > 2.5 || delay + 1.5 >= e.open.end)
             return 0.;
-        const double saving = delayed_cover(root,e.open,card,*race.preview_stats(),card->base_cost,delay);
+        const double saving = delayed_cover(root,e.open,card,card->stats,card->base_cost,delay);
         return .65 * std::min(saving,3000.);
     }
 
@@ -825,9 +813,8 @@ struct Search {
             }
             aim = {std::floor(aim.x)+.5,std::floor(aim.y)+.5};
             auto after = f;
-            const auto* stats = slot >= 0 ? find_stats(spell->id,obs.placements[slot]->form_code.value_or(0))
-                                         : race.preview_stats();
-            after.cast(spell,stats,aim,at);
+            const int form = slot >= 0 ? obs.placements[slot]->form_code.value_or(0) : 0;
+            after.cast(spell,find_stats(spell->id,form),aim,at);
             ++work;
             const auto r = contact::project(after,obs,horizon);
             if (r.won < 0 || r.loss[1] > e.open.loss[1]) continue;
@@ -869,7 +856,7 @@ struct Search {
                 const auto p = s1::position(obs,*tower->position);
                 aim = {p.x,p.y};
             }
-            const Option attack{cr::wait(),next,race.preview_stats(),aim,fee,
+            const Option attack{cr::wait(),next,&next->stats,aim,fee,
                                 direct ? Intent::remote : Intent::rush,0.};
             auto line = initial;
             add(line,a);
@@ -886,33 +873,6 @@ struct Search {
             gain = std::max(gain,.75 * (contested - std::max(idle,e.exchange)));
         }
         return expired() ? 0. : std::min(600.,gain);
-    }
-
-    // A tank may draw the other princess while the best solo runner
-    // targets the weaker tower. Reuse a legal placement in its wake.
-    int escort(const Evaluation& lead, const std::vector<Evaluation>& lines, int count) const {
-        const auto& a = options[lead.index];
-        if (!a.card || a.p.y < 12.5 || lead.losing_race || lead.open.won ||
-            (!lead.open.loss[0] && !lead.open.follow) ||
-            (a.intent != Intent::remote && a.intent != Intent::rush && a.intent != Intent::support))
-            return -1;
-        std::array<bool,cr::hand_size> seen{}, opposite{};
-        int best = -1;
-        for (int j = 0; j < int(lines.size()); ++j) {
-            const auto& b = options[lines[j].index];
-            const int slot = detail::slot_of(b);
-            if (slot < 0 || slot == detail::slot_of(a)) continue;
-            if (!seen[slot]) {
-                seen[slot] = true;
-                opposite[slot] = j < count && detail::lane(a.p) != detail::lane(b.p);
-                continue;
-            }
-            if (!opposite[slot] || b.intent != Intent::rush || lines[j].losing_race ||
-                detail::lane(a.p) != detail::lane(b.p) ||
-                a.cost + b.cost > race.bank + race.clock.earn(2.)) continue;
-            if (best < 0 || lines[j].score > lines[best].score) best = j;
-        }
-        return best;
     }
 
     double continuation(const Evaluation& e, const Evaluation& next) {
@@ -1381,18 +1341,6 @@ struct Search {
             for (int i = 0; i < shortlist && !expired(); ++i)
                 if (i != j)
                     lines[i].follow = std::max(lines[i].follow, continuation(lines[i], lines[j]));
-        }
-        if (!finish && !screen && !waiting.won && !waiting.loss[1] && !waiting.exposed) {
-            const int n = std::min(3,shortlist);
-            std::array<double,3> gain{};
-            for (int i = 0; i < n && !expired(); ++i) {
-                if (lines[i].score + 500. < lines.front().score) break;
-                const int j = escort(lines[i],lines,shortlist);
-                if (j >= 0) gain[i] = continuation(lines[i],lines[j]);
-            }
-            if (!expired())
-                for (int i = 0; i < n; ++i)
-                    lines[i].follow = std::max(lines[i].follow,gain[i]);
         }
         if (!finish && !screen && !waiting.won && waiting.loss[1] < 250. &&
             !waiting.exposed) {

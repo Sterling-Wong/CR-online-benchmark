@@ -71,39 +71,6 @@ void check_acquisition(const cr::Observation& obs) {
         assert(!gun.in_range);
         contact::retarget(gun,targets,-1);
         assert(gun.target == -1);
-        targets[0].p = p(23.5);
-        targets[1].hp = 173.;
-        auto& arrow = targets.emplace_back(contact::Piece{p(14.),1000.,1000.,0.,own,true});
-        arrow.tower = true;
-        arrow.destination = 1;
-        arrow.flight = .2;
-        assert(contact::choose(gun,targets,0.) == 0);
-        targets[1].shield = 1.;
-        assert(contact::choose(gun,targets,0.) == 1);
-        targets[1].shield = 0.;
-        arrow.flight = .65;
-        assert(contact::choose(gun,targets,0.) == 1);
-        arrow.flight = .6;
-        assert(contact::choose(gun,targets,0.) == 0);
-        gun.target = 1;
-        gun.in_range = true;
-        assert(contact::choose(gun,targets,0.) == 1);
-        arrow.in_range = true;
-        arrow.target = 1;
-        arrow.ready = 0.;
-        arrow.next = .8;
-        contact::tower_visit(arrow,targets,0.);
-        assert(arrow.kept);
-        targets[1].hp = 0.;
-        contact::tower_visit(arrow,targets,.2);
-        assert(arrow.target < 0 && arrow.ready == 0.);
-        arrow.target = 1;
-        targets[1].hp = 180.;
-        contact::tower_visit(arrow,targets,0.);
-        assert(!arrow.kept);
-        targets[1].hp = 0.;
-        contact::tower_visit(arrow,targets,.2);
-        assert(arrow.target < 0 && arrow.ready == .4);
     }
     // A new building can pull by geometry, but cannot explain motion
     // that happened before its first appearance.
@@ -494,20 +461,6 @@ void check_exchange(const cr::Observation& obs) {
         view.effective_elixir = 3.;
         plans::detail::Pool poor(home);
         assert(poor.flank(0,0,true) < 0);
-        view.effective_elixir = 6.;
-        mask.visible_card_id = mask.effective_card_id = Xbow.id;
-        mask.effective_cost = 6.;
-        plans::detail::Pool siege(home);
-        siege.complete(0);
-        for (double x : {2.5,15.5})
-            assert(std::ranges::any_of(siege.entries,[&](const auto& e) {
-                return e.option.intent == plans::Intent::siege &&
-                       e.option.p.x == x && e.option.p.y == 12.5;
-            }));
-        mask.bitmap.fill(0);
-        plans::detail::Pool closed(home);
-        closed.complete(0);
-        assert(closed.entries.empty());
     }
     {
         auto view = obs;
@@ -562,19 +515,16 @@ void check_exchange(const cr::Observation& obs) {
         auto hand = obs;
         for (auto& player : hand.players)
             player.hand = {Knight.id};
-        assert(!plans::Search::long_setup(hand,position));
+        assert(!plans::Search::split_push(hand,position));
         for (auto& player : hand.players)
             if (player.owner == hand.owner) player.hand.push_back(Golem.id);
-        assert(plans::Search::long_setup(hand,position));
+        assert(plans::Search::split_push(hand,position));
         auto march = position;
         march[0].spawn = contact::Spawn::halves;
-        assert(plans::Search::long_setup(obs,march));
+        assert(plans::Search::split_push(obs,march));
         march[0].own = false;
         for (auto& player : hand.players) player.hand = {Knight.id};
-        assert(!plans::Search::long_setup(hand,march));
-        for (auto& player : hand.players)
-            if (player.owner == hand.owner) player.hand = {Xbow.id};
-        assert(plans::Search::long_setup(hand,march));
+        assert(!plans::Search::split_push(hand,march));
         position[0].own = false;
         assert(contact::project(position,obs,20).early_material == -3.);
         contact::Result result;
@@ -707,26 +657,6 @@ void check_responses(const cr::Observation& obs) {
         plans::Mission plan;
         plans::Campaign chase(drive,plan);
         assert(chase.chase(bids,0) == 1);
-        auto team = roots;
-        team.push_back({cr::play(1,14,obs.own_row(25)),&Miner,&Miner.stats,
-                        {14.5,25.5},3.,plans::Intent::remote,0.});
-        team.push_back(team[1]);
-        team[3].action = cr::play(0,14,obs.own_row(14));
-        team[3].p.x = 14.5;
-        plans::Search joined{lane,view,low,board,team,plans::Timer::time_point::max(),{},{}};
-        std::vector<plans::Evaluation> pairs(3);
-        pairs[0].index = 2;
-        pairs[1].index = 1;
-        pairs[2].index = 3;
-        joined.race.bank = 7.;
-        assert(joined.escort(pairs[0],pairs,2) < 0);
-        pairs[0].open.loss[0] = 100.;
-        assert(joined.escort(pairs[0],pairs,2) == 2);
-        joined.race.bank = 3.;
-        assert(joined.escort(pairs[0],pairs,2) < 0);
-        joined.race.bank = 7.;
-        pairs[2].losing_race = true;
-        assert(joined.escort(pairs[0],pairs,2) < 0);
         chase.lead = 0;
         assert(chase.chase(bids,0) == 0);
         chase.lead = -1;
@@ -1159,9 +1089,7 @@ cr::Action decide(const cr::Observation& obs) {
     auto capacity = test;
     assert(capacity.refine_until() == plans::Timer::time_point::max());
     const auto started = plans::Timer::now();
-    capacity.stop = started + plans::Search::search_time(17);
-    assert(capacity.refine_until()-started == std::chrono::milliseconds(38));
-    capacity.stop = started + plans::Search::search_time(18);
+    capacity.stop = started + plans::Search::search_time;
     assert(capacity.refine_until()-started == std::chrono::milliseconds(14));
     capacity.stop = plans::Timer::time_point::max();
     capacity.work = 104;
@@ -1307,25 +1235,6 @@ cr::Action decide(const cr::Observation& obs) {
     history.seen[Knight.id] = 1;
     history.seen[Cannon.id] = 2;
     history.plays = 5;
-    {
-        auto next = obs;
-        for (auto& player : next.players) {
-            player.next_card = GoblinBarrel.id;
-            cr::Evolution evo{};
-            evo.card_id = GoblinBarrel.id;
-            evo.ready = player.owner != next.owner;
-            player.evolutions = {evo};
-        }
-        const auto* plain = find_stats(GoblinBarrel.id,0);
-        const auto* evolved = find_stats(GoblinBarrel.id,1);
-        assert(evolved && plain && evolved != plain);
-        assert(plans::Race(next,history).preview_stats() == plain);
-        for (auto& player : next.players)
-            if (player.owner == next.owner) player.evolutions[0].ready = true;
-        assert(plans::Race(next,history).preview_stats() == evolved);
-        for (auto& player : next.players) player.next_card.reset();
-        assert(!plans::Race(next,history).preview_stats());
-    }
     const plans::Race start{obs, history};
     const auto known = Rotation::theirs(start);
     assert(known.contains(backup) && !known.contains(pull_card));
@@ -1428,17 +1337,6 @@ cr::Action decide(const cr::Observation& obs) {
         loaded.race.bank = 10.;
         gain.loss[1] = 100.;
         assert(!loaded.force_response(threat,gain));
-        const plans::Option chip{cr::wait(),&Earthquake,&Earthquake.stats,
-            {3.5,25.5},3.,plans::Intent::spell,0.};
-        gain.loss[1] = 0.;
-        gain.loss[0] = Earthquake.ranked_crown_damage;
-        loaded.waiting.nearest[0] = gain.nearest[0] = 3200.;
-        gain.first[0] = 3.;
-        assert(!loaded.force_response(chip,gain));
-        gain.nearest[0] -= gain.loss[0];
-        assert(loaded.force_response(chip,gain) == gain.loss[0]);
-        loaded.race.bank = 8.;
-        assert(!loaded.force_response(chip,gain));
     }
     const Held thrower{&GoblinBarrel, &GoblinBarrel.stats, 3., 0};
     const Held dig{&Miner, &Miner.stats, 3., 2};
@@ -1598,8 +1496,6 @@ void check_contacts(const cr::Observation& obs) {
 
             Field scene;
             scene.push_back(root);
-            const auto alive = project(scene,obs,1);
-            assert(alive.unclaimed == (own ? -4. : 4.) && alive.rewards.empty());
             auto guard = body(&Valkyrie.stats, {9., 15.}, 5000., 5000., 4., !own, false);
             guard.damage = 5000.;
             guard.windup = 0.;
@@ -1609,10 +1505,8 @@ void check_contacts(const cr::Observation& obs) {
             const auto early = project(scene, obs, 1);
             assert(early.elixir_earned(!own) == 1. && early.elixir_earned(!own, .1) == 0.);
             assert(early.elixir_earned(own) == 0.);
-            assert(early.unclaimed == (own ? -3. : 3.));
             auto outcome = project(scene, obs, 20);
             assert(outcome.elixir_earned(!own) == 4. && outcome.rewards.size() == 7);
-            assert(outcome.unclaimed == 0.);
             auto unpriced = outcome;
             unpriced.rewards.clear();
             const double delta = utility(outcome, 0.) - utility(unpriced, 0.);
@@ -1638,67 +1532,6 @@ void check_contacts(const cr::Observation& obs) {
         approach.rewards.front().time = 4.;
         const auto too_late = intercept(wave, approach, opponent, .3);
         assert(too_late && too_late->delay == initial->delay);
-        for (bool own : {false,true}) {
-            Field row;
-            deploy(row,RoyalRecruits,RoyalRecruits.stats,{8.5,12.5},7.,own,0.);
-            assert(row.size() == 6 && row.front().p.x == 1.5 && row.back().p.x == 15.5);
-            assert(row.front().p.y == (own ? 12.75 : 12.25));
-            assert(row.back().ready == 2.5);
-            row.clear();
-            deploy(row,RoyalHogs,RoyalHogs.stats,{9.5,13.5},5.,own,0.);
-            assert(row.size() == 4 && row.front().p.x == 11.25 && row.back().p.x == 7.75);
-            row.clear();
-            deploy(row,Wallbreakers,Wallbreakers.stats,{3.5,14.5},2.,own,0.);
-            assert(row.size() == 2 && row.front().p.x == 4.25 && row.back().p.x == 2.75);
-            assert(row.back().ready == 2.1);
-            row.clear();
-            deploy(row,SkeletonDragons,SkeletonDragons.stats,{.5,6.5},4.,own,0.);
-            assert(row.front().p.x == 2. && row.back().p.x == .25);
-            row.clear();
-            deploy(row,Skeletons,Skeletons.stats,{3.5,13.5},1.,own,0.);
-            assert(row.size() == 3 && row.front().p.x == 3.5);
-            assert(row[1].p.x == 3. && row[2].p.x == 4.);
-            assert((row[0].p.y > row[1].p.y) == own);
-            assert(row[2].arrival == row[0].arrival);
-            row.clear();
-            deploy(row,SpearGoblins,SpearGoblins.stats,{14.5,12.5},2.,own,0.);
-            assert(row[1].p.x > 15. && row.back().p.x < 14.);
-            assert(row.back().ready == 2.2);
-            row.clear();
-            deploy(row,Goblins,Goblins.stats,{4.5,12.5},2.,own,0.);
-            assert(row.size() == 4 && row[0].p.x < 3.8 && row[3].p.x > 5.2);
-            assert(std::abs(row.back().arrival - 1.6) < .001);
-            row.clear();
-            deploy(row,Bats,Bats.stats,{14.5,12.5},2.,own,0.);
-            assert(row.size() == 5 && row.front().p.x < 13.6);
-            assert((row.front().p.y > 12.5) == own);
-        }
-        const auto* evo = find_stats(Tesla.id,1);
-        assert(evo);
-        for (auto stats : {&Tesla.stats,evo}) {
-            auto tesla = body(stats,{9.,10.},1500.,1500.,4.,true,true);
-            assert(tesla.decay == 60. && tesla.windup == .4);
-        }
-        for (bool own : {false,true}) {
-            Field pump;
-            pump.push_back(body(&ElixirCollector.stats,{5.,5.},1.,1100.,6.,own,true));
-            assert(pump[0].collector && pump[0].decay == 10.);
-            auto full = pump[0];
-            full.hp = full.full;
-            full.ready = 2.;
-            assert(full.material(2.,120.) > 6. && full.material(2.,10.) < 1.);
-            full.hp *= .5;
-            assert(full.material(2.,120.) > 4. && full.material(2.,120.) < 5.);
-            pump[0].ready = 0.;
-            const auto result = project(pump,obs,2);
-            assert(result.elixir_earned(own) == 1. && result.elixir_earned(!own) == 0.);
-        }
-        Field siege;
-        deploy(siege,Xbow,Xbow.stats,{2.5,12.5},6.,true,0.);
-        approach.end = 9.6;
-        assert(intercept(siege,approach,opponent,.3));
-        siege.front().p.x = 1.5;
-        assert(!intercept(siege,approach,opponent,.3));
 
         auto frame = obs;
         frame.entities.clear();

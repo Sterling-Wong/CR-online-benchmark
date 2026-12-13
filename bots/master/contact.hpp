@@ -505,7 +505,7 @@ inline double first_strike(std::string_view n) {
         return .3;
     if (n == "Barbarian" || n == "SkeletonDragon" || n.starts_with("MegaMinion") || n == "DarkPrinceHero" ||
         n == "DarkPrinceHero_Mount" || n == "LittlePrince" || n == "Assassin" || n == "RoyalHog" ||
-        n.starts_with("Tesla") || n == "RascalBoy" || n == "Goblin" || n == "BarbLogBarbarianHero")
+        n == "Tesla" || n == "RascalBoy" || n == "Goblin" || n == "BarbLogBarbarianHero")
         return .4;
     if (n == "PhoenixNoRespawn")
         return .5;
@@ -651,27 +651,13 @@ struct Piece {
     int target = -1, strikes = 0, beam = 0;
     double spear = -1., launch = -1.;
     bool reloading = false, drops_rage = false;
-    bool in_range = false, kept = false, collector = false;
+    bool in_range = false;
     int pursuit = -1;
     double sight = 5.5;
     Point across{}, recoil{};
     double size = .5; // Collision radius in tiles.
-    double impact() const {
-        return tower ? 173. : spear >= 0. ? 351. : damage;
-    }
     double retained() const {
         return worth * (.25 + .75 * std::min(1., hp / full));
-    }
-    double material(double elapsed, double remaining) const {
-        if (!collector || decay <= 0.) return retained() * (building ? .42 : 1.);
-        // CharacterEntity.collectElixir pays once per 15 s. Value
-        // production through this forecast and the remaining lifetime,
-        // without treating future payments as available for an order.
-        const double life = hp / decay;
-        const double active = std::max(0.,elapsed-ready) + std::clamp(remaining,0.,life);
-        // Allow for overflow, denial by spells, and the delay until
-        // the first collection. Death pays the last point separately.
-        return .85 * std::min(7.,active/15.) + (life <= remaining ? 1. : 0.);
     }
     double reach(const Piece& b) const { return range + size + b.size; }
     // Pause the observed tower firing cycle without stopping a shot
@@ -1177,13 +1163,9 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
     }
     if (building) {
         a.speed = 0.;
-        // Locked buildings.json LifeTime. The drill overrides decay
-        // when it emerges, and the collector pays its side on death.
-        const auto name = s ? s->unit : std::string_view{};
-        const double life = name.starts_with("GoblinCage") ? 20. : name.starts_with("Tesla") ? 25. :
-                            name == "ElixirCollector" ? 110. : 30.;
-        a.decay = full / life;
-        a.collector = name == "ElixirCollector";
+        a.decay = full / 30.;
+        if (s && s->unit.starts_with("GoblinCage"))
+            a.decay = full / 20.;
     }
     return a;
 }
@@ -2364,40 +2346,6 @@ inline Field observe(const cr::Observation& o, const History& prev) {
     return f;
 }
 
-// ReferenceValidator.pendingDamageRule @ 81c05ce. Estimate only
-// homing shots with a known victim, and only for fresh acquisitions.
-// A firing tower can retain its existing lock until the victim dies.
-inline bool incoming_lethal(const Field& f, int target, double now) {
-    const auto& b = f[target];
-    if (b.shield > 0. || b.dash_immune(now)) return false;
-    double pending = 0.;
-    for (const auto& shot : f) {
-        if (shot.destination != target) continue;
-        if (shot.flight > now + .600001 ||
-            (b.bandit_windup >= 0. && b.bandit_windup <= shot.flight)) return false;
-        pending += shot.impact();
-    }
-    return pending >= b.hp;
-}
-
-// RemovalNotice.retargetLoad @ 81c05ce. If a lethal arrow
-// preserved the old lock, the tower can look again immediately.
-// Otherwise one 200 ms forecast step approximates the five-tick wait.
-inline void tower_visit(Piece& a, const Field& f, double now) {
-    if (a.target < 0 || !a.in_range) {
-        a.kept = false;
-        return;
-    }
-    if (f[a.target].hp > 0.) {
-        a.kept = incoming_lethal(f,a.target,now);
-        return;
-    }
-    if (!a.kept && a.next > now)
-        a.ready = std::max(a.ready,now+.2);
-    a.target = -1;
-    a.kept = false;
-}
-
 // Keep an acquired target through its attack. Walking units can still
 // be drawn to a closer defender or a newly arrived building.
 inline int choose(Piece& a, const Field& f, double now) {
@@ -2440,7 +2388,6 @@ inline int choose(Piece& a, const Field& f, double now) {
         if (i == a.pursuit && now < 1.)
             d -= 1.;
         if (d < distance) {
-            if ((a.tower || a.missile) && incoming_lethal(f,i,now)) continue;
             distance = d;
             best = i;
         }
@@ -2479,7 +2426,6 @@ struct Result {
     double early_material = 0.;
     struct Reward { double time, amount; bool own; };
     std::vector<Reward> rewards;
-    double unclaimed = 0.;
 
     double elixir_earned(bool own, double by = 1e6) const {
         double total = 0.;
@@ -2538,47 +2484,10 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     const double hp = stats.ranked_hitpoints.value_or(400);
     for (int i = 0; i < count; ++i) {
         Point q = p;
-        // CardPlacement, Formation.offset and InitialDelay @ 81c05ce.
-        // The first member of a pair is on the inside. Wide rows
-        // start at the outside edge, with recruits staggered in depth.
-        const double inner = p.x < 9. ? 1. : -1.;
-        double stagger = 0.;
-        if (id == RoyalHogs.id || id == RoyalRecruits.id) {
-            const double width = id == RoyalHogs.id ? 3.5 : 14.;
-            q.x += inner * width * (double(i)/(count-1) - .5);
-            if (id == RoyalRecruits.id)
-                q.y += (i % 2 ? -.25 : .25) * (own ? 1. : -1.);
-            stagger = .1 * i;
-        } else if (count == 2) {
-            const double radius = id == SkeletonDragons.id ? 1.5 : id == Wallbreakers.id ? .75 :
-                                  id == AngryBarbarians.id ? .7 : .5;
-            q.x += inner * (i ? -radius : radius);
-            stagger = .1 * i;
-        } else if (count == 3 && !rascals) {
-            // A triangle points up the lane. Its first unit appears
-            // on the centre line and the two others trail its flanks.
-            const double spread = id == MiniSparkys.id ? 1. :
-                id == SkeletonWarriors.id || id == SpearGoblins.id ? .8 : .5;
-            q.x += (i == 0 ? 0. : i == 1 ? -inner : inner) * spread;
-            q.y += (own ? 1. : -1.) * spread * (i == 0 ? 1.154 : -.577);
-            if (id != Skeletons.id) stagger = .1 * i;
-        } else if (!gang && count >= 4 && count <= 6) {
-            // Formation.offset uses an integer half-angle and an
-            // additional 45 degree rotation for the bat formation.
-            constexpr double radians = 3.141592653589793 / 180.;
-            const int turn = count == 4 ? 45 : count == 5 ? 180 : 0;
-            const double angle = radians * (360*i/count + turn + (id == Bats.id ? 45 : 0));
-            const double spacing = id == Bats.id ? .75 : count == 6 ? .6 : .7;
-            const double spread = spacing * .577 / std::sin(radians * (90/count));
-            q.x -= inner * spread * std::sin(angle);
-            q.y -= (own ? 1. : -1.) * spread * std::cos(angle);
-            stagger = (id == Goblins.id ? .2 : .1) * i;
-        } else if (count > 1) {
+        if (count > 1) {
             q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
             q.y += (i / 3) * .65 * (own ? -1 : 1);
         }
-        q.x = std::clamp(q.x,.25,17.75);
-        q.y = std::clamp(q.y,.25,31.75);
         auto a = body(&stats, q, hp, hp, cost / count, own, card.kind == Kind::building);
         if (army) a.commander = commander;
         if (gang && i >= 3)
@@ -2602,7 +2511,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             shield(a, 384.);
         if (id == SkeletonWarriors.id)
             shield(a, 409.);
-        a.arrival = start + 1. + stagger;
+        a.arrival = start + 1.;
         if (a.building) spawner(a,stats.unit,0.);
         if (a.healer)
             f.healing.push_back({a.p, a.arrival, own, 80, int(f.size())});
@@ -2801,11 +2710,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     if (overlaps(a.p,2.,u))
                         strike(k, u.tower ? 32. : 135.);
                 }
-            if (a.tower) tower_visit(a,f,now);
             if (a.destination >= 0 && until >= a.flight) {
                 const auto& victim = f[a.destination];
                 if (victim.hp > 0.) {
-                    strike(a.destination, a.impact());
+                    strike(a.destination, a.tower ? 173. : a.spear >= 0. ? 351. : a.damage);
                     if (a.frost)
                         cold[a.destination] = 1;
                     if (a.splash)
@@ -2912,7 +2820,6 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
             if (j < 0) {
-                if (a.tower) a.in_range = false;
                 if (a.ghost != GhostForm::none && !a.ghost_invisible)
                     a.ghost_idle += dt;
                 continue;
@@ -3464,8 +3371,6 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
                 if (a.delayed)
                     f.blasts.push_back({a.p,until+3.,a.delayed,a.own});
-                if (a.collector)
-                    out.rewards.push_back({until,1.,a.own});
                 if (a.death_elixir > 0. && damage[i] > 0.)
                     out.rewards.push_back({until, a.death_elixir, !a.own});
                 if (a.spawn != Spawn::none)
@@ -3485,7 +3390,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         if (step == 19) {
             for (const auto& u : f)
                 if (!u.tower && u.hp > 0. && u.arrival <= until)
-                    out.early_material += (u.own ? 1. : -1.) * u.material(until,left-until);
+                    out.early_material += (u.own ? 1. : -1.) * u.retained() * (u.building ? .42 : 1.);
         }
         out.end = until;
         lead += fell[0] - fell[1];
@@ -3556,14 +3461,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             else
                 out.live[a.own] = std::min(out.live[a.own], a.hp);
         } else if (a.hp > 0 && a.arrival <= out.end) {
-            // Count the living branch only. Earlier splits already
-            // paid their rewards and those payments are spendable.
-            if (a.death_elixir > 0. && (o.phase != "overtime" || left > out.end + 4.)) {
-                const double children = a.spawn == Spawn::halves ? 3. : a.spawn == Spawn::blobs ? 1. : 0.;
-                out.unclaimed += (a.own ? -1. : 1.) * (a.death_elixir + children);
-            }
             double retained = a.retained();
-            out.survivors[a.own] += a.material(out.end,left-out.end);
+            out.survivors[a.own] += retained * (a.building ? .42 : 1.);
             // Beyond the horizon a surviving forward threat can still
             // draw a guard, even if its first projectile has not arrived.
             if (a.own && !a.building && a.damage > 0. && a.p.y >= 16. && retained > out.follow) {

@@ -52,7 +52,7 @@ inline std::vector<Continuation> continuations(const Board& board, const std::ve
             const int side = lane(first->point);
             const double forward = first->point.y > 15. ? 11.5 : std::clamp(first->point.y - 1.5, 5.5, 12.5);
             const double score = Board::residual(board.lanes[side]) + .3 * board.lanes[side].support;
-            consider(*next, *draw_stats(board.obs.own_player(),next), {lane_x(side), forward}, next->base_cost, score);
+            consider(*next, next->stats, {lane_x(side), forward}, next->base_cost, score);
         }
     }
     std::ranges::stable_sort(result, std::greater{}, &Continuation::priority);
@@ -125,7 +125,7 @@ inline std::optional<Continuation> response_to(const Board& board, const Candida
     }
     if (first)
         if (const auto* next = find(obs.own_player().next_card.value_or(0)); next && next->id != Mirror.id)
-            assess(*next, *draw_stats(obs.own_player(),next), next->base_cost);
+            assess(*next, next->stats, next->base_cost);
     return best;
 }
 
