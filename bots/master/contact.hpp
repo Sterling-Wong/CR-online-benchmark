@@ -1245,7 +1245,29 @@ inline int choose(Piece& a, const Field& f, double now) {
     return best;
 }
 
+// Position of a possible counterpush after the first contact.
+// A cluster still tied up at home has no bridge deadline yet.
+struct Departure {
+    double hp = 0., ranged = 0., melee = 0., crossing = 99.;
+    void watch(const Piece& a, double time) {
+        if (!a.own || a.building || a.hp <= 0. || a.speed < .1 || a.ready > time ||
+            a.p.y < 6. || a.p.y > 17.5 || a.burst || a.damage <= 0. || a.in_range)
+            return;
+        const double eta = time + std::max(0., (15.5 - a.p.y) / a.speed);
+        if (eta > 12.)
+            return;
+        const double dps = a.damage / a.period;
+        if (a.range >= 3.5 || a.air)
+            ranged += dps;
+        else
+            melee += dps;
+        hp += a.hp;
+        crossing = std::min(crossing, eta);
+    }
+};
+
 struct Result {
+    std::array<Departure, 2> departure{};
     Point objective{};
     double priority = 0., progress[2]{};
     double follow = 0.;
@@ -1887,6 +1909,19 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
             if (a.hp <= 0. && a.spawn != Spawn::none)
                 release(f, a, until);
+        }
+        // Take a single coherent formation as it disengages. Do not
+        // add the same troop twice when a fight lasts several seconds.
+        if (step >= 14 && step % 5 == 4) {
+            std::array<Departure, 2> wave{};
+            for (const auto& a : f)
+                wave[a.p.x >= 9.].watch(a, until);
+            for (int side : {0, 1}) {
+                const auto& now_free = wave[side];
+                auto& best = out.departure[side];
+                if (now_free.hp > best.hp && now_free.ranged + now_free.melee >= 130.)
+                    best = now_free;
+            }
         }
         out.end = until;
         lead += fell[0] - fell[1];

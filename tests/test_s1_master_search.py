@@ -206,53 +206,47 @@ cr::Action decide(const cr::Observation& obs) {
     hit_wave.first[0] = 2.;
     assert(!defense_search.reinforce(pull, body, hit_wave));
 
-    // Two completed waves, only the second stopped. A mirrored
-    // deployment is just a hypothesis, subject to cycle, payment and
-    // the new attack's time to contact.
-    Ledger book;
-    auto scenario = obs;
-    run.tick = 20;
-    stop.tick = 45;
-    stop.position = cr::Point{7500, obs.own_y(21500)};
-    book.exchanges.observe(scenario, run);
-    book.exchanges.observe(scenario, stop);
-    scenario.tick = 159;
-    book.exchanges.settle(scenario);
-    assert(book.exchanges.size == 0);
-    for (auto& tower : scenario.towers)
-        if (tower.owner != scenario.owner && tower.position && (*tower.position)[0] < 8000)
-            tower.hitpoints = tower.hitpoints.value_or(4858) - 500;
-    scenario.tick = 160;
-    book.exchanges.settle(scenario);
-    assert(book.exchanges.size == 1 && !book.exchanges.past.back().held);
-    run.tick = 180;
-    stop.tick = 210;
-    stop.position = cr::Point{7500, obs.own_y(21500)};
-    book.exchanges.observe(scenario, run);
-    book.exchanges.observe(scenario, stop);
-    scenario.tick = 320;
-    book.exchanges.settle(scenario);
-    book.exchanges.settle(scenario);
-    assert(book.exchanges.size == 2 && book.exchanges.past.back().held);
-    book.seen[Cannon.id] = 1;
-    book.plays = 4;
-    contact::Field charging;
-    contact::deploy(charging, HogRider, HogRider.stats, {14.5,14.5}, 4., true, 0.);
-    plans::Search read{exposed, bare, book, charging, pass, plans::Timer::time_point::max(), {}, {}};
-    hit_wave.objective = {14.5, 25.5};
-    hit_wave.priority = 1000.;
-    hit_wave.first[0] = 5.;
-    assert(!read.pattern(charging, hit_wave));
-    book.plays = 5;
-    const auto predicted = read.pattern(charging, hit_wave);
-    assert(predicted && predicted->card->id == Cannon.id && predicted->p.x == 10.5);
-    assert(predicted->p.y == 21.5 && predicted->delay == 1.75);
-    book.lower = book.upper = 0.;
-    read.race.clock.elapsed = 10.;
-    assert(!read.pattern(charging, hit_wave));
-    book.lower = book.upper = 6.;
-    hit_wave.first[0] = 2.;
-    assert(!read.pattern(charging, hit_wave));
+    // The formation leaves only after it disengages. Its hand slot
+    // can draw a frontline card that was not available before defense.
+    auto guard_view = bare;
+    guard_view.phase = "normal";
+    guard_view.remaining_ms = 120000;
+    guard_view.elapsed_ms = 60000;
+    guard_view.effective_elixir = 8.;
+    for (auto& player : guard_view.players)
+        if (player.owner == obs.owner)
+            player.next_card = Knight.id;
+    Board escort(guard_view);
+    Unit attacker{};
+    escort.lanes[0].threat = &attacker;
+    Ledger opponent;
+    plans::Search return_play{escort, guard_view, opponent, field, pass,
+                              plans::Timer::time_point::max(), {}, {}};
+    contact::Result survivors;
+    auto support = contact::body(&Musketeer.stats, {3.5, 11.5}, 700., 1000., 4., true, false);
+    support.in_range = true;
+    survivors.departure[0].watch(support, 4.);
+    assert(survivors.departure[0].hp == 0.);
+    support.in_range = false;
+    survivors.departure[0].watch(support, 4.);
+    assert(survivors.departure[0].ranged >= 130.);
+    const plans::Option guard{cr::play(0,3,8), &Musketeer, &Musketeer.stats, {3.5,8.5},
+                              4., plans::Intent::guard, 0.};
+    assert(!return_play.partner(pass[0], survivors).play.card);
+    auto next = return_play.partner(guard, survivors);
+    assert(next.play.card && next.play.card->id == Knight.id);
+    assert(next.issue + 1.25 <= survivors.departure[0].crossing && next.play.p.y == 14.5);
+    return_play.race.bank = 4.;
+    assert(!return_play.partner(guard, survivors).play.card);
+    return_play.race.clock.elapsed = 239.;
+    assert(return_play.partner(guard, survivors).play.card);
+    return_play.race.threat = &HogRider;
+    return_play.race.their_order = 0.;
+    survivors.departure[0].crossing = 5.;
+    assert(!return_play.partner(guard, survivors).play.card);
+    return_play.race.bank = 8.;
+    survivors.loss[1] = 900.;
+    assert(!return_play.partner(guard, survivors).play.card);
 
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.
