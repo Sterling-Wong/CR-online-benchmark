@@ -1522,6 +1522,17 @@ cr::Action decide(const cr::Observation& obs) {
         loaded.race.bank = 10.;
         gain.loss[1] = 100.;
         assert(!loaded.force_response(threat,gain));
+        const plans::Option chip{cr::wait(),&Earthquake,&Earthquake.stats,
+            {3.5,25.5},3.,plans::Intent::spell,0.};
+        gain.loss[1] = 0.;
+        gain.loss[0] = Earthquake.ranked_crown_damage;
+        loaded.waiting.nearest[0] = gain.nearest[0] = 3200.;
+        gain.first[0] = 3.;
+        assert(!loaded.force_response(chip,gain));
+        gain.nearest[0] -= gain.loss[0];
+        assert(loaded.force_response(chip,gain) == gain.loss[0]);
+        loaded.race.bank = 8.;
+        assert(!loaded.force_response(chip,gain));
     }
     const Held thrower{&GoblinBarrel, &GoblinBarrel.stats, 3., 0};
     const Held dig{&Miner, &Miner.stats, 3., 2};

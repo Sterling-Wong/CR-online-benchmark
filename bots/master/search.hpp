@@ -426,13 +426,22 @@ struct Search {
     // tying up a bridge defender. Only use this way to avoid overflow
     // if it leaves a full reserve and creates new damage on its own.
     double force_response(const Option& a, const Result& r) const {
-        if (a.intent != Intent::remote || a.cost > 4. || a.p.y < 20. ||
+        const bool chip = a.intent == Intent::spell && a.card &&
+                          a.card->ranked_crown_damage >= 60. * a.cost;
+        if ((!chip && a.intent != Intent::remote) || a.cost > 4. || a.p.y < 20. ||
             race.bank - a.cost < 4. || race.bank + race.clock.earn(1.25) < 10. ||
             waiting.won || r.won || r.woke[0] || r.loss[1] || waiting.loss[1] ||
             waiting.exposed || r.exposed || r.first[0] > 6.) return 0.;
         const double fresh = r.loss[0] - waiting.loss[0];
-        if (fresh < 250.) return 0.;
         const double leaked = race.bank + race.clock.earn(3.) - 10.;
+        // A direct spell cannot force a guard. Use surplus only when
+        // the full hit advances the closest tower and leaves cover.
+        if (chip) {
+            const double gain = waiting.nearest[0] - r.nearest[0];
+            if (gain + .5 < a.card->ranked_crown_damage || fresh + .5 < gain) return 0.;
+            return std::min({235.*leaked, gain, 300.});
+        }
+        if (fresh < 250.) return 0.;
         return std::min({235.*leaked, .5*fresh, 300.});
     }
 
