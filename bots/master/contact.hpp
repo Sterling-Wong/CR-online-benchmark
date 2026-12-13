@@ -2455,6 +2455,7 @@ struct Result {
     double early_material = 0.;
     struct Reward { double time, amount; bool own; };
     std::vector<Reward> rewards;
+    double unclaimed = 0.;
 
     double elixir_earned(bool own, double by = 1e6) const {
         double total = 0.;
@@ -3490,6 +3491,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             else
                 out.live[a.own] = std::min(out.live[a.own], a.hp);
         } else if (a.hp > 0 && a.arrival <= out.end) {
+            // Count the living branch only. Earlier splits already
+            // paid their rewards and those payments are spendable.
+            if (a.death_elixir > 0. && (o.phase != "overtime" || left > out.end + 4.)) {
+                const double children = a.spawn == Spawn::halves ? 3. : a.spawn == Spawn::blobs ? 1. : 0.;
+                out.unclaimed += (a.own ? -1. : 1.) * (a.death_elixir + children);
+            }
             double retained = a.retained();
             out.survivors[a.own] += retained * (a.building ? .42 : 1.);
             // Beyond the horizon a surviving forward threat can still

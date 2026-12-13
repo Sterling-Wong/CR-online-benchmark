@@ -1663,6 +1663,8 @@ void check_contacts(const cr::Observation& obs) {
 
             Field scene;
             scene.push_back(root);
+            const auto alive = project(scene,obs,1);
+            assert(alive.unclaimed == (own ? -4. : 4.) && alive.rewards.empty());
             auto guard = body(&Valkyrie.stats, {9., 15.}, 5000., 5000., 4., !own, false);
             guard.damage = 5000.;
             guard.windup = 0.;
@@ -1672,8 +1674,10 @@ void check_contacts(const cr::Observation& obs) {
             const auto early = project(scene, obs, 1);
             assert(early.elixir_earned(!own) == 1. && early.elixir_earned(!own, .1) == 0.);
             assert(early.elixir_earned(own) == 0.);
+            assert(early.unclaimed == (own ? -3. : 3.));
             auto outcome = project(scene, obs, 20);
             assert(outcome.elixir_earned(!own) == 4. && outcome.rewards.size() == 7);
+            assert(outcome.unclaimed == 0.);
             auto unpriced = outcome;
             unpriced.rewards.clear();
             const double delta = utility(outcome, 0.) - utility(unpriced, 0.);

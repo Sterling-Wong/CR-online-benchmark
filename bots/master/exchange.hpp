@@ -393,7 +393,8 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
            (1. - confidence) * (r.loss[0] - r.early[0]) +
            .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]) +
-           185. * (r.elixir_earned(true) - r.elixir_earned(false));
+           // A future kill can be delayed or overflow the bank.
+           185. * (r.elixir_earned(true) - r.elixir_earned(false) + .5 * r.unclaimed);
 }
 
 inline bool available(const cr::Observation& o, const cr::Ability& a) {
