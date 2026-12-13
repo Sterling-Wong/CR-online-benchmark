@@ -1683,6 +1683,12 @@ void check_contacts(const cr::Observation& obs) {
             Field pump;
             pump.push_back(body(&ElixirCollector.stats,{5.,5.},1.,1100.,6.,own,true));
             assert(pump[0].collector && pump[0].decay == 10.);
+            auto full = pump[0];
+            full.hp = full.full;
+            full.ready = 2.;
+            assert(full.material(2.,120.) > 6. && full.material(2.,10.) < 1.);
+            full.hp *= .5;
+            assert(full.material(2.,120.) > 4. && full.material(2.,120.) < 5.);
             pump[0].ready = 0.;
             const auto result = project(pump,obs,2);
             assert(result.elixir_earned(own) == 1. && result.elixir_earned(!own) == 0.);

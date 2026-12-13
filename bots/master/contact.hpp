@@ -662,6 +662,17 @@ struct Piece {
     double retained() const {
         return worth * (.25 + .75 * std::min(1., hp / full));
     }
+    double material(double elapsed, double remaining) const {
+        if (!collector || decay <= 0.) return retained() * (building ? .42 : 1.);
+        // CharacterEntity.collectElixir pays once per 15 s. Value
+        // production through this forecast and the remaining lifetime,
+        // without treating future payments as available for an order.
+        const double life = hp / decay;
+        const double active = std::max(0.,elapsed-ready) + std::clamp(remaining,0.,life);
+        // Allow for overflow, denial by spells, and the delay until
+        // the first collection. Death pays the last point separately.
+        return .85 * std::min(7.,active/15.) + (life <= remaining ? 1. : 0.);
+    }
     double reach(const Piece& b) const { return range + size + b.size; }
     // Pause the observed tower firing cycle without stopping a shot
     // already in flight. Mobile attackers can reacquire their target:
@@ -3474,7 +3485,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         if (step == 19) {
             for (const auto& u : f)
                 if (!u.tower && u.hp > 0. && u.arrival <= until)
-                    out.early_material += (u.own ? 1. : -1.) * u.retained() * (u.building ? .42 : 1.);
+                    out.early_material += (u.own ? 1. : -1.) * u.material(until,left-until);
         }
         out.end = until;
         lead += fell[0] - fell[1];
@@ -3552,7 +3563,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 out.unclaimed += (a.own ? -1. : 1.) * (a.death_elixir + children);
             }
             double retained = a.retained();
-            out.survivors[a.own] += retained * (a.building ? .42 : 1.);
+            out.survivors[a.own] += a.material(out.end,left-out.end);
             // Beyond the horizon a surviving forward threat can still
             // draw a guard, even if its first projectile has not arrived.
             if (a.own && !a.building && a.damage > 0. && a.p.y >= 16. && retained > out.follow) {
