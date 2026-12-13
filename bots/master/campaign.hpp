@@ -3,7 +3,7 @@
 
 namespace plans {
 
-enum class Phase { free, save, escort, protect, exploit };
+enum class Phase { free, save, escort, protect, exploit, chase };
 
 // The target and deployment window survive the order delay, but all
 // actual orders are drawn from the latest legal action mask.
@@ -12,6 +12,13 @@ struct Mission {
     cr::Id card = 0, anchor = 0;
     int lane = 0, due = 0, expires = 0, lead = 0;
     double reserve = 0.;
+    struct Branch {
+        cr::Id response = 0, next = 0;
+        Point aim{};
+        int release = 0;
+    };
+    std::array<Branch,5> branch{};
+    int observed = 0;
     bool live(int tick, int score) const {
         return phase != Phase::free && expires >= tick && lead == score;
     }
@@ -394,8 +401,336 @@ struct Campaign {
         return result;
     }
 
+    // Compare exchanges by what the clock would actually award. Preserve
+    // an incoming crown lead, or acquire one, before racing tower HP.
+    struct Verdict {
+        int worst = 5, best = -5;
+        std::array<Mission::Branch,5> branch{};
+        int count = 0;
+        double margin = 1.e6;
+        void accept(int outcome, double edge) {
+            // A terminal branch compares time, a tied one compares HP.
+            // Only compare margins within the same outcome.
+            if (outcome < worst)
+                margin = edge;
+            else if (outcome == worst)
+                margin = std::min(margin,edge);
+            worst = std::min(worst,outcome);
+            best = std::max(best,outcome);
+        }
+    };
+
+    struct Next {
+        Order order{};
+        int outcome = -5;
+        double margin = -1.e6;
+    };
+
+    std::pair<int,double> award(const Result& r) const {
+        int ahead = lead + r.destroyed[0] - r.destroyed[1];
+        double edge = r.live[1] - r.live[0];
+        if (r.won)
+            return {r.won*4, -r.won * r.end};
+        if (obs.phase == "normal" && ahead)
+            return {ahead > 0 ? 2 : -2, edge};
+        return {0, edge};
+    }
+
+    // Generate a fresh option after seeing the enemy's reply. The
+    // current action draws the preview and removes its own slot.
+    Next reply(const Field& line, const Result& r, const Option& root,
+               const std::array<CardInHand,5>& cards, double reveal, int steps, const Card* spent) {
+        auto [grade,edge] = award(r);
+        Next best{{},grade,edge};
+        if (grade == 4 || (grade == 2 && r.destroyed[0]))
+            return best;
+        for (auto b : cards) {
+            if (!b.card || b.slot == detail::slot_of(root) || (b.slot < 0 && !root.card) ||
+                work >= 44 || Timer::now() >= micro.stop)
+                continue;
+            const double when = std::max({reveal,root.card ? 1.25 : .5,
+                                           race.clock.ready(root.cost + b.cost - race.bank)});
+            if (when + 1. >= r.end)
+                continue;
+            bool direct = b.card->kind == Kind::spell && !s1::remote(b.card->id);
+            if (direct && (!b.card->ranked_crown_damage || b.card->id == Lightning.id))
+                continue;
+            const bool guard = r.destroyed[1] || r.won < 0;
+            if (!guard && !direct && !root.card && ledger.upper >= 2.)
+                continue;
+            const auto* tower = (guard && !direct) ? home : goal;
+            if (!tower)
+                continue;
+            auto point = s1::position(obs,*tower->position);
+            Point p{point.x,point.y};
+            if (direct) {
+                if (s1::finish::arrival(*b.card,point) + when > r.end)
+                    continue;
+                if (expert::rolling(b.card->id))
+                    p.y = std::min(14.5,point.y-7.);
+            } else if (s1::remote(b.card->id)) {
+                if (guard)
+                    continue;
+            } else if (guard) {
+                const bool right = p.x > 9.;
+                if (b.stats->buildings_only.value_or(false))
+                    continue;
+                p = b.card->kind == Kind::building ? Point{right ? 10.5 : 7.5,10.5} :
+                    Point{right ? 13.5 : 4.5,b.stats->range.value_or(0) >= 3500 ? 8.5 : 11.5};
+            } else {
+                if (b.card->kind != Kind::troop)
+                    continue;
+                const int flank = opened();
+                if (flank >= 0)
+                    p = {tower->tower_kind == "king" ? (flank ? 11.5 : 6.5) : flank ? 9.5 : 8.5,20.5};
+                else
+                    p = {p.x,14.5};
+            }
+            if (when + 2.5 > r.end && !direct)
+                continue;
+            if (b.slot >= 0 && obs.hand_slots[b.slot]) {
+                const auto cell = s1::nearest(obs,obs.legal_cells(b.slot),{p.x,p.y},2.25);
+                if (!cell)
+                    continue;
+                const auto loc = s1::cell_position(obs,*cell);
+                p = {loc.x,loc.y};
+            }
+            auto child = line;
+            Order next{b,p,when};
+            next.place(child);
+            ++work;
+            auto follow = contact::project(child,obs,steps);
+            auto [outcome,margin] = award(follow);
+            if (outcome <= best.outcome)
+                continue;
+            // An earlier pass does not waive the right to intercept
+            // the second order. Pay for any prior reply before testing
+            // the earliest legal challenge to this new deployment.
+            if (!direct && follow.loss[0] > r.loss[0]) {
+                auto model = micro.model;
+                const double previous = spent ? spent->base_cost : 0.;
+                const double paid = spent ? reveal - 1.25 : 0.;
+                const double liquid = std::min(10.,ledger.upper + race.clock.earn(paid)) - previous;
+                const Timeline after{race.clock.elapsed + paid};
+                model.enemy_elixir = std::min(10.,liquid + after.earn(when - paid));
+                auto guard = contact::intercept(child,follow,model,s1::beam::regen(board),spent);
+                if (guard) {
+                    const double ready = after.ready(guard->card->base_cost - liquid);
+                    guard->delay = std::max({when + 1.25, paid + ready, guard->delay});
+                    if (guard->delay < follow.end) {
+                        guard->add(child);
+                        ++work;
+                        auto stopped = contact::project(child,obs,steps);
+                        auto defended = award(stopped);
+                        if (defended.first < outcome)
+                            std::tie(outcome,margin) = defended;
+                    }
+                }
+            }
+            if (outcome > best.outcome)
+                best = {next,outcome,margin};
+        }
+        return best;
+    }
+
+    int opened() const {
+        for (int i : {0,1})
+            if (detail::opens(board,i))
+                return i;
+        return -1;
+    }
+
+    const cr::Tower* home = nullptr;
+    const cr::Tower* goal = nullptr;
+
+    // A reply and a counter-race spend the same elixir. Test each in a
+    // separate branch. Neither side can place a second card for free.
+    std::optional<Verdict> conclude(const Evaluation& bid, const std::array<CardInHand,5>& cards,
+                                     int steps) {
+        Verdict v;
+        const auto& a = micro.options[bid.index];
+        auto play = micro.initial;
+        micro.add(play,a);
+        ++work;
+        auto inspect = [&](const Field& f, const Result& r, double reveal, cr::Id response) {
+            auto best = reply(f,r,a,cards,reveal,steps,find(response));
+            v.accept(best.outcome,best.margin);
+            const auto& action = best.order;
+            if (action.hand.card && v.count < int(v.branch.size()))
+                v.branch[v.count++] = {response,action.hand.card->id,action.p,
+                                       obs.tick + int(20. * action.time)};
+        };
+        auto r = contact::project(play,obs,steps);
+        inspect(play,r,1.25,0);
+        auto challenge = [&](const auto& move) {
+            if (work >= 44 || Timer::now() >= micro.stop)
+                return;
+            auto line = play;
+            move.add(line);
+            ++work;
+            inspect(line,contact::project(line,obs,steps),move.delay+1.25,move.card->id);
+        };
+        if (auto block = contact::intercept(play,r,micro.model,s1::beam::regen(board))) {
+            challenge(*block);
+            if (auto other = contact::intercept(play,r,micro.model,s1::beam::regen(board),block->card))
+                challenge(*other);
+        }
+        // Remote pressure invites a spell at landing. Its clock differs
+        // from a defender walking to the front.
+        const auto& drop = play.drops[r.objective.x >= 9.];
+        if (drop.card) {
+            auto cast = s1::initiative::answers(ledger,*drop.card,drop.card->stats,
+                                                drop.center,s1::beam::regen(board),drop.reveal)[1];
+            if (cast.card) {
+                s1::initiative::meet_drop(cast,drop);
+                challenge(cast);
+            }
+        }
+        if (race.threat && race.their_order <= 2.5 && home) {
+            auto t = s1::position(obs,*home->position);
+            Point p{t.x,17.5};
+            if (s1::remote(race.threat->id))
+                p.y = t.y;
+            if (t.x == 9. && !s1::remote(race.threat->id))
+                p.x = 3.5;
+            challenge(contact::Intercept{race.threat,p,std::max(.25,race.their_order)});
+        }
+        if (work >= 44 || Timer::now() >= micro.stop)
+            return {};
+        return v;
+    }
+
+    int resolve(const std::vector<Evaluation>& bids) {
+        const auto& local = bids.front();
+        if (micro.screen || micro.finish || micro.initial.size() > 24 || left < 3. ||
+            micro.options[local.index].intent == Intent::ability || Timer::now() >= micro.stop)
+            return -1;
+        // Before a breach, ordinary regulation exchanges still have time
+        // to recover. A forecast crown does not settle those exchanges.
+        if (obs.phase == "normal" && !lead && opened() < 0 && left > 35.)
+            return -1;
+        for (const auto& tower : obs.towers) {
+            if (!tower.position || !tower.active.value_or(false) || tower.hitpoints.value_or(0) <= 0)
+                continue;
+            auto& t = tower.owner == obs.owner ? home : goal;
+            if (!t || tower.hitpoints < t->hitpoints)
+                t = &tower;
+        }
+        if (!home || !goal)
+            return -1;
+        auto cards = hand();
+        const int steps = 59;
+        auto base = conclude(local,cards,steps);
+        if (!base || base->worst == 4)
+            return -1;
+        // A bridge hit should not displace a two-cast overtime finish.
+        // Allow a proven change of outcome to take precedence.
+        const bool finishable = obs.phase == "overtime" &&
+            std::ranges::any_of(obs.own_player().deck, [&](auto id) {
+                const auto* c = find(id);
+                return c && 2 * c->ranked_crown_damage >= *goal->hitpoints &&
+                       s1::finish::arrival(*c,s1::position(obs,*goal->position)) < left;
+            });
+        const bool tied = !finishable && !lead;
+        Verdict best = *base;
+        int selected = -1;
+        std::vector<const Evaluation*> paths;
+        for (auto& b : bids)
+            if (b.index != local.index && !b.losing_race)
+                paths.push_back(&b);
+        std::ranges::stable_sort(paths, {}, [&](const auto* b) {
+            const auto& r = b->open;
+            if (r.won > 0)
+                return -1.e5+r.end;
+            if (base->worst < 0)
+                return r.loss[1] + r.exposed - r.loss[0] * .1;
+            return r.loss[1] - r.loss[0];
+        });
+        for (auto b : paths) {
+            if (work >= 39 || Timer::now() >= micro.stop)
+                break;
+            if (base->worst >= 0 && !b->open.won && !b->open.destroyed[0] &&
+                !(tied && b->open.live[1] - b->open.live[0] > base->margin + 450.) &&
+                b->open.loss[0] + 1100. < *goal->hitpoints && left > 12.)
+                continue;
+            auto choice = conclude(*b,cards,steps);
+            if (!choice)
+                break;
+            const bool advance = choice->worst > best.worst &&
+                                 !(choice->worst == 0 && base->best > 0);
+            const bool swing = tied && !choice->worst && !best.worst && !base->worst &&
+                               choice->best >= base->best && choice->margin > best.margin + 450. &&
+                               micro.options[b->index].cost <= micro.options[local.index].cost + 1. &&
+                               b->open.loss[1] <= local.open.loss[1] + 200.;
+            if (!advance && !swing)
+                continue;
+            if (finishable && base->worst >= 0 && (choice->worst < 4 || !b->open.won))
+                continue;
+            selected = b->index;
+            best = *choice;
+            if (best.worst == 4)
+                break;
+        }
+        if (selected >= 0) {
+            mission = {};
+            if (best.count) {
+                mission.phase = Phase::chase;
+                mission.branch = best.branch;
+                mission.observed = ledger.plays;
+                mission.lead = lead;
+                for (const auto& branch : best.branch)
+                    mission.expires = std::max(mission.expires,branch.release + 10);
+            }
+        }
+        return selected;
+    }
+
+    int complete(const std::vector<Evaluation>& bids) {
+        const auto state = mission;
+        mission = {};
+        if (micro.finish || micro.screen || micro.waiting.won || ledger.plays > state.observed + 1)
+            return -1;
+        for (const auto& branch : state.branch) {
+            if (!branch.next || obs.tick > branch.release + 10)
+                continue;
+            if (!branch.response && ledger.plays != state.observed)
+                continue;
+            auto seen = ledger.seen.find(branch.response);
+            if (branch.response && (ledger.plays != state.observed+1 ||
+                seen == ledger.seen.end() || seen->second != ledger.plays))
+                continue;
+            for (auto b : hand()) {
+                if (b.slot < 0 || !b.card || b.card->id != branch.next)
+                    continue;
+                const auto& local = bids.front();
+                if (obs.tick < branch.release || race.bank < b.cost) {
+                    if (micro.waiting.first[1] < 3. || micro.waiting.loss[1] > local.open.loss[1] + 200. ||
+                        race.bank >= 9.75 || local.open.won > 0)
+                        return -1;
+                    mission = state;
+                    return 0;
+                }
+                const auto* pick = locate(bids,Order{b,branch.aim,0.},2.5);
+                if (pick && (award(pick->open).first > award(local.open).first ||
+                             (pick->open.won >= 0 && pick->open.loss[1] <= local.open.loss[1] &&
+                              pick->open.live[0] + 250. < local.open.live[0])))
+                    return pick->index;
+            }
+        }
+        return -1;
+    }
+
     int choose(const std::vector<Evaluation>& bids) {
         const auto& best = bids.front();
+        if (mission.phase == Phase::chase) {
+            const int follow = complete(bids);
+            if (follow >= 0)
+                return follow;
+        }
+        const auto force = resolve(bids);
+        work = 0;
+        if (force >= 0)
+            return force;
         if (emergency(best)) {
             mission = {};
             return best.index;

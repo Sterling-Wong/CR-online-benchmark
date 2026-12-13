@@ -322,6 +322,57 @@ cr::Action decide(const cr::Observation& obs) {
     giant.slot = -1;
     assert(!campaign.compose(giant, yard, 0));
 
+    // A closeout is decided by the crown outcome before the lowest
+    // living tower. Strong play on one branch cannot hide a loss on
+    // another. A reserved follow-up requires the matching public reply.
+    plans::Campaign::Verdict score;
+    score.accept(4, -3.);
+    score.accept(-4, 5.);
+    assert(score.worst == -4 && score.best == 4 && score.margin == 5.);
+    score = {};
+    score.accept(0, 550.);
+    score.accept(4, -3.);
+    score.accept(0, 500.);
+    assert(score.worst == 0 && score.best == 4 && score.margin == 500.);
+    contact::Result tied{};
+    tied.live[1] = 1000.;
+    tied.live[0] = 750.;
+    assert(campaign.award(tied).first == 0 && campaign.award(tied).second == 250.);
+    planned.phase = "normal";
+    campaign.lead = 1;
+    tied.live[0] = 3000.;
+    assert(campaign.award(tied).first == 2);
+    tied.destroyed[1] = 1;
+    assert(campaign.award(tied).first == 0);
+    tied.won = -1;
+    assert(campaign.award(tied).first == -4);
+    campaign.lead = 0;
+    planned.phase = "overtime";
+    probe.waiting = {};
+    plans::Mission chase{};
+    chase.phase = plans::Phase::chase;
+    chase.expires = planned.tick + 25;
+    chase.branch[0] = {Cannon.id, HogRider.id, {3.5, 14.5}, planned.tick + 5};
+    bank.plays = 1;
+    bank.seen[Knight.id] = 1;
+    mission = chase;
+    assert(campaign.complete(roots) < 0 && mission.phase == plans::Phase::free);
+    bank.seen.clear();
+    bank.seen[Cannon.id] = 1;
+    mission = chase;
+    assert(campaign.complete(roots) < 0); // No waiting at the elixir cap.
+    probe.race.bank = 4.;
+    mission = chase;
+    assert(campaign.complete(roots) == 0 && mission.phase == plans::Phase::chase);
+    planned.tick += 5;
+    roots[1].open.won = 1;
+    assert(campaign.complete(roots) == 1 && mission.phase == plans::Phase::free);
+    mission = chase;
+    assert(campaign.complete({roots.front()}) < 0);
+    mission = chase;
+    bank.plays = 2;
+    assert(campaign.complete(roots) < 0);
+
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.
     const plans::Timeline early{119.}, late{239.};
