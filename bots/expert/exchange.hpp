@@ -21,6 +21,12 @@ struct Order {
         if (!spell())
             deploy(f, *card, *stats, p, cost, true, after);
     }
+    void commit(Field& f, double after = 0.) const {
+        if (spell())
+            f.committed.push_back({card, p, after});
+        else
+            add(f, after);
+    }
 };
 
 // A response is a hypothesis, never added to the observed card history.
@@ -715,8 +721,9 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
             chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
         }
     }
-    // Replan after the queue clears. The second action is a conditional
-    // forecast only. Its actual slot, budget and mask will be checked anew.
+    // The second action is conditional. It can intercept during the
+    // command delay, but a new attack must wait for a fresh observation
+    // after delivery. The actual slot, budget and mask are checked anew.
     if (contact && residual >= 300. && elixir >= 2. && Clock::now() < deadline) {
         auto shortlist = continuations.candidates();
         const auto single = best;
@@ -726,19 +733,20 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                     return chosen;
                 const auto& a = *first.order;
                 const auto& b = *next.order;
-                if (a.slot == b.slot || (a.spell() && b.spell()) || a.forward())
+                if (a.slot == b.slot || a.forward())
                     continue;
                 if (!b.spell() && a.card->kind == Kind::building && a.p.gap2(b.p) < 4.)
                     continue;
                 const double cost = a.cost + b.cost;
-                const double delay =
-                    std::max(1.25, std::ceil(4. * (cost - elixir) / std::max(.01, refill)) * .25);
+                const double ready = .25 * std::ceil(4. * (cost - elixir) / std::max(.01, refill));
+                const bool urgent = first.loss >= 300. && !b.forward();
+                const double delay = std::max(urgent ? .25 : 1.25, ready);
                 if (delay > 2.75 || delay >= idle.end)
                     continue;
                 auto line = f;
-                a.add(line);
+                a.commit(line);
                 b.add(line, delay);
-                Cast cast = a.spell() ? Cast{a.card, a.p} : b.spell() ? Cast{b.card, b.p, delay} : Cast{};
+                Cast cast = b.spell() ? Cast{b.card, b.p, delay} : Cast{};
                 auto result = project(line, o, horizon, cast);
                 if (result.won < 0 || (b.forward() && result.loss[1] > first.loss + 50.))
                     continue;
@@ -750,12 +758,14 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                 // Re-evaluate promising continuations one reaction later. A
                 // single missed stun or pull can reverse an apparent saving.
                 auto slow = f;
-                a.add(slow);
+                a.commit(slow);
                 b.add(slow, delay + .5);
                 if (b.spell())
                     cast.start += .5;
                 auto late = project(slow, o, horizon, cast);
                 value += .5 * std::min(0., utility(late, m.enemy_elixir) - utility(result, m.enemy_elixir));
+                if (delay < 1.25 && result.loss[1] + 200. > first.loss && result.won <= 0)
+                    continue;
                 if (value > best) {
                     best = value;
                     chosen = cr::play(a.slot, a.cell[0], a.cell[1]);
@@ -766,5 +776,65 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
                          bank_for_answer(o, f, idle, best, m.enemy_elixir, budget, deadline)))
         return cr::wait();
     return chosen;
+}
+
+// While a card is travelling through our public command queue, compare a
+// second interception with the best one available once that order clears.
+// The pending card is present in every branch and its cost is already paid.
+inline cr::Action in_transit(const cr::Observation& o, const History& history, double enemy) {
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(3);
+    if (o.pending_actions.size() != 1 || o.effective_elixir.value_or(0.) < 1.)
+        return cr::wait();
+    const auto& sent = o.pending_actions.front();
+    if (sent.kind != "play_card" || !sent.hand_slot || !sent.card_id || !sent.target_grid ||
+        sent.owner != o.owner || sent.expected_execution_tick <= o.tick || sent.requested_tick >= o.tick)
+        return cr::wait();
+    const auto* c = find(*sent.card_id);
+    if (!c || c->id == Mirror.id || c->id == ElixirCollector.id)
+        return cr::wait();
+    const auto& cell = *sent.target_grid;
+    const double start = (sent.requested_tick - o.tick) * .05;
+    const double delay = .25 * std::ceil((sent.expected_execution_tick - o.tick) / 5.);
+    if (start < -1. || delay > 1.25)
+        return cr::wait();
+    auto f = observe(o, history);
+    if (f.size() > 28 || !std::ranges::any_of(f, [](const Piece& a) {
+            return !a.own && !a.building && a.p.y <= 18.5 && a.damage > 0.;
+        }))
+        return cr::wait();
+    const Order lead{*sent.hand_slot, cell, c, &c->stats, sent.effective_cost.value_or(c->base_cost),
+                     {cell[0] + .5, o.own_row(cell[1]) + .5}};
+    lead.commit(f, start);
+    constexpr int horizon = 35;
+    const auto idle = project(f, o, horizon);
+    if (idle.won > 0 || (idle.loss[1] < 300. && !idle.destroyed[1]))
+        return cr::wait();
+    const double baseline = utility(idle, enemy);
+    double best = baseline, later = baseline;
+    cr::Action chosen = cr::wait();
+    for (const auto& move : orders(o, f)) {
+        if (move.slot == lead.slot || move.forward() || move.card->id == Mirror.id ||
+            (!move.spell() && lead.card->kind == Kind::building && lead.p.gap2(move.p) < 4.))
+            continue;
+        if (Clock::now() >= deadline)
+            return cr::wait();
+        auto outcome = [&](double when) {
+            auto line = f;
+            move.add(line, when);
+            return project(line, o, horizon, move.spell() ? Cast{move.card, move.p, when} : Cast{});
+        };
+        const auto now = outcome(0.);
+        const double cost = 235. * move.cost;
+        later = std::max(later, utility(outcome(delay), enemy) - cost);
+        if (now.won < 0 || (now.loss[1] + 200. > idle.loss[1] && now.destroyed[1] >= idle.destroyed[1]))
+            continue;
+        double gain = utility(now, enemy) - cost;
+        if (gain > best) {
+            best = gain;
+            chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
+        }
+    }
+    return best > later + 150. ? chosen : cr::wait();
 }
 } // namespace contact

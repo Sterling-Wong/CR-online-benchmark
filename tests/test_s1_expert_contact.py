@@ -38,6 +38,44 @@ class ExpertContactTests(unittest.TestCase):
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
 
+    def test_interrupt_during_a_queued_push_only_if_waiting_loses_time(self):
+        cells = [(x, y) for x in range(18) for y in range(15)]
+        for seat in (0, 1):
+            for mode in ("urgent", "almost_clear", "covered", "reserved", "masked", "two_pending"):
+                with self.subTest(seat=seat, mode=mode):
+                    frame = visible(seat, elixir=.9 if mode == "reserved" else 3.2)
+                    frame.update(tick=1705, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                    frame["entities"] = [unit(seat, False, 30, "HogRider", 3500, 16400, 2700)]
+                    requested = 1685 if mode == "almost_clear" else 1700
+                    covered = mode == "covered"
+                    first = {"requested_tick": requested, "expected_execution_tick": requested + 21,
+                             "status": "queued",
+                             "action": {"owner": seat, "kind": "play_card", "hand_slot": 0,
+                                        "target_grid": [3, grid_y(seat, 10)] if covered else [14, grid_y(seat, 14)],
+                                        "card_id": 26000000 if covered else 26000021}}
+                    frame["pending_actions"] = [first]
+                    frame["action_mask"]["reasons"]["reserved_elixir"] = 3. if covered else 4.
+                    if mode == "two_pending":
+                        other = copy.deepcopy(first)
+                        other["action"].update(hand_slot=2, card_id=26000010)
+                        other.update(requested_tick=1695, expected_execution_tick=1716)
+                        frame["pending_actions"].insert(0, other)
+                        frame["action_mask"]["reasons"]["reserved_elixir"] += 1.
+                    if mode != "masked":
+                        placement(frame, seat, 1, 27000000, 3, cells)
+                    if mode != "two_pending":
+                        placement(frame, seat, 2, 26000010, 1, cells)
+                    placement(frame, seat, 3, 28000011, 2, cells)
+                    play = self.observe(seat, frame)
+                    if mode == "urgent":
+                        self.assertEqual(play["hand_slot"], 1)
+                        self.assertLess(play["target_grid"][0], 9)
+                    elif mode == "masked":
+                        self.assertNotEqual(play.get("hand_slot"), 1)
+                    else:
+                        self.assertEqual(play, {"kind": "wait"})
+
     def test_simultaneous_attacks_protect_the_crown_at_risk(self):
         # A single cheap distraction can go to either lane. The right
         # attacker threatens more damage, the left can take a crown.

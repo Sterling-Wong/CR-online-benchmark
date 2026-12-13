@@ -324,7 +324,7 @@ cr::Action decide(const cr::Observation &obs) {
     if (auto next = plan.follow(obs))
         return *next;
     if (!obs.pending_actions.empty())
-        return cr::wait();
+        return contact::in_transit(obs, history, memory.enemy_elixir);
     const bool pressured = memory.pressured();
     const double elixir = obs.effective_elixir.value_or(0.);
     bool right = obs.owner == 1;
