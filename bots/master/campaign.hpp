@@ -936,6 +936,43 @@ struct Campaign {
         return pick;
     }
 
+    static bool can_stage(const Card& card, double cost, double bank, double remaining) {
+        return bank >= 10. && bank-cost >= 5. && remaining >= 20. &&
+               card.kind == Kind::troop && !s1::remote(card.id) &&
+               !card.stats.buildings_only.value_or(false);
+    }
+
+    // With no contact and a full bar, a rear deployment can recover
+    // its price before reaching the bridge. Keep a funded answer to
+    // the fastest known attack, including the card about to be drawn.
+    cr::Action stage_rear() const {
+        if (race.bank < 10. || mission.phase != Phase::free || micro.finish || micro.screen ||
+            micro.waiting.won || micro.waiting.loss[1] || micro.waiting.exposed ||
+            !micro.initial.committed.empty() ||
+            std::ranges::any_of(micro.initial,[](const auto& a) { return !a.tower; }))
+            return cr::wait();
+        const auto cards = hand();
+        cr::Action action = cr::wait();
+        double cheapest = 6.;
+        for (auto h : cards) {
+            if (!h.card || h.slot < 0 || !can_stage(*h.card,h.cost,race.bank,left) ||
+                !obs.hand_slots[h.slot]) continue;
+            const auto cell = s1::nearest(obs,obs.legal_cells(h.slot),
+                                          {s1::lane_x(board.focus),1.5},1.5);
+            if (!cell) continue;
+            const auto p = s1::cell_position(obs,*cell);
+            const Option rear{cr::play(h.slot,(*cell)[0],(*cell)[1]),h.card,h.stats,
+                              {p.x,p.y},h.cost,Intent::cycle,0.};
+            const double walk = (15.-p.y)*50./std::max(30,h.stats->move_speed.value_or(60));
+            if (race.clock.ready(h.cost) > walk + 2. || !funded(rear,cards)) continue;
+            if (h.cost < cheapest) {
+                cheapest = h.cost;
+                action = rear.action;
+            }
+        }
+        return action;
+    }
+
     cr::Action decide() {
         auto bids = micro.analyze();
         const auto primary = choose(bids);
@@ -962,6 +999,7 @@ struct Campaign {
             selected = best.index;
             choice = bids.begin();
         }
+        if (!selected) return stage_rear();
         const auto& original = micro.options[selected].action;
         const auto action = choice == bids.end() ? original : micro.refine(*choice, bids);
         if (selected != primary || !same(original,action))

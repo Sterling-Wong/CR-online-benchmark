@@ -145,6 +145,17 @@ void check_exchange(const cr::Observation& obs) {
         const auto upgraded = body(stats,{5.,10.},1400.,2443.,4.,false,false);
         assert(upgraded.damage == f[0].damage);
     }
+    {
+        auto can_stage = plans::Campaign::can_stage;
+        assert(can_stage(Knight,3.,10.,22.));
+        assert(can_stage(Musketeer,4.,10.,22.));
+        assert(!can_stage(Knight,3.,9.75,22.));
+        assert(!can_stage(Knight,3.,10.,12.));
+        assert(!can_stage(HogRider,4.,10.,22.));
+        assert(!can_stage(Miner,3.,10.,22.));
+        assert(!can_stage(Xbow,6.,10.,22.));
+        assert(!can_stage(Pekka,7.,10.,22.));
+    }
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));
