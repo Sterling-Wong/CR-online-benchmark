@@ -166,7 +166,7 @@ cr::Action decide(const cr::Observation& obs) {
             guard.period = .25;
             scene.push_back(guard);
             const auto early = project(scene, obs, 1);
-            assert(early.elixir_earned(!own, .049) == 0. && early.elixir_earned(!own, .05) == 1.);
+            assert(early.elixir_earned(!own) == 1. && early.elixir_earned(!own, .1) == 0.);
             assert(early.elixir_earned(own) == 0.);
             auto outcome = project(scene, obs, 20);
             assert(outcome.elixir_earned(!own) == 4. && outcome.rewards.size() == 7);

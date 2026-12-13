@@ -1668,10 +1668,7 @@ struct Trajectory {
 // Damage and movement use the same pre-step snapshot. Time is quantized
 // only when an event is applied, never added to every attack interval.
 inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}, Trajectory* trace = nullptr) {
-    // Resolve the next two seconds on the native tick. Orders already
-    // in flight, tower shots and the first guard are time-sensitive.
-    // Later forecasts retain the coarse clock used for follow-ups.
-    const int fine = std::min(10,steps);
+    constexpr double dt = .2;
     Result out;
     if (cast.card)
         f.committed.push_back(cast);
@@ -1720,15 +1717,11 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     std::vector<Point> pos(capacity);
     std::vector<unsigned> connected(capacity);
     std::vector<unsigned char> stun(capacity), snare(capacity), cold(capacity);
-    for (int tick = 0; tick < 4*steps;) {
-        const int step = tick / 4, width = step < fine ? 1 : 4;
-        const bool first = tick % 4 == 0;
-        const double now = tick * .05, dt = width * .05;
-        tick += width;
-        const double until = tick * .05;
-        if (first && f.activation.source >= 0)
-            deliver(f,step);
-        if (trace && first) trace->record(f,step,now);
+    for (int step = 0; step < steps; ++step) {
+        const double now = step * dt, until = now + dt;
+        if (f.activation.source >= 0)
+            deliver(f, step);
+        if (trace) trace->record(f,step,now);
         if (f.size() > damage.size()) {
             damage.resize(f.size());
             connected.resize(f.size());
@@ -1754,7 +1747,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         for (int i = 0; i < int(f.size()); ++i) {
             Piece& a = f[i];
             pos[i] = a.p;
-            if (i == skill.child && skill.kind == Power::dismount && first && age == 3 && a.hp > 0.) {
+            if (i == skill.child && skill.kind == Power::dismount && age == 3 && a.hp > 0.) {
                 for (int k = 0; k < int(f.size()); ++k) {
                     auto& b = f[k];
                     if (!b.own && !b.air && !b.tower && b.hp > 0. && b.arrival <= now && a.p.gap2(b.p) <= 9.)
@@ -1803,7 +1796,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         nearest = d;
                         chase = k;
                     }
-                    if (first && pulses && d <= (b.tower ? 16. : 8.41))
+                    if (pulses && d <= (b.tower ? 16. : 8.41))
                         strike(k, b.tower ? 78. : 155.);
                 }
                 if (chase >= 0 && nearest > 1.) {
@@ -1870,7 +1863,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 if (gap >= 3. && gap <= 4.5) {
                     if (a.launch < 0.)
                         a.launch = std::max(a.next, now + .4);
-                    if (a.launch <= now + dt*.5 + 1e-6) {
+                    if (a.launch <= now + .1 + 1e-6) {
                         a.destination = j;
                         a.flight = now + std::sqrt(d2) / 12.;
                         a.spear = now + 5.;
@@ -1889,7 +1882,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     d <= a.jump + (b.tower ? 1.5 : .4))
                     a.landing = now + (a.jump == 6. ? .8 + .1 * d : 1.6);
                 if (a.landing >= 0.) {
-                    if (a.landing > now + dt*.5)
+                    if (a.landing > now + .1)
                         continue;
                     a.landing = -1.;
                     jump = true;
@@ -1915,9 +1908,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (!a.in_range && !jump && !charged)
                 a.next = std::max(a.next, now + (a.windup >= 0. ? a.windup : std::min(.5, a.period * .4)));
             a.in_range = true;
-            if (a.next > now + dt*.5 + 1e-6 && !jump)
+            if (a.next > now + .1 + 1e-6 && !jump)
                 continue;
-            a.next = std::max(now - dt*.5, a.next) + a.period;
+            a.next = std::max(now - .1, a.next) + a.period;
             double hit = a.damage * (jump || charged ? 2. : 1.);
             if (a.beam) {
                 constexpr double beam[][3] = {{}, {57, 192, 674}, {69, 253, 1353}, {69, 327, 654}};
