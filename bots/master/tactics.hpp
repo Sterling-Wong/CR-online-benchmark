@@ -305,10 +305,23 @@ private:
     };
     std::array<MarkersSeen, skill_markers.size()> seen_markers{};
 
+    // Normal hits can only deplete the Hero Knight's shield. The
+    // first positive sample or a refill identifies a two-elixir cast.
+    std::map<cr::Id,int> knight_shields;
+
     void debit_observed_skills(const cr::Observation& obs) {
         for (const auto& entity : obs.entities) {
             if (entity.owner != 1 - obs.owner)
                 continue;
+            if (entity.name == "KnightHero" && entity.shield) {
+                auto& last = knight_shields[entity.entity_id];
+                if (*entity.shield > last) {
+                    lower = std::max(0.,lower-2.);
+                    upper = std::max(0.,upper-2.);
+                }
+                last = *entity.shield;
+                continue;
+            }
             for (std::size_t i = 0; i < skill_markers.size(); ++i) {
                 const auto& marker = skill_markers[i];
                 if (entity.name != marker.name || entity.entity_kind != marker.kind)

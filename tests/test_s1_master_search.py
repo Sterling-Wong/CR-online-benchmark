@@ -879,22 +879,6 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
-    {
-        contact::Result hit;
-        hit.low[0] = 1400.;
-        hit.nearest[0] = 400.;
-        hit.progress[0] = 1000.;
-        hit.low[1] = hit.nearest[1] = 2300.;
-        const auto closing = plans::Search::closing;
-        assert(closing(hit,-1,18.) > 900.);
-        assert(closing(hit,0,18.) == 0. && closing(hit,-1,60.) == 0.);
-        std::swap(hit.low[0],hit.low[1]);
-        std::swap(hit.nearest[0],hit.nearest[1]);
-        std::swap(hit.progress[0],hit.progress[1]);
-        assert(closing(hit,1,18.) < -900.);
-        hit.won = -1;
-        assert(closing(hit,1,18.) == 0.);
-    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
@@ -1181,6 +1165,26 @@ cr::Action decide(const cr::Observation& obs) {
     account.update(race);
     account.update(race);
     assert(account.upper == 3. && account.lower == 3.);
+    Ledger shields;
+    auto knight = turret;
+    knight.entity_kind = "character";
+    knight.name = "KnightHero";
+    knight.shield = 818;
+    knight.owner = obs.owner;
+    race.entities = {knight};
+    shields.update(race);
+    assert(shields.lower == 6.);
+    race.entities.front().owner = 1-obs.owner;
+    shields.update(race);
+    shields.update(race);
+    race.entities.front().shield = 280;
+    shields.update(race);
+    race.entities.front().shield.reset();
+    shields.update(race);
+    assert(shields.lower == 4. && shields.upper == 4. && !shields.plays);
+    race.entities.front().shield = 818;
+    shields.update(race);
+    assert(shields.lower == 2. && shields.upper == 2. && !shields.plays);
     return cr::wait();
 }
 '''

@@ -127,21 +127,6 @@ struct Search {
         return lead;
     }();
 
-    // In the final few exchanges a player down a crown can afford
-    // nonlethal damage, but cannot afford to ignore the nearest target.
-    // A player ahead wants to protect that same margin at home.
-    static double closing(const Result& r, int lead, double seconds) {
-        if (!lead || seconds >= 55. || r.won) return 0.;
-        const double urgency = std::clamp((55.-seconds)/40.,0.,1.);
-        const int side = lead > 0;
-        const int other = 1-side;
-        const double advance = r.low[side] - r.nearest[side];
-        const double trade = r.destroyed[other] ? 0. : std::min(r.progress[other],
-                              std::max(0.,r.low[other]-1300.));
-        const double swing = 1.1*advance + .55*trade + 1500.*r.destroyed[side];
-        return (lead > 0 ? -urgency : urgency) * swing;
-    }
-
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
         if (r.won || finish) return utility + 200. * foe - price(cost);
@@ -160,8 +145,7 @@ struct Search {
                               - lead_value(crown_lead,r.low[1],r.low[0]);
             // Replace part of the static crown bonus. Keep the existing
             // clock premium for a crown just before regulation ends.
-            result += gain - 1100. * (next - crown_lead)
-                      + closing(r,crown_lead,.001 * obs.remaining_ms.value_or(180000));
+            result += gain - 1100. * (next - crown_lead);
         }
         return result;
     }
