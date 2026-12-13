@@ -26,7 +26,7 @@ cr::Action decide(const cr::Observation& obs) {
             mission = {};
         return urgent;
     }
-    const auto deadline = plans::Timer::now() + plans::Search::search_time;
+    const auto deadline = plans::Timer::now() + plans::Search::search_time(obs.entities.size());
     const s1::Board board(obs);
     const auto actions = s1::candidates(board, ledger);
     if (!actions.empty() && actions.front().score >= 90.) {

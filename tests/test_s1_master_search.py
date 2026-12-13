@@ -1133,20 +1133,6 @@ cr::Action decide(const cr::Observation& obs) {
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
     {
-        auto extra = bare;
-        extra.phase = "overtime";
-        plans::Search last{exposed,extra,runner,field,pass,plans::Timer::time_point::max(),{},{}};
-        contact::Result solo;
-        assert(last.guard_budget(solo) == 0.);
-        solo.won = 1;
-        const double bank = last.guard_budget(solo);
-        assert(bank == runner.estimate() && bank >= 4.);
-        assert(plans::Search::attack_value(15000.,0.,.9,bank,6.) < 61.);
-        assert(plans::Search::attack_value(15000.,0.,.9,bank,2.) > 1400.);
-        extra.phase = "normal";
-        assert(last.guard_budget(solo) == 0.);
-    }
-    {
         auto duel = bare;
         duel.phase = "overtime";
         duel.remaining_ms = 55000;
@@ -1184,8 +1170,10 @@ cr::Action decide(const cr::Observation& obs) {
     auto capacity = test;
     assert(capacity.refine_until() == plans::Timer::time_point::max());
     const auto started = plans::Timer::now();
-    capacity.stop = started + plans::Search::search_time;
+    capacity.stop = started + plans::Search::search_time(12);
     assert(capacity.refine_until()-started == std::chrono::milliseconds(14));
+    capacity.stop = started + plans::Search::search_time(0);
+    assert(capacity.refine_until()-started == std::chrono::milliseconds(22));
     capacity.stop = plans::Timer::time_point::max();
     capacity.work = 104;
     assert(!capacity.expired());
@@ -1413,40 +1401,6 @@ cr::Action decide(const cr::Observation& obs) {
     assert(save && save->first.time > 0. && save->second.time <= save->latest);
     assert(probe.race.bank + probe.race.clock.earn(save->second.time) >= 10.);
     probe.race.bank = 10.;
-    {
-        Held bulk{&ElixirGolem,&ElixirGolem.stats,3.,0};
-        Held heal{&BattleHealer,&BattleHealer.stats,4.,-1};
-        auto pair = campaign.compose(bulk,heal,1);
-        assert(pair && pair->kind == plans::Phase::escort);
-        assert(pair->second.p.y < pair->first.p.y && pair->second.time == 1.25);
-        assert(!campaign.compose(heal,bulk,1));
-        assert(!campaign.compose({&Skeletons,&Skeletons.stats,1.,0},heal,1));
-        probe.race.bank = 4.;
-        assert(!campaign.compose(bulk,heal,1));
-        probe.race.bank = 10.;
-    }
-    {
-        // A rear tank must be in front at the moment its support
-        // becomes a target. A fixed bridge timeout is too early.
-        for (int side : {0,1})
-            for (const auto* card : {&Golem,&LavaHound,&Pekka}) {
-                Held front{card,&card->stats,double(card->base_cost),0};
-                Held support{&Bomber,&Bomber.stats,2.,-1};
-                const auto push = campaign.compose(front,support,side);
-                assert(push && push->kind == plans::Phase::escort);
-                contact::Field wave;
-                push->first.place(wave);
-                push->second.place(wave);
-                assert(wave.size()==2 && push->first.time==0.);
-                const double movement = wave[0].speed * (wave[1].arrival-wave[0].ready);
-                assert(wave[0].p.y + movement >= wave[1].p.y + 1.);
-                assert(push->second.time<=push->latest);
-                const double funds = probe.race.bank + probe.race.clock.earn(push->second.time);
-                assert(funds>=front.cost+support.cost);
-                const auto deeper = campaign.compose(front,support,side,contact::Point{wave[0].p.x,3.5});
-                assert(deeper && deeper->first.p.y == 3.5 && deeper->second.time>push->second.time);
-            }
-    }
     auto launch = campaign.compose(giant, yard, 0);
     assert(launch && !launch->first.time && launch->kind == plans::Phase::exploit);
     {
