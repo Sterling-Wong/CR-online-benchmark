@@ -1699,6 +1699,12 @@ void check_contacts(const cr::Observation& obs) {
         approach.rewards.front().time = 4.;
         const auto too_late = intercept(wave, approach, opponent, .3);
         assert(too_late && too_late->delay == initial->delay);
+        Field siege;
+        deploy(siege,Xbow,Xbow.stats,{2.5,12.5},6.,true,0.);
+        approach.end = 9.6;
+        assert(intercept(siege,approach,opponent,.3));
+        siege.front().p.x = 1.5;
+        assert(!intercept(siege,approach,opponent,.3));
 
         auto frame = obs;
         frame.entities.clear();
