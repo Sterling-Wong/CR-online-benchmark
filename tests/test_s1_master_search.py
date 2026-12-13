@@ -863,6 +863,29 @@ cr::Action decide(const cr::Observation& obs) {
     const std::vector<plans::Option> pass{
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
+    {
+        auto view = bare;
+        view.phase = "overtime";
+        view.remaining_ms = 50000;
+        for (auto& t : view.towers)
+            if (t.owner == obs.owner && t.tower_kind == "princess_left") t.hitpoints = 100;
+        const Board lanes(view);
+        const auto clear = contact::observe(view,{});
+        Ledger ammo;
+        ammo.seen[BlowdartGoblin.id] = 1;
+        auto threat = [&] {
+            plans::Search probe{lanes,view,ammo,clear,pass,plans::Timer::time_point::max(),{},{}};
+            probe.evaluate(0);
+            probe.compare_threats();
+            return probe.race.threat;
+        };
+        ammo.plays = 4;
+        assert(!threat());
+        ammo.plays = 5;
+        assert(threat() == find(BlowdartGoblin.id));
+        ammo.lower = ammo.upper = 0.;
+        assert(!threat());
+    }
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
     {
         auto duel = bare;

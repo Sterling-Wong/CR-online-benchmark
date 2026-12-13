@@ -564,6 +564,61 @@ struct Search {
         return value(saved, root.cost+reply->cost, incoming.cost);
     }
 
+    Point launch(const Card& card, int side) const {
+        if (s1::remote(card.id)) {
+            const auto t = s1::position(obs,*board.lanes[side].own->position);
+            return {t.x,t.y};
+        }
+        return {s1::lane_x(side),17.5};
+    }
+
+    // A fast support troop or an unanswered group can do more damage
+    // than a building seeker. Compare the exposed lanes once, then give
+    // every finalist the same opposing card and a chance to answer it.
+    void compare_threats() {
+        if (waiting.won || waiting.first[1] < 3. || initial.size() > 20 || finish || screen)
+            return;
+        const Card* pick = race.threat;
+        double when = race.their_order;
+        double best = 300.;
+        auto pressure = [&](const Card& card,double issue) {
+            double harm = 0.;
+            for (int side : {0,1}) {
+                const auto* tower = board.lanes[side].own;
+                if (!tower || !tower->position || expired()) continue;
+                auto f = initial;
+                contact::deploy(f,card,card.stats,launch(card,side),card.base_cost,false,std::max(.25,issue));
+                ++work;
+                const auto r = contact::project(f,obs,horizon);
+                const double extra = r.loss[1]-waiting.loss[1];
+                const double crown = r.won < 0 ? 6000. : r.destroyed[1] > waiting.destroyed[1] ? 1800. : 0.;
+                harm = std::max(harm,(extra+crown)/(1.+.25*issue));
+            }
+            return harm;
+        };
+        bool tested = false;
+        for (const auto& [id,last] : ledger.seen) {
+            const auto* c = find(id);
+            if (!c || c == race.threat || c->kind != Kind::troop || ledger.plays-last < 4 ||
+                c->stats.ranked_damage.value_or(0) <= 0 || s1::remote(id))
+                continue;
+            const double issue = race.clock.ready(c->base_cost - ledger.upper);
+            if (issue > 1.5 || !Race::can_reach(*c,issue)) continue;
+            if (!tested && race.threat && race.their_order <= 2.5)
+                best = std::max(best,pressure(*race.threat,race.their_order)+200.);
+            tested = true;
+            const double harm = pressure(*c,issue);
+            if (expired()) return;
+            if (harm > best) {
+                best = harm;
+                pick = c;
+                when = issue;
+            }
+        }
+        race.threat = pick;
+        race.their_order = when;
+    }
+
     double counter(Evaluation& e) {
         const auto& a = options[e.index];
         const auto* c = race.threat;
@@ -578,11 +633,7 @@ struct Search {
             const auto& lane = board.lanes[side];
             if (!lane.own || !lane.own->position)
                 continue;
-            Point p{s1::lane_x(side), 17.5};
-            if (s1::remote(c->id)) {
-                auto t = s1::position(obs,*lane.own->position);
-                p = {t.x, t.y};
-            }
+            const Point p = launch(*c,side);
             auto line = initial;
             add(line, a);
             contact::deploy(line,*c, c->stats, p, c->base_cost, false, issue);
@@ -1167,7 +1218,10 @@ struct Search {
             if (i && expired())
                 break;
             lines.push_back(evaluate(i));
-            if (!i) idle = lines.back().score;
+            if (!i) {
+                idle = lines.back().score;
+                compare_threats();
+            }
         }
         const auto order = [](const auto& a, const auto& b) { return a.score>b.score; };
         combat::rank_small(lines.begin(),lines.end(),order);
