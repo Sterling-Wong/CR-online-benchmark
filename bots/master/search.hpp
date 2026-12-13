@@ -190,9 +190,13 @@ struct Search {
             return 0.;
         const double material = r.survivors[1] - r.survivors[0];
         const double late = r.loss[0] - r.early[0] - (r.loss[1] - r.early[1]);
+        const double uncovered = next_defense(r,1,ours);
         const double change = 175. * (r.early_material-material) - late +
-                              next_defense(r,0,theirs) - next_defense(r,1,ours);
-        return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.);
+                              next_defense(r,0,theirs) - uncovered;
+        // Utility also discounts late incoming hits for a possible
+        // deployment. Do not keep that credit if we cannot buy it.
+        return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.)
+               - contact::delayed_cover_credit * uncovered;
     }
 
     double value(const Result& r, double cost, double foe = 0.) const {

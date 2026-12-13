@@ -443,6 +443,14 @@ void check_exchange(const cr::Observation& obs) {
         result.survivors[1] = 3.;
         assert(score(result,3.) == 0.);
         result.loss[1] = 1500.;
+        const auto blend = [&](double bank) {
+            return contact::utility(result,3.,true) + plans::Search::exchange_timing(result,3.,bank,3.);
+        };
+        const double empty = blend(0.);
+        assert(empty < blend(1.5) && blend(1.5) < blend(3.));
+        result.early[1] = result.loss[1];
+        assert(std::abs(empty-blend(0.)) < .001);
+        assert(blend(0.) == blend(3.));
         result.destroyed[1] = 1;
         assert(score(result,3.) == 0.);
     }
