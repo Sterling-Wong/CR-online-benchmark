@@ -913,6 +913,33 @@ struct Search {
         return expired() ? 0. : std::min(600.,gain);
     }
 
+    // A tank may draw the other princess while the best solo runner
+    // targets the weaker tower. Reuse a legal placement in its wake.
+    int escort(const Evaluation& lead, const std::vector<Evaluation>& lines, int count) const {
+        const auto& a = options[lead.index];
+        if (!a.card || a.p.y < 12.5 || lead.losing_race || lead.open.won ||
+            (!lead.open.loss[0] && !lead.open.follow) ||
+            (a.intent != Intent::remote && a.intent != Intent::rush && a.intent != Intent::support))
+            return -1;
+        std::array<bool,cr::hand_size> seen{}, opposite{};
+        int best = -1;
+        for (int j = 0; j < int(lines.size()); ++j) {
+            const auto& b = options[lines[j].index];
+            const int slot = detail::slot_of(b);
+            if (slot < 0 || slot == detail::slot_of(a)) continue;
+            if (!seen[slot]) {
+                seen[slot] = true;
+                opposite[slot] = j < count && detail::lane(a.p) != detail::lane(b.p);
+                continue;
+            }
+            if (!opposite[slot] || b.intent != Intent::rush || lines[j].losing_race ||
+                detail::lane(a.p) != detail::lane(b.p) ||
+                a.cost + b.cost > race.bank + race.clock.earn(2.)) continue;
+            if (best < 0 || lines[j].score > lines[best].score) best = j;
+        }
+        return best;
+    }
+
     double continuation(const Evaluation& e, const Evaluation& next) {
         const auto& a = options[e.index];
         const auto& b = options[next.index];
@@ -1379,6 +1406,18 @@ struct Search {
             for (int i = 0; i < shortlist && !expired(); ++i)
                 if (i != j)
                     lines[i].follow = std::max(lines[i].follow, continuation(lines[i], lines[j]));
+        }
+        if (!finish && !screen && !waiting.won && !waiting.loss[1] && !waiting.exposed) {
+            const int n = std::min(3,shortlist);
+            std::array<double,3> gain{};
+            for (int i = 0; i < n && !expired(); ++i) {
+                if (lines[i].score + 500. < lines.front().score) break;
+                const int j = escort(lines[i],lines,shortlist);
+                if (j >= 0) gain[i] = continuation(lines[i],lines[j]);
+            }
+            if (!expired())
+                for (int i = 0; i < n; ++i)
+                    lines[i].follow = std::max(lines[i].follow,gain[i]);
         }
         if (!finish && !screen && !waiting.won && waiting.loss[1] < 250. &&
             !waiting.exposed) {

@@ -579,6 +579,26 @@ void check_responses(const cr::Observation& obs) {
         plans::Mission plan;
         plans::Campaign chase(drive,plan);
         assert(chase.chase(bids,0) == 1);
+        auto team = roots;
+        team.push_back({cr::play(1,14,obs.own_row(25)),&Miner,&Miner.stats,
+                        {14.5,25.5},3.,plans::Intent::remote,0.});
+        team.push_back(team[1]);
+        team[3].action = cr::play(0,14,obs.own_row(14));
+        team[3].p.x = 14.5;
+        plans::Search joined{lane,view,low,board,team,plans::Timer::time_point::max(),{},{}};
+        std::vector<plans::Evaluation> pairs(3);
+        pairs[0].index = 2;
+        pairs[1].index = 1;
+        pairs[2].index = 3;
+        joined.race.bank = 7.;
+        assert(joined.escort(pairs[0],pairs,2) < 0);
+        pairs[0].open.loss[0] = 100.;
+        assert(joined.escort(pairs[0],pairs,2) == 2);
+        joined.race.bank = 3.;
+        assert(joined.escort(pairs[0],pairs,2) < 0);
+        joined.race.bank = 7.;
+        pairs[2].losing_race = true;
+        assert(joined.escort(pairs[0],pairs,2) < 0);
         chase.lead = 0;
         assert(chase.chase(bids,0) == 0);
         chase.lead = -1;
