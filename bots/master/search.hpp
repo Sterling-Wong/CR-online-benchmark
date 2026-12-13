@@ -103,17 +103,44 @@ struct Search {
         return contact::utility(r, ledger.estimate(), true) + 200. * foe - price(cost);
     }
 
-    // Every option, including waiting, faces the response to its whole
-    // surviving wave. Never charge the defender for two alternative cards.
+    // When both first responses have been seen, check if the second
+    // defender can follow the first. Both need to be in rotation. Pay
+    // from what remains, including income across a phase boundary.
+    std::optional<contact::Intercept> reinforce(const contact::Intercept& guard,
+                                                contact::Intercept other,
+                                                const Result& stopped) const {
+        if (stopped.loss[0] < 300. || stopped.won < 0 ||
+            !ledger.seen.contains(guard.card->id) || !ledger.seen.contains(other.card->id) ||
+            guard.card == other.card || ledger.out_of_cycle(guard.card->id) || ledger.out_of_cycle(other.card->id) ||
+            (guard.card->kind == Kind::building && other.card->kind == Kind::building))
+            return std::nullopt;
+        const double bank = std::min(10., ledger.estimate() + race.clock.earn(guard.delay));
+        if (bank < guard.card->base_cost)
+            return std::nullopt;
+        const double extra = guard.card->base_cost + other.card->base_cost - bank;
+        const Timeline next{race.clock.elapsed + guard.delay};
+        other.delay = std::max(other.delay, guard.delay + std::max(1.25, next.ready(extra)));
+        if (other.delay + 1.5 >= stopped.end || other.delay > stopped.first[0] + .5)
+            return std::nullopt;
+        if (other.p.gap2(guard.p) < 2.25)
+            other.p.x += other.p.x >= 9. ? -2. : 2.;
+        return other;
+    }
+
+    // Waiting and committing face the same price of breaking through
+    // a single defender, an alternative guard, or a funded second card.
     double defend(const Option& a, const Field& line, Evaluation& e) {
         const auto& r = e.open;
         const double free = value(r, a.cost);
         double defended = free;
-        auto test = [&](const auto& reply) {
+        Result first_stop;
+        auto test = [&](const auto& reply, Result* capture = nullptr) {
             auto after = line;
             reply.add(after);
             ++work;
             const auto stopped = contact::project(after, obs, horizon);
+            if (capture)
+                *capture = stopped;
             // Do not promise an easy spell finish if that threshold
             // disappears as soon as the opponent buys a defense.
             e.future = std::min(e.future, .3 * race.progress(a, stopped));
@@ -124,13 +151,28 @@ struct Search {
         bool known = false;
         const auto& drop = line.drops[r.objective.x >= 9.];
         if (auto guard = contact::intercept(line, r, model, rate)) {
-            const double first = test(*guard);
+            const double first = test(*guard, &first_stop);
             double result = first;
-            if (!informed || drop.card || r.won || ledger.seen.size() >= 8) {
-                if (auto other = contact::intercept(line, r, model, rate, guard->card)) {
-                    const double second = test(*other);
-                    result = drop.card || r.won || ledger.seen.size() >= 8 ?
-                             std::min(first, second) : .5 * (first + second);
+            // A slow approach gives a known guard time to set up.
+            known = first < free && ledger.seen.contains(guard->card->id) &&
+                    r.first[0] >= 6. && r.first[0] <= r.end && guard->delay + 3. <= r.first[0];
+            if (auto other = contact::intercept(line, r, model, rate, guard->card)) {
+                const double second = test(*other);
+                result = drop.card || r.won || ledger.seen.size() >= 8 ?
+                         std::min(first, second) : .5 * (first + second);
+                if (auto follow = reinforce(*guard, *other, first_stop); follow && !expired()) {
+                    auto after = line;
+                    guard->add(after);
+                    follow->add(after);
+                    ++work;
+                    const auto blocked = contact::project(after, obs, horizon);
+                    const double cost = guard->card->base_cost + follow->card->base_cost;
+                    const double joint = value(blocked, a.cost, cost);
+                    if (joint < result) {
+                        result = joint;
+                        known = true;
+                        e.future = std::min(e.future, .3 * race.progress(a, blocked));
+                    }
                 }
             }
             defended = std::min(defended, result);
@@ -143,7 +185,7 @@ struct Search {
                 auto answers = s1::initiative::answers(ledger, *drop.card, drop.card->stats,
                                                         drop.center, rate, drop.reveal);
                 spell = answers[1];
-                known = answers[0].card || spell.card;
+                known |= answers[0].card || spell.card;
                 if (answers[2].card && !expired())
                     defended = std::min(defended, test(answers[2]));
                 s1::initiative::meet_drop(spell, drop);

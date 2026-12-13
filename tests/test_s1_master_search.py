@@ -177,6 +177,35 @@ cr::Action decide(const cr::Observation& obs) {
     auto idle = test.evaluate(0);
     assert(test.counter(idle) < -1600. && idle.losing_race);
 
+    // The opponent has only one bank. Two individually playable
+    // guards may not both arrive before the wave hits.
+    Ledger defense_pair;
+    defense_pair.seen[Cannon.id] = 1;
+    defense_pair.seen[Knight.id] = 2;
+    defense_pair.plays = 6;
+    plans::Search defense_search{exposed, bare, defense_pair, field, pass,
+                                  plans::Timer::time_point::max(), {}, {}};
+    const contact::Intercept pull{&Cannon, {7.5, 21.5}, 1.25};
+    const contact::Intercept body{&Knight, {7.5, 21.5}, 1.25};
+    contact::Result hit_wave;
+    hit_wave.end = 9.6;
+    hit_wave.loss[0] = 900.;
+    hit_wave.first[0] = 5.;
+    const auto pair = defense_search.reinforce(pull, body, hit_wave);
+    assert(pair && pair->delay == 2.5 && pair->p.gap2(pull.p) >= 2.25);
+    assert(!defense_search.reinforce(pull, pull, hit_wave));
+    defense_pair.plays = 5;
+    assert(!defense_search.reinforce(pull, body, hit_wave));
+    defense_pair.plays = 6;
+    defense_pair.lower = defense_pair.upper = 3.;
+    defense_search.race.clock.elapsed = 60.;
+    assert(!defense_search.reinforce(pull, body, hit_wave));
+    defense_search.race.clock.elapsed = 239.;
+    const auto surge = defense_search.reinforce(pull, body, hit_wave);
+    assert(surge && surge->delay == 3.25);
+    hit_wave.first[0] = 2.;
+    assert(!defense_search.reinforce(pull, body, hit_wave));
+
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.
     const plans::Timeline early{119.}, late{239.};
