@@ -331,6 +331,28 @@ void check_exchange(const cr::Observation& obs) {
         assert(contact::project(towers,view,7,cast).loss[1] == 0.);
         assert(contact::project(towers,view,8,cast).loss[1] == Rage.ranked_crown_damage);
     }
+    {
+        auto lone = contact::body(&Knight.stats,{3.5,4.5},1600.,1600.,3.,true,false);
+        contact::Field position;
+        position.push_back(lone);
+        const auto early = contact::project(position,obs,20);
+        assert(early.early_material == 3.);
+        position[0].own = false;
+        assert(contact::project(position,obs,20).early_material == -3.);
+        contact::Result result;
+        result.end = 9.6;
+        result.loss[0] = 1200.;
+        result.early_material = 3.;
+        auto score = plans::Search::exchange_timing;
+        assert(score(result,3.) < score(result,1.5) && score(result,1.5) < 0.);
+        result.early[0] = result.loss[0];
+        assert(score(result,3.) > 0.);
+        result.survivors[1] = 3.;
+        assert(score(result,3.) == 0.);
+        result.loss[1] = 1500.;
+        result.destroyed[1] = 1;
+        assert(score(result,3.) == 0.);
+    }
     const auto lead_value = plans::Search::lead_value;
     assert(lead_value(0,3000.,3000.) == 0.);
     assert(lead_value(1,2000.,4000.) == -lead_value(-1,4000.,2000.));

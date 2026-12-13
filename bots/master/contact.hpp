@@ -642,6 +642,9 @@ struct Piece {
     double sight = 5.5;
     Point across{}, recoil{};
     double size = .5; // Collision radius in tiles.
+    double retained() const {
+        return worth * (.25 + .75 * std::min(1., hp / full));
+    }
     double reach(const Piece& b) const { return range + size + b.size; }
     // Pause the observed tower firing cycle without stopping a shot
     // already in flight. Mobile attackers can reacquire their target:
@@ -2262,6 +2265,7 @@ struct Result {
     bool woke[2]{};
     double king_cover = 0.;
     double early[2]{};
+    double early_material = 0.;
     struct Reward { double time, amount; bool own; };
     std::vector<Reward> rewards;
 
@@ -3148,6 +3152,14 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         for (const auto& echo : echoes)
             ghost_echoes(f,echo,until);
         echoes.clear();
+        // Snapshot material before another full pair of purchases.
+        // A defender may save the tower now and die much later across
+        // the river. Its presence on the next turn is still valuable.
+        if (step == 19) {
+            for (const auto& u : f)
+                if (!u.tower && u.hp > 0. && u.arrival <= until)
+                    out.early_material += (u.own ? 1. : -1.) * u.retained() * (u.building ? .42 : 1.);
+        }
         out.end = until;
         lead += fell[0] - fell[1];
         if (fell[0] >= 3 || fell[1] >= 3 || (sudden && fell[0] != fell[1])) {
@@ -3217,7 +3229,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             else
                 out.live[a.own] = std::min(out.live[a.own], a.hp);
         } else if (a.hp > 0 && a.arrival <= out.end) {
-            double retained = a.worth * (.25 + .75 * std::min(1., a.hp / a.full));
+            double retained = a.retained();
             out.survivors[a.own] += retained * (a.building ? .42 : 1.);
             // Beyond the horizon a surviving forward threat can still
             // draw a guard, even if its first projectile has not arrived.

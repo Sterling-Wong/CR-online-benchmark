@@ -165,6 +165,18 @@ struct Search {
         return 0.;
     }
 
+    // Give the next exchange more weight when income can fund a new
+    // response well inside the forecast. Keep the full price of both
+    // orders, crowns, and any already-exposed attack on our tower.
+    static double exchange_timing(const Result& r, double income) {
+        if (r.won || r.destroyed[0] || r.destroyed[1] || r.end < 6.)
+            return 0.;
+        const double material = r.survivors[1] - r.survivors[0];
+        const double late = r.loss[0] - r.early[0] - (r.loss[1] - r.early[1]);
+        const double change = 175. * (r.early_material-material) - late;
+        return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.);
+    }
+
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
         if (r.won || finish) return utility + 200. * foe - price(cost);
@@ -177,6 +189,10 @@ struct Search {
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
         double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
+        // A queued pair compares two issue times for the same card. A
+        // fixed checkpoint can straddle their arrivals and bias that race.
+        if (obs.pending_actions.empty())
+            result += exchange_timing(r,race.clock.earn(4.));
         if (obs.phase == "normal" && crown_lead) {
             const int next = crown_lead + r.destroyed[0] - r.destroyed[1];
             const double gain = lead_value(next,r.live[1],r.live[0])
