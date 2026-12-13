@@ -363,7 +363,9 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
 inline double utility(const Result& r, double enemy_budget, bool challenged = false) {
     if (r.won) {
         const double time = std::max(0., r.end - 2.);
-        return r.won * (30000. - 400. * r.end) / (1. + .07 * time * time);
+        // A distant forecast is less certain, but winning at the
+        // horizon still outranks taking a princess in regulation.
+        return r.won * (11500. + 18500. / (1. + .07 * time * time));
     }
     auto progress = [&](int side) { return std::min(2200., r.low[side]) - std::min(2200., r.nearest[side]); };
     double focus = .48 * (progress(0) - progress(1));

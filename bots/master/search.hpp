@@ -109,7 +109,17 @@ struct Search {
     }
 
     double value(const Result& r, double cost, double foe = 0.) const {
-        return contact::utility(r, ledger.estimate(), true) + 200. * foe - price(cost);
+        const double utility = contact::utility(r, ledger.estimate(), true);
+        if (r.won || finish) return utility + 200. * foe - price(cost);
+        // When the next crown decides the game, only the damage that
+        // advances the closest tower counts in full. Recompute the
+        // minimum after each forecast so switching lanes can still pay.
+        const auto race_gain = [&](int side) {
+            return r.low[side] - r.nearest[side] - r.progress[side];
+        };
+        const double focus = obs.phase == "overtime" ? .85 :
+            .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
+        return utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
     }
 
     // When both first responses have been seen, check if the second

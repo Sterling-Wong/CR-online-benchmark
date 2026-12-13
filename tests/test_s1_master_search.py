@@ -22,6 +22,16 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
+    contact::Result ending{};
+    ending.won = 1;
+    ending.end = 9.6;
+    const auto win = contact::utility(ending, 4.);
+    assert(win > 11000.);
+    ending.end = 2.;
+    assert(contact::utility(ending, 4.) > win);
+    ending.won = -1;
+    ending.end = 15.;
+    assert(contact::utility(ending, 4.) < -11000.);
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;
