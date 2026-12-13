@@ -216,6 +216,26 @@ cr::Action decide(const cr::Observation& obs) {
     auto idle = test.evaluate(0);
     assert(test.counter(idle) < -1600. && idle.losing_race);
 
+    // A projected reply spends just once and becomes unavailable for
+    // the next exchange. It never advances the real observation ledger.
+    plans::Sequence sequence{test};
+    auto path = sequence.begin(pass.front());
+    assert(path.enemy.contains(find(HogRider.id)) && path.opponent_paid == 0.);
+    sequence.advance(path, false);
+    assert(path.opponent_paid == 4. && path.enemy.now == 2.5 && path.reveal == 2.5);
+    assert(!path.enemy.contains(find(HogRider.id)));
+    assert(runner.plays == 5 && runner.seen.size() == 1);
+    const auto due = path.reveal;
+    sequence.advance(path, true);
+    sequence.advance(path, false);
+    assert(path.reveal >= due && path.opponent_paid == 4.);
+    assert(sequence.begin(pass.front()).enemy.contains(find(HogRider.id)));
+    runner.plays = 4;
+    auto unavailable = sequence.begin(pass.front());
+    sequence.advance(unavailable, false);
+    assert(unavailable.opponent_paid == 0. && unavailable.reveal == 2.5);
+    runner.plays = 5;
+
     // The opponent has only one bank. Two individually playable
     // guards may not both arrive before the wave hits.
     Ledger defense_pair;
@@ -440,7 +460,7 @@ class S1MasterSearchTests(unittest.TestCase):
             package.mkdir()
             for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp",
                            "initiative.hpp", "exchange.hpp", "contact.hpp", "spells.hpp", "profile.hpp",
-                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp", "campaign.hpp"):
+                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp", "sequence.hpp", "campaign.hpp"):
                 shutil.copyfile(PACKAGE / header, package / header)
             (package / "bot.cpp").write_text(PROBE)
             binary = Path(folder) / "bot"

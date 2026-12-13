@@ -1,5 +1,5 @@
 #pragma once
-#include "search.hpp"
+#include "sequence.hpp"
 
 namespace plans {
 
@@ -684,45 +684,10 @@ struct Campaign {
         return result;
     }
 
-    // Before seeing a card, stress the same opening against a fast
-    // ground push and an air push in the other lane. Only the response
-    // may depend on which threat actually appears.
-    bool defer_opening(const Option& a) const {
-        if (!a.card || obs.phase != "normal" || ledger.plays || ledger.recent.back() ||
-            !obs.entities.empty() || race.clock.elapsed >= 12. || race.bank + race.clock.earn(1.5) >= 10.)
-            return false;
-        const s1::Candidate start{a.action, a.card, a.stats, {a.p.x, a.p.y}, 0., a.cost};
-        const Point p{s1::lane_x(1 - detail::lane(a.p)), 17.5};
-        for (const auto* threat : {&HogRider, &Balloon}) {
-            const s1::beam::Reply push{threat, {p.x, p.y}};
-            const auto damage = [&](bool play) {
-                auto field = micro.initial;
-                if (play)
-                    micro.add(field, a);
-                contact::deploy(field, *threat, threat->stats, p, threat->base_cost, false, 0.);
-                const double paid = play ? a.cost : 0.;
-                const double budget = race.bank - paid + race.clock.earn(2.25);
-                if (auto guard = s1::beam::response_to(board, play ? &start : nullptr, push, budget)) {
-                    const double at = std::max(1.25, race.clock.ready(paid + guard->cost - race.bank));
-                    contact::deploy(field, *guard->card, *guard->stats, {guard->point.x, guard->point.y},
-                                    guard->cost, true, at);
-                }
-                return contact::project(std::move(field), obs, 50).loss[1];
-            };
-            const double exposed = damage(true);
-            if (exposed >= 500. && exposed >= damage(false) + 500.)
-                return true;
-        }
-        return false;
-    }
-
     cr::Action decide() {
         auto bids = micro.analyze();
-        const auto selected = choose(bids);
-        if (defer_opening(micro.options[selected])) {
-            mission = {};
-            return cr::wait();
-        }
+        const auto proposal = choose(bids);
+        const auto selected = mission.phase == Phase::free ? Sequence{micro}.choose(bids, proposal) : proposal;
         return micro.options[selected].action;
     }
 };
