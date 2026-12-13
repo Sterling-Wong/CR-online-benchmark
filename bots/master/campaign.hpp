@@ -89,6 +89,18 @@ struct Campaign {
             join = {t.x - inner, t.y - 1.};
             gap = 2.75;
             slack = 1.5;
+        } else if ((next == Miner.id || next == GoblinBarrel.id) &&
+                   a.card->kind == Kind::troop && a.stats->ranked_hitpoints.value_or(0) >= 1400 &&
+                   a.stats->range.value_or(0) <= 2000 && a.cost + b.cost <= 8.) {
+            // Land just after a durable front enters princess range.
+            // The Barrel has the longer flight, so launch it first.
+            kind = Phase::exploit;
+            join = {t.x - inner, t.y};
+            const double speed = std::max(.6,a.stats->move_speed.value_or(60) / 50.);
+            const double walk = std::max(0.,t.y - 7.5 - start.y) / speed;
+            const double travel = next == Miner.id ? 2.4 : 1. + std::sqrt(join.gap2({9.,3.})) / 8.;
+            gap = std::max(1.25, .25 * std::ceil(4. * (2.25 + walk - travel)));
+            slack = 1.;
         } else if (siege && fighter && b.cost <= 4.) {
             kind = Phase::protect;
             start = {x + inner, 14.5};
@@ -282,7 +294,9 @@ struct Campaign {
         bool ready = obs.tick >= mission.due;
         Point aim{x + inner, 13.5};
         if (mission.phase == Phase::exploit) {
-            if (id == Graveyard.id)
+            if (id == Miner.id || id == GoblinBarrel.id)
+                aim = {t.x - inner, t.y};
+            else if (id == Graveyard.id)
                 aim = {t.x - inner, t.y - 1.};
             else if (id == Earthquake.id)
                 aim = {x + inner*2., t.y - 2.};
@@ -354,7 +368,8 @@ struct Campaign {
                     const auto id = b.card->id;
                     const bool slow = runner(*anchor) && u.stats->move_speed.value_or(60) <= 60;
                     const double trigger = siege ? 0. : id == Freeze.id || id == Rage.id ? 18. :
-                                           id == Graveyard.id ? 15. : slow ? 11.5 : 13.;
+                                           id == Graveyard.id ? 15. : id == Miner.id ? 15.5 :
+                                           id == GoblinBarrel.id ? 13.5 : slow ? 11.5 : 13.;
                     const auto eta = std::max(0., (trigger - u.point.y) * 50. /
                                               std::max(30, u.stats->move_speed.value_or(60)));
                     double delay = std::max(.25 * std::ceil(eta * 4.), race.clock.ready(b.cost - race.bank));

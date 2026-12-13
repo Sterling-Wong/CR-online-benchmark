@@ -1180,6 +1180,13 @@ cr::Action decide(const cr::Observation& obs) {
     probe.race.bank = 10.;
     auto launch = campaign.compose(giant, yard, 0);
     assert(launch && !launch->first.time && launch->kind == plans::Phase::exploit);
+    const Held thrower{&GoblinBarrel, &GoblinBarrel.stats, 3., 0};
+    const Held dig{&Miner, &Miner.stats, 3., 2};
+    const auto toss = campaign.compose(giant, thrower, 0);
+    const auto tunnel = campaign.compose(giant, dig, 0);
+    assert(toss && tunnel && toss->second.time < tunnel->second.time);
+    assert(toss->second.p.y > 23. && toss->second.p.x < 9.);
+    assert(!campaign.compose(dig, thrower, 0));
     giant.slot = -1;
     assert(!campaign.compose(giant, yard, 0));
 
