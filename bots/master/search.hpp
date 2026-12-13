@@ -320,6 +320,21 @@ struct Search {
         return std::min(500.,.4*damage) * (4-since)/4.;
     }
 
+    // Two separate pushes can demand two different answers. Count
+    // only fresh pressure across the river, with a real second threat
+    // left after the defender has paid to stop one of them.
+    double fork(const Option& a, const Result& r) const {
+        if (a.p.y < 12.5 || (!runner(*a.card) && !s1::siege(a.card->id)) ||
+            waiting.loss[1] || waiting.exposed || r.loss[1] || r.exposed || r.won || waiting.won ||
+            race.bank-a.cost < 2. || crown_lead || obs.phase == "overtime") return 0.;
+        const int side = detail::lane(a.p);
+        const double fresh = r.flank_damage[side] - waiting.flank_damage[side];
+        const double retained = std::min(waiting.flank_damage[1-side],r.flank_damage[1-side]);
+        if (fresh < 350. || retained < 350.) return 0.;
+        const double funds = ledger.estimate()+race.clock.earn(2.5);
+        return std::min(650.,.65*std::min(fresh,retained)) * std::clamp((7.-funds)/3.,0.,1.);
+    }
+
     double intent(const Option& a, const Result& r) const {
         double extra = 0.;
         if (finish && same(*finish, a.action))
@@ -330,7 +345,7 @@ struct Search {
             extra += std::clamp(180. * a.priority,-450., 1150.);
         if (!a.card)
             return extra;
-        extra += rotation_window(a,r);
+        extra += rotation_window(a,r) + fork(a,r);
         const auto* threat = board.lanes[a.p.x >= 9.].threat;
         if (race.threat && race.their_order <= 1. && obs.phase == "overtime" &&
             a.cost >= 5. && a.p.y < 8. && !r.won) {

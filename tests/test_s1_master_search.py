@@ -879,6 +879,26 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
+    {
+        auto home = obs;
+        home.phase = "normal";
+        const Board state(home);
+        Ledger cash;
+        cash.upper = cash.lower = 2.;
+        plans::Search branch{state,home,cash,field,pass,plans::Timer::now(),{},{}};
+        branch.race.bank = 7.;
+        branch.crown_lead = 0;
+        const plans::Option hog{cr::wait(),&HogRider,&HogRider.stats,{3.5,14.5},4.,plans::Intent::rush,0.};
+        branch.waiting.flank_damage[1] = 750.;
+        auto two = branch.waiting;
+        two.flank_damage[0] = 1000.;
+        assert(branch.fork(hog,two)>300.);
+        cash.upper = cash.lower = 9.;
+        assert(branch.fork(hog,two)==0.);
+        cash.upper = cash.lower = 2.;
+        two.flank_damage[1] = 0.;
+        assert(branch.fork(hog,two)==0.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
