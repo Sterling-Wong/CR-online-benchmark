@@ -455,6 +455,11 @@ void check_exchange(const cr::Observation& obs) {
         assert(score(result,3.) == 0.);
         result.loss[1] = 1500.;
         result.destroyed[1] = 1;
+        result.first[1] = 4.;
+        assert(score(result,3.) == 0.);
+        result.first[1] = 6.5;
+        assert(score(result,3.) > 0.);
+        result.won = -1;
         assert(score(result,3.) == 0.);
     }
     const auto lead_value = plans::Search::lead_value;
