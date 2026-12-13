@@ -437,16 +437,19 @@ void check_exchange(const cr::Observation& obs) {
         auto hand = obs;
         for (auto& player : hand.players)
             player.hand = {Knight.id};
-        assert(!plans::Search::split_push(hand,position));
+        assert(!plans::Search::long_setup(hand,position));
         for (auto& player : hand.players)
             if (player.owner == hand.owner) player.hand.push_back(Golem.id);
-        assert(plans::Search::split_push(hand,position));
+        assert(plans::Search::long_setup(hand,position));
         auto march = position;
         march[0].spawn = contact::Spawn::halves;
-        assert(plans::Search::split_push(obs,march));
+        assert(plans::Search::long_setup(obs,march));
         march[0].own = false;
         for (auto& player : hand.players) player.hand = {Knight.id};
-        assert(!plans::Search::split_push(hand,march));
+        assert(!plans::Search::long_setup(hand,march));
+        for (auto& player : hand.players)
+            if (player.owner == hand.owner) player.hand = {Xbow.id};
+        assert(plans::Search::long_setup(hand,march));
         position[0].own = false;
         assert(contact::project(position,obs,20).early_material == -3.);
         contact::Result result;

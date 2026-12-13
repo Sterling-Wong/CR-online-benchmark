@@ -195,20 +195,21 @@ struct Search {
         return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.);
     }
 
-    // A ground tank that splits at the bridge may still be walking
-    // when the four-second snapshot is taken. Compare every line on
-    // the full exchange while it is available or marching.
-    static bool split_push(const cr::Observation& view, const Field& field) {
+    // The four-second snapshot can precede a siege building's first
+    // shot or a ground tank's split. Compare all deployments on the
+    // full exchange while those options are in hand or setting up.
+    static bool long_setup(const cr::Observation& view, const Field& field) {
         for (auto id : view.own_player().hand)
-            if (id == Golem.id || id == ElixirGolem.id) return true;
+            if (id == Golem.id || id == ElixirGolem.id || s1::siege(id)) return true;
         for (const auto& u : field)
             if (u.own && u.hp > 0. && (u.spawn == contact::Spawn::golemites ||
-                u.spawn == contact::Spawn::halves || u.spawn == contact::Spawn::blobs))
+                u.spawn == contact::Spawn::halves || u.spawn == contact::Spawn::blobs ||
+                (u.building && !u.tower && u.range >= 10. && u.ready > 0.)))
                 return true;
         return false;
     }
 
-    bool short_exchange = obs.pending_actions.empty() && !split_push(obs,initial);
+    bool short_exchange = obs.pending_actions.empty() && !long_setup(obs,initial);
 
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
