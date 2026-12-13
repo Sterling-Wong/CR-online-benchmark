@@ -576,6 +576,17 @@ void check_responses(const cr::Observation& obs) {
         assert(fork.flank_loss(keep,1)+350. < fork.flank_loss(spent,1));
         fork.race.bank = 3.;
         assert(fork.flank_loss(keep,1) >= 350.);
+        const beam::Reply hog{&HogRider,{14.5,17.5}};
+        const auto pull = beam::response_to(lane,nullptr,hog,4.);
+        assert(pull && pull->card->id == Cannon.id);
+        assert(!beam::response_to(lane,nullptr,hog,4.,pull->card));
+        defense.effective_cost = 4.;
+        defense.visible_card_id = defense.effective_card_id = MiniPekka.id;
+        view.placements[1] = defense;
+        view.hand_slots[1] = true;
+        assert(!beam::response_to(lane,nullptr,hog,3.,pull->card));
+        const auto backup = beam::response_to(lane,nullptr,hog,4.,pull->card);
+        assert(backup && backup->card->id == MiniPekka.id);
     }
 }
 
