@@ -106,9 +106,18 @@ struct Search {
         }
     }
 
+    // In accelerated play the next purchase is funded sooner.
+    // Keep four elixir at full value and price only the surplus by
+    // its refill time. Overflow is already lost if we hold.
+    static double spend(double cost, double bank, double income) {
+        const double overflow = std::clamp(bank + income - 10.,0.,cost);
+        const double surplus = std::max(0.,std::min(cost,bank - 4.) - overflow);
+        const double refill = std::clamp((2./2.8) / income,1./3.,1.);
+        return 235.*cost - 265.*overflow - 235.*(1.-refill)*surplus;
+    }
+
     double price(double cost) const {
-        const double overflow = std::max(0., race.bank + race.clock.earn(2.) - 10.);
-        return 235. * cost - 265. * std::min(overflow, cost);
+        return spend(cost,race.bank,race.clock.earn(2.));
     }
 
     // A crown advantage is secure only while our weakest remaining

@@ -22,6 +22,13 @@ using namespace s1;
 void init(int) {}
 
 void check_exchange(const cr::Observation& obs) {
+    const auto spend = plans::Search::spend;
+    assert(spend(3.,8.,2./2.8) == 705.);
+    assert(spend(3.,8.,4./2.8) == 352.5);
+    assert(spend(3.,4.,6./2.8) == 705.);
+    assert(spend(4.,7.,4./2.8)-spend(3.,7.,4./2.8) == 235.);
+    assert(spend(1.,10.,6./2.8) == -30.);
+    assert(spend(0.,10.,6./2.8) == 0.);
     const auto saves = plans::Search::saves_by_waiting;
     contact::Result early_block, late_block;
     early_block.loss[1] = 700.;
