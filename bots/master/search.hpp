@@ -127,6 +127,27 @@ struct Search {
         return lead;
     }();
 
+    // A small extra hit can leave an otherwise defensible tower in
+    // range of one known spell. Check only the open line: a hypothetical
+    // reply may already have consumed that spell or its elixir.
+    double exposed_finish(const Result& r) const {
+        if (r.won || r.destroyed[1] || r.nearest[1] > Rocket.ranked_crown_damage ||
+            r.low[1] <= r.nearest[1])
+            return 0.;
+        const double left = obs.remaining_ms.value_or(180000) * .001;
+        for (const auto& [id,last] : ledger.seen) {
+            const auto* c = find(id);
+            if (!c || ledger.plays-last < 4 || c->ranked_crown_damage < r.nearest[1] ||
+                c->ranked_crown_damage >= r.low[1])
+                continue;
+            const double funded = race.clock.ready(c->base_cost-ledger.lower);
+            const double arrival = s1::finish::arrival(*c,{3.5,25.5});
+            if (arrival + std::max(funded,r.end) < std::min(left,r.end+6.))
+                return obs.phase == "overtime" ? 2100. : 900.;
+        }
+        return 0.;
+    }
+
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
         if (r.won || finish) return utility + 200. * foe - price(cost);
@@ -147,7 +168,7 @@ struct Search {
             // clock premium for a crown just before regulation ends.
             result += gain - 1100. * (next - crown_lead);
         }
-        return result;
+        return result - (foe > 0. ? 0. : exposed_finish(r));
     }
 
     // When both first responses have been seen, check if the second

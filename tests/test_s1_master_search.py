@@ -21,7 +21,7 @@ using namespace s1;
 
 void init(int) {}
 
-cr::Action decide(const cr::Observation& obs) {
+void check_exchange(const cr::Observation& obs) {
     const auto recovered = plans::Search::recovered;
     assert(recovered(2000.,1200.,1250.) == 0.);
     assert(recovered(2000.,1200.,1700.) == 175.);
@@ -231,6 +231,9 @@ cr::Action decide(const cr::Observation& obs) {
     assert(lead_value(1,2000.,4000.) == -lead_value(-1,4000.,2000.));
     assert(lead_value(1,2000.,4000.) > lead_value(1,200.,4000.));
     assert(lead_value(0,3800.,200.) < lead_value(1,200.,3000.));
+}
+
+void check_contacts(const cr::Observation& obs) {
     {
         contact::Field allies;
         contact::deploy(allies,BattleHealer,BattleHealer.stats,{4.,8.},4.,true,0.);
@@ -580,6 +583,11 @@ cr::Action decide(const cr::Observation& obs) {
         const int target = choose(*shooter, field, 0.);
         assert(target >= 0 && field[target].entity == skeleton.entity_id);
     }
+}
+
+cr::Action decide(const cr::Observation& obs) {
+    check_exchange(obs);
+    check_contacts(obs);
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;
@@ -933,6 +941,28 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
+    {
+        auto duel = bare;
+        duel.phase = "overtime";
+        duel.remaining_ms = 55000;
+        const Board board(duel);
+        Ledger enemy;
+        enemy.seen[Fireball.id] = 1;
+        enemy.plays = 4;
+        plans::Search guard{board,duel,enemy,field,pass,plans::Timer::now(),{},{}};
+        contact::Result leak;
+        leak.low[1] = Fireball.ranked_crown_damage + 350.;
+        leak.nearest[1] = Fireball.ranked_crown_damage;
+        leak.end = 6.;
+        assert(guard.exposed_finish(leak) == 0.);
+        ++enemy.plays;
+        assert(guard.exposed_finish(leak) > 0.);
+        ++leak.nearest[1];
+        assert(guard.exposed_finish(leak) == 0.);
+        --leak.nearest[1];
+        duel.remaining_ms = 7000;
+        assert(guard.exposed_finish(leak) == 0.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
