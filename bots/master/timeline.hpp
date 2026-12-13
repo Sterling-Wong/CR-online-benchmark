@@ -69,6 +69,28 @@ struct Race {
                 their_order = time;
             }
         }
+        // When their building seeker is unavailable, an affordable
+        // fast melee unit can still break through the opposite bridge.
+        // Its actual damage and distraction are decided on the board.
+        if (threat && their_order <= 2.5) return;
+        double best = 0.;
+        for (const auto& [id,last] : m.seen) {
+            const auto* c = find(id);
+            if (!c || c->kind != Kind::troop || runner(*c) || m.plays-last < 4)
+                continue;
+            const auto& s = c->stats;
+            const double issue = clock.ready(c->base_cost-m.upper);
+            const bool charge = id == Prince.id || id == DarkPrince.id;
+            if (issue > 1.5 || s.range.value_or(0) > 2000 ||
+                (!charge && s.move_speed.value_or(0) < 90) || s.ranked_hitpoints.value_or(0) < 1200)
+                continue;
+            const double rate = s1::hit_rate(s) * s.count.value_or(1);
+            const double danger = (rate + (charge ? 250. : 0.)) / (1. + issue);
+            if (rate < 225. || danger <= best) continue;
+            best = danger;
+            threat = c;
+            their_order = issue;
+        }
     }
 
     // Earliest return of a known card. Unseen draws use a two-elixir

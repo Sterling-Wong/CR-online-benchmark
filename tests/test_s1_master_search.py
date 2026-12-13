@@ -737,6 +737,17 @@ cr::Action decide(const cr::Observation& obs) {
     assert(!plans::Race(bare,heavy).threat);
     assert(!plans::Race::can_reach(Golem,0.));
     assert(plans::Race::can_reach(GoblinGiant,0.));
+    Ledger dash;
+    dash.seen[RageBarbarian.id] = 1;
+    dash.seen[HogRider.id] = 2;
+    dash.plays = 4;
+    assert(!plans::Race(bare,dash).threat);
+    dash.plays = 5;
+    assert(plans::Race(bare,dash).threat == find(RageBarbarian.id));
+    dash.plays = 6;
+    assert(plans::Race(bare,dash).threat == find(HogRider.id));
+    dash.lower = dash.upper = 0.;
+    assert(plans::Race(bare,dash).their_order > 2.5);
     Ledger runner;
     runner.plays = 5;
     runner.seen[HogRider.id] = 1;
