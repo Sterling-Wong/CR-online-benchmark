@@ -1,0 +1,237 @@
+#pragma once
+#include "world.hpp"
+
+namespace strategy {
+
+enum class Goal { protect, pressure, counterpush, rotate, close };
+
+struct Agenda {
+    Goal goal;
+    int lane, roots, finalists, pairs;
+    std::vector<Request> tasks;
+};
+
+// Select the race, then ask for deployments. Every frame may reverse the
+// plan if the other lane breaks, a counter is revealed or a tower falls.
+inline Agenda allocate(const World& w, const ValueHead& v, bool finish, bool screen) {
+    const bool urgent = screen || v.deadline <= 6. || v.danger >= 1.5;
+    const bool backed = w.board.lanes[v.target].support >= 1.;
+    const bool cycle = !backed && v.opportunity < 1. && w.race.bank < 8.5 && v.access > .25;
+    Goal goal = finish ? Goal::close : urgent ? Goal::protect : backed ? Goal::counterpush :
+                cycle ? Goal::rotate : Goal::pressure;
+    const int lane = goal == Goal::protect ? v.flank : v.target;
+    const bool crowded = w.field.size() > 20;
+    Agenda a{goal, lane, crowded ? 12 : urgent ? 21 : 17, crowded ? 3 : 5,
+             crowded ? 2 : urgent ? 5 : 9, {}};
+    if (urgent) a.tasks.push_back({Task::defend, v.flank, 7});
+    if (w.board.lanes[1-v.flank].threat) a.tasks.push_back({Task::defend, 1-v.flank, 3});
+    if (cycle) a.tasks.push_back({Task::cycle, v.target, 3});
+    a.tasks.push_back({backed ? Task::counter : Task::attack, v.target, urgent ? 3 : 6});
+    a.tasks.push_back({Task::micro, lane, urgent ? 5 : 3});
+    a.tasks.push_back({Task::attack, 1-v.target, v.risk > .5 ? 4 : 2});
+    if (!urgent && !cycle) a.tasks.push_back({Task::cycle, 1-v.target, 2});
+    if (!urgent && w.board.lanes[v.flank].threat) a.tasks.push_back({Task::defend, v.flank, 3});
+    return a;
+}
+
+struct Line {
+    plans::Evaluation local;
+    double worth;
+    Plan next{};
+};
+
+struct Planner {
+    const World& w;
+    Plan& plan;
+    Timer::time_point stop;
+    const cr::Observation& o = w.obs;
+
+    // Compare a follow-up and stopping after the first order under the
+    // same opposition. The second order is shared until a reply is public.
+    void extend(Line& line, plans::Search& micro, const ValueHead& v, int& budget) const {
+        const auto& root = micro.options[line.local.index];
+        if (!root.card || line.local.open.won || line.local.losing_race || budget <= 0) return;
+        const int side = root.p.x >= 9.;
+        const auto& lane = w.board.lanes[side];
+        contact::Field start = w.field;
+        micro.add(start,root);
+        const auto guard = contact::intercept(start,line.local.open,micro.model,s1::beam::regen(w.board));
+        const int steps = 65;
+        const auto baseline = contact::project(start,o,steps);
+        ++micro.work;
+        if (baseline.won || micro.expired()) return;
+        double hold = v.future(baseline,root.cost,0.);
+        if (guard) {
+            auto defense = start;
+            guard->add(defense);
+            const auto stopped = contact::project(defense,o,steps);
+            ++micro.work;
+            hold = std::lerp(hold, std::min(hold, v.future(stopped, root.cost, guard->card->base_cost)),
+                             .8 - .4*v.risk);
+        }
+        // The preview enters the vacated slot only after a real card play.
+        // Its estimated position must be re-requested from a future mask.
+        std::vector<Option> later;
+        if (const auto* draw = w.race.preview; draw && draw->id != Mirror.id &&
+            draw->id != root.card->id && (plans::runner(*draw) || draw->kind == Kind::troop)) {
+            contact::Point p{s1::lane_x(side), plans::runner(*draw) ? 14.5 : 11.5};
+            if (s1::remote(draw->id) && lane.enemy && lane.enemy->position) {
+                auto aim = s1::position(o,*lane.enemy->position);
+                p = {aim.x,aim.y};
+            }
+            later.push_back({cr::wait(),draw,&draw->stats,p,double(draw->base_cost),Intent::support,0.});
+        }
+        for (const auto& a : micro.options) {
+            if (!a.card || plans::detail::slot_of(a) == plans::detail::slot_of(root) ||
+                a.card->id == root.card->id || (a.p.x >= 9.) != side ||
+                (a.card->kind == Kind::building && !s1::remote(a.card->id)) ||
+                std::ranges::any_of(later, [&](const Option& b) { return b.card == a.card; })) continue;
+            later.push_back(a);
+        }
+        double best = 0.;
+        int tried = 0;
+        for (const auto& b : later) {
+            if (budget <= 0 || tried == 3 || micro.expired()) break;
+            const double paid = root.cost + b.cost;
+            const double at = std::max(1.25, w.race.clock.ready(paid-w.race.bank));
+            if (at > 5. || (w.remaining < at + 1. && w.lead != 0)) continue;
+            --budget;
+            ++tried;
+            auto next = start;
+            micro.add(next,b,at);
+            const auto open = contact::project(next,o,steps);
+            ++micro.work;
+            if (open.won < 0 || open.destroyed[1] > baseline.destroyed[1]) continue;
+            double future = v.future(open,paid,0.);
+            // A new attack can elicit a different defense. Compare the
+            // strongest available interception with refusing the exchange.
+            auto reply = contact::intercept(next,open,micro.model,s1::beam::regen(w.board));
+            if (!reply) reply = guard;
+            if (reply) {
+                if (micro.expired()) break;
+                reply->add(next);
+                const auto stopped = contact::project(next,o,steps);
+                ++micro.work;
+                if (stopped.won < 0) continue;
+                future = std::lerp(future, std::min(future,v.future(stopped,paid,reply->card->base_cost)),
+                                   .8 - .4*v.risk);
+            }
+            const double debt = std::max(0., v.reserve + paid - w.race.bank - w.race.clock.earn(at+1.));
+            const double gain = future - hold - 100.*at - 180.*debt;
+            if (gain <= best || gain < 160.) continue;
+            best = gain;
+            const int due = o.tick + int(std::round(20.*at));
+            line.next = {b.intent == Intent::guard ? Task::defend : Task::attack,side,
+                         due,due+45,w.lead,w.enemy.plays,b.card->id,b.cost};
+        }
+        line.worth += std::min(680., .32 * best);
+    }
+
+    double strategic(const plans::Evaluation& e, const Option& a, const ValueHead& v,
+                     const Agenda& agenda, const contact::Result& idle) const {
+        const auto& r = e.open;
+        double value = e.score;
+        // A building unable to hit a free-targeting flyer is not a
+        // reliable interception. Do not spend it solely on the predicted lure.
+        if (a.card && a.card->kind == Kind::building && !s1::siege(a.card->id) &&
+            !s1::remote(a.card->id) && !a.stats->targets_air.value_or(false) && w.race.bank < 9. &&
+            std::ranges::any_of(w.board.lanes, [](const auto& l){return l.threat;}) &&
+            std::ranges::none_of(w.board.lanes, [](const auto& l){
+                return l.threat && (!l.threat->flying ||
+                       (l.threat->stats && l.threat->stats->buildings_only.value_or(false)));
+            })) return -1.e8;
+        if (r.won) return value;
+        const bool covered = r.loss[1]+100. < idle.loss[1] || r.destroyed[1]<idle.destroyed[1];
+        const int side = a.p.x >= 9.;
+        const bool forward = a.card && (plans::runner(*a.card) || a.intent == Intent::siege);
+        const double free = w.race.bank + w.race.clock.earn(1.5) - a.cost;
+        if (agenda.goal == Goal::protect)
+            value += .42*(idle.loss[1]-r.loss[1]) + 1100.*(idle.destroyed[1]-r.destroyed[1]);
+        if (a.card && !covered && a.intent != Intent::guard) {
+            const double debt = std::max(0.,v.reserve-free);
+            value -= 180.*(1.-v.risk)*debt;
+            if (forward && side == v.target)
+                value += 65. * std::clamp(v.opportunity,-2.,3.) + 120.*v.risk;
+            // Prefer taking the window immediately over cycling into
+            // exactly the same attack when a cheap defense stays funded.
+            if ((agenda.goal == Goal::pressure || agenda.goal == Goal::rotate) && forward && side == v.target &&
+                a.p.y >= 13. && free >= 2.5 && r.loss[0] > idle.loss[0] + 150.)
+                value += std::min(450., .24*(r.loss[0] - idle.loss[0]));
+            if (agenda.goal == Goal::counterpush && side == v.target && a.p.y >= 11.)
+                value += 100.;
+            if (agenda.goal == Goal::rotate && a.cost <= 2. && w.race.preview == v.win_card)
+                value += 190.;
+            if (v.win_card && v.access < 5. && a.card != v.win_card) {
+                const double delay = w.race.return_time(*v.win_card,a) - v.access;
+                value -= 65.*std::clamp(delay,0.,4.);
+            }
+        }
+        if (plan.next && !covered) {
+            if (a.card && a.card->id == plan.next && side == plan.lane && o.tick >= plan.due)
+                value += 265.;
+            else if (o.tick < plan.due && a.cost + plan.cost >
+                     w.race.bank + w.race.clock.earn(.05*(plan.due-o.tick)))
+                value -= 330.;
+        }
+        return value;
+    }
+
+    cr::Action decide(s1::Screen& screen, const contact::History& history) {
+        if (w.race.bank < 1.) return cr::wait();
+        if (!o.pending_actions.empty()) {
+            auto save = contact::in_transit(o,history,w.enemy.estimate());
+            if (!std::holds_alternative<cr::Wait>(save)) plan = {};
+            return save;
+        }
+        const auto idle = contact::project(w.field,o,plans::Search::horizon);
+        const ValueHead v(w,idle);
+        if (!plan.live(w,v)) plan = {};
+        const auto tactical = s1::candidates(w.board,w.enemy);
+        auto finish = s1::finish::choose(w.board,w.enemy,tactical,history);
+        if (o.phase == "normal" && w.remaining <= 6.) {
+            const auto chase = s1::forecast::last_chance(w.board,tactical);
+            if (!std::holds_alternative<cr::Wait>(chase)) finish = chase;
+        }
+        if (!tactical.empty() && tactical.front().score >= 90.) finish = tactical.front().action;
+        const auto block = screen.block(w.board);
+        const auto agenda = allocate(w,v,finish.has_value(),block.has_value());
+        auto requests = agenda.tasks;
+        if (plan.next) requests.insert(requests.begin(),{plan.task,plan.lane,2});
+        const auto options = generate(w.board,w.field,tactical,requests,block,finish,plan.next,plan.lane);
+        if (options.size() <= 1) return cr::wait();
+        plans::Search micro{w.board,o,w.enemy,w.field,options,stop,block,finish};
+        std::vector<Line> lines;
+        for (int i=0; i<int(options.size()) && i<=agenda.roots; ++i) {
+            if (i>1 && (micro.expired() || micro.work >= 58)) break;
+            auto e = micro.evaluate(i);
+            if (!i) micro.idle = e.score;
+            lines.push_back({e,strategic(e,options[i],v,agenda,idle)});
+        }
+        auto better = [](const Line& a,const Line& b) { return a.worth > b.worth; };
+        std::ranges::stable_sort(lines,better);
+        // Keep waiting as a reference in every attack race.
+        const int count = std::min(agenda.finalists,int(lines.size()));
+        auto wait = std::ranges::find_if(lines,[](const Line& l){return !l.local.index;});
+        if (wait >= lines.begin()+count) std::iter_swap(wait,lines.begin()+count-1);
+        if (w.race.threat && w.race.their_order <= 2.5) {
+            std::vector<double> danger;
+            for (int i=0; i<count && !micro.expired(); ++i)
+                danger.push_back(micro.counter(lines[i].local));
+            if (int(danger.size()) == count)
+                for (int i=0; i<count; ++i) lines[i].worth += (1.25-.5*v.risk)*danger[i];
+        }
+        if (!micro.expired()) {
+            auto& hold = *std::ranges::find_if(lines,[](const Line& l){return !l.local.index;});
+            hold.worth += micro.bank_for_defense();
+        }
+        int budget = agenda.pairs;
+        for (int i=0; i<count && budget>0 && !micro.expired(); ++i)
+            extend(lines[i],micro,v,budget);
+        const auto& winner = *std::max_element(lines.begin(),lines.begin()+count,
+            [](const Line& a,const Line& b){return a.worth<b.worth;});
+        const auto& selected = options[winner.local.index];
+        if (winner.local.index) plan = winner.next;
+        return selected.action;
+    }
+};
+} // namespace strategy

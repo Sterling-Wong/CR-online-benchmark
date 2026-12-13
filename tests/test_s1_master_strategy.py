@@ -1,0 +1,80 @@
+"""Verify strategic control of candidate requests, work allocation and replanning."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tests import test_s1_cpp_anchors as anchors
+
+
+PROBE = r'''
+#include "strategy.hpp"
+#include <cassert>
+using namespace strategy;
+
+void init(int) {}
+
+cr::Action decide(const cr::Observation& o) {
+    s1::Ledger ledger;
+    ledger.update(o);
+    const World w(o,ledger,{});
+    const auto idle = contact::project(w.field,o,48);
+    const ValueHead v(w,idle);
+    auto normal = allocate(w,v,false,false);
+    if (o.entities.empty()) {
+        // No short-list from the legacy tactics module. Different requests
+        // must still produce different first moves from the legal mask.
+        auto first = [&](int lane) {
+            auto choices = generate(w.board,w.field,{},{{Task::attack,lane,2}},{},{},0,0);
+            assert(choices.size() >= 2 && choices[0].intent == Intent::wait);
+            assert(choices[1].card && choices[1].card->id == HogRider.id);
+            assert((choices[1].p.x >= 9.) == lane);
+            return choices[1].action;
+        };
+        assert(!plans::same(first(0),first(1)));
+        assert(normal.goal == Goal::pressure);
+        assert(allocate(w,v,true,false).goal == Goal::close);
+        auto defend = allocate(w,v,false,true);
+        assert(defend.goal == Goal::protect && defend.tasks[0].task == Task::defend);
+        assert(defend.roots > normal.roots && defend.pairs < normal.pairs);
+        Plan follow{Task::attack,0,o.tick+25,o.tick+60,w.lead,ledger.plays,HogRider.id,4.};
+        assert(follow.live(w,v));
+        follow.lead++;
+        assert(!follow.live(w,v));
+        follow.lead--;
+        follow.expires = o.tick-1;
+        assert(!follow.live(w,v));
+    } else {
+        assert(normal.goal == Goal::protect && normal.lane == 1);
+        Plan follow{Task::attack,0,o.tick+25,o.tick+60,w.lead,ledger.plays-1,HogRider.id,4.};
+        assert(!follow.live(w,v));
+    }
+    return cr::wait();
+}
+'''
+
+
+@unittest.skipUnless(anchors.DOCKER or shutil.which("g++"), "requires g++ or CR_TEST_DOCKER=1")
+class S1MasterStrategyTests(unittest.TestCase):
+    def test_requests_and_replanning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            package = Path(folder) / "probe"
+            package.mkdir()
+            for header in (anchors.ROOT / "bots/master").glob("*.hpp"):
+                shutil.copyfile(header, package / header.name)
+            (package / "bot.cpp").write_text(PROBE)
+            binary = Path(folder) / "strategy"
+            command = [sys.executable, "workspace/cpp/build.py", str(package), "--output", str(binary)]
+            if not anchors.DOCKER:
+                command.append("--local")
+            subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=90)
+            self.binaries = {"strategy": binary}
+            for seat in (0, 1):
+                source = anchors.visible(seat, elixir=9.)
+                anchors.placement(source, seat, 0, 26000021, 4, [(3, 14), (14, 14)])
+                attack = dict(source, entities=[anchors.unit(seat, False, 51, "HogRider", 14500, 10200, 2711)])
+                result = anchors.S1CppAnchorTests.observe(self, "strategy", seat, source, attack)
+                self.assertEqual(result, [{"kind": "wait"}] * 2)

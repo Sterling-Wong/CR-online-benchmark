@@ -349,7 +349,7 @@ inline double first_strike(std::string_view n) {
         return .75;
     return .5;
 }
-enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler };
+enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, drill };
 // Speeds in tiles per second. Restrict flight tracking to ordinary
 // targeted attacks whose projectiles identify a single source type.
 struct Missile {
@@ -416,6 +416,7 @@ struct Piece {
     bool rider = false, split = false, zap = false;
     double windup = -1.;
     Spawn spawn = Spawn::none;
+    double birth = 1e6;
     bool frost = false, ice = false, reflect = false, heals = false;
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
@@ -703,6 +704,31 @@ inline void shield(Piece& a, double health) {
     a.full += health;
 }
 
+// CRForge 81c05ce30c02180c3a03234ce6f77a3ea40e15cd, CharacterEntity.java
+// and CharacterSpawns.java. The first production tick overlaps deployment.
+inline void production(Piece& unit, double since) {
+    unit.damage = unit.speed = 0.;
+    unit.decay = unit.full / 10.;
+    unit.size = .5;
+    unit.spawn = Spawn::drill;
+    unit.birth = unit.arrival + 1.95 - since;
+    while (unit.birth <= 1.e-6)
+        unit.birth += 3.;
+}
+
+inline void produce(Field& f, Piece& parent, double until) {
+    if (f.size() >= 54)
+        return;
+    Point p = parent.p;
+    p.y += parent.own ? 1. : -1.;
+    parent.birth += 3.;
+    const double hp = Goblins.stats.ranked_hitpoints.value_or(323);
+    auto child = body(&Goblins.stats, p, hp, hp, .6, parent.own, false);
+    child.windup = first_strike("Goblin");
+    child.arrival = child.ready = until;
+    f.push_back(child);
+}
+
 // Add descendants only after simultaneous hits have resolved. They may be
 // targeted on the next step and pay their own deployment delay.
 inline void release(Field& f, const Piece dead, double now) {
@@ -749,6 +775,12 @@ inline void release(Field& f, const Piece dead, double now) {
         name = "ElixirGolem2";
         hp = 1218.;
         break;
+    case Spawn::drill:
+        s = &Goblins.stats;
+        spread = .5;
+        delay = .5;
+        value = .6;
+        break;
     case Spawn::brawler:
         name = "GoblinBrawler";
         hp = 1791.;
@@ -769,6 +801,8 @@ inline void release(Field& f, const Piece dead, double now) {
         }
         auto child = body(s, p, hp, hp, value, dead.own, false);
         secondary(child, name);
+        if (dead.spawn == Spawn::drill)
+            child.windup = first_strike("Goblin");
         child.arrival = now;
         child.ready = now + delay;
         f.push_back(child);
@@ -1124,12 +1158,20 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
-        if (e.name == "BarrelGoblin")
+        if (e.name == "BarrelGoblin" || e.name == "Goblin")
             a.windup = first_strike(e.name);
         a.entity = e.entity_id;
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
         secondary(a, e.name);
+        if (e.name == "GoblinDrill")
+            production(a, prev.age(e, o.tick));
+        if (e.name == "GoblinDrill_EV1") {
+            // Resurfacing is not a new drill. Do not replay emergence hits.
+            a.damage = a.speed = 0.;
+            a.decay = a.full / 10.;
+            a.size = .5;
+        }
         if (e.name.starts_with("AngryBarbarian_EV1")) {
             a.spear = std::max(0., 5. - .05 * (o.tick - prev.last_shot(o, e, p)));
             a.windup = e.name == "AngryBarbarian_EV1_2" ? .5 : .55;
@@ -1150,8 +1192,12 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                         a.run = std::min(a.charge, prev.run_up(e, p, o.tick));
         }
         shield(a, e.shield.value_or(0));
-        if (e.deployment_runtime)
-            a.ready = e.deployment_runtime->remaining_native_ms.value_or(0) * .001;
+        if (e.deployment_runtime) {
+            const auto& clock = *e.deployment_runtime;
+            a.ready = clock.remaining_wall_ms.value_or(clock.remaining_native_ms.value_or(0)) * .001;
+            if (a.spawn == Spawn::drill && clock.remaining_native_ms.value_or(0) > 0)
+                a.birth = a.ready + .95;
+        }
         if (e.name == "DarkPrinceHero_Mount" && !e.hitpoints && prev.speed(e, p, o.tick) <= .01)
             a.ready = std::max(a.ready, 1. - prev.age(e, o.tick));
         if (e.name == "MusketeerTurret" && a.hp == a.full)
@@ -1328,10 +1374,26 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     }
     if (id == Graveyard.id)
         return grave(f, p, own, -1. - start);
-    const bool remote = id == GoblinDrill.id;
-    const Stats& stats = remote ? Goblins.stats : s;
+    if (id == GoblinDrill.id) {
+        // Underground travel has no targetable body. Use the observed
+        // building as soon as it appears, including evolved resurfacings.
+        const double hp = GoblinDrill.stats.ranked_hitpoints.value_or(2098);
+        auto a = body(&GoblinDrill.stats, p, hp, hp, cost, own, true);
+        // CRForge 81c05ce30c02180c3a03234ce6f77a3ea40e15cd, Displacement.java,
+        // CharacterSpawns.java and HitPoints.java. Straight travel ignores
+        // detours. The final movement budget reaches the deployment point.
+        const Point king{9., own ? 3. : 29.};
+        const double ticks = std::max(0., std::ceil(std::sqrt(king.gap2(p)) / .3) - 1.);
+        a.arrival = start + 1. + .05 * ticks;
+        a.ready = a.arrival + 1.;
+        a.hp -= std::floor(hp / 200.);
+        production(a, 0.);
+        f.push_back(a);
+        return;
+    }
+    const Stats& stats = s;
     const bool gang = id == GoblinGang.id, rascals = id == Rascals.id;
-    const int count = remote ? 3 : gang ? 6 : rascals ? 3 : std::clamp(stats.count.value_or(1), 1, 15);
+    const int count = gang ? 6 : rascals ? 3 : std::clamp(stats.count.value_or(1), 1, 15);
     const double hp = stats.ranked_hitpoints.value_or(400);
     for (int i = 0; i < count; ++i) {
         Point q = p;
@@ -1339,7 +1401,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
             q.y += (i / 3) * .65 * (own ? -1 : 1);
         }
-        auto a = body(&stats, q, hp, hp, cost / count, own, !remote && card.kind == Kind::building);
+        auto a = body(&stats, q, hp, hp, cost / count, own, card.kind == Kind::building);
         if (gang && i >= 3)
             a = body(&SpearGoblins.stats, q, 212., 212., cost / count, own, false);
         if (rascals && i > 0) {
@@ -1361,9 +1423,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         if (id == SkeletonWarriors.id)
             shield(a, 409.);
         a.arrival = start + 1.;
-        a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id || id == Golem.id) ? 3. : 1.);
-        if (remote)
-            a.ready = a.arrival = start + 2.6;
+        a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id) ? 3.5 : id == Golem.id ? 3. : 1.);
         if (id == Miner.id)
             a.ready = a.arrival = start + 2.4;
         if (id == ZapMachine.id)
@@ -1459,6 +1519,20 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         strike(k, 491.);
                 }
             }
+            if (a.spawn == Spawn::drill && a.arrival > now + 1.e-6 &&
+                a.arrival <= until + 1.e-6 && a.hp > 0.)
+                for (int k = 0; k < int(f.size()); ++k) {
+                    const auto& u = f[k];
+                    if (u.own == a.own || u.air || u.hp <= 0. || u.arrival > until)
+                        continue;
+                    // AreaEffectEntity.java uses a square footprint for buildings.
+                    const double pad = u.building ? u.size : 0.;
+                    const double dx = std::max(0., std::abs(a.p.x - u.p.x) - pad);
+                    const double dy = std::max(0., std::abs(a.p.y - u.p.y) - pad);
+                    const double radius = u.building ? 2. : 2. + u.size;
+                    if (dx * dx + dy * dy < radius * radius)
+                        strike(k, u.tower ? 32. : 135.);
+                }
             if (a.destination >= 0 && until >= a.flight) {
                 const auto& victim = f[a.destination];
                 if (victim.hp > 0.) {
@@ -1948,6 +2022,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
             if (a.hp <= 0. && a.spawn != Spawn::none)
                 release(f, a, until);
+            else if (a.hp > 0. && until + 1.e-6 >= a.birth)
+                produce(f, a, until);
         }
         out.end = until;
         lead += fell[0] - fell[1];
