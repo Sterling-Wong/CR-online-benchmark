@@ -113,6 +113,20 @@ void check_exchange(const cr::Observation& obs) {
         f[0].shield = 0.;
         assert(contact::project(f,obs,2).survivors[!own] > 0.);
     }
+    for (bool own : {true,false}) {
+        contact::Field f;
+        const auto* evo = find_stats(GoblinBarrel.id,1);
+        contact::deploy(f,GoblinBarrel,*evo,{3.5,own ? 25.5 : 6.5},3.,own,0.);
+        assert(f.size() == 6);
+        for (int i = 0; i < 3; ++i) {
+            assert(f[i].hp == 323. && f[i].damage == 200. && f[i].p.x < 9.);
+            assert(f[i+3].hp == 130. && f[i+3].damage == 106. && f[i+3].p.x > 9.);
+            assert(f[i+3].own == own && f[i+3].arrival == f[i].arrival);
+        }
+        f.clear();
+        contact::deploy(f,GoblinBarrel,GoblinBarrel.stats,{3.5,25.5},3.,own,0.);
+        assert(f.size() == 3);
+    }
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));

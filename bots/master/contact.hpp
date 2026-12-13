@@ -1649,17 +1649,18 @@ inline std::array<Point, 3> barrel_group(const Field& f, Point center, bool own)
     return group;
 }
 
-inline void barrel(Field& f, Point center, bool own, double at) {
+inline void barrel(Field& f, Point center, bool own, double at, bool decoy = false) {
     if (own) {
         const double flight = std::sqrt(center.gap2({9., 3.})) / 8.;
         f.notice(GoblinBarrel, center, at - flight + .25, at);
     }
     const auto& s = Goblins.stats;
-    double hp = s.ranked_hitpoints.value_or(323);
+    const double hp = decoy ? 130. : s.ranked_hitpoints.value_or(323);
     for (Point p : barrel_group(f, center, own)) {
         p.x = std::clamp(p.x, .25, 17.75);
         p.y = std::clamp(p.y, .25, 31.75);
-        auto a = body(&s, p, hp, hp, .6, own, false);
+        auto a = body(&s, p, hp, hp, decoy ? .25 : .6, own, false);
+        if (decoy) secondary(a,"GoblinDummy");
         a.arrival = at;
         a.ready = at + 1.1;
         a.windup = first_strike("BarrelGoblin");
@@ -1769,8 +1770,9 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             grave(f, p, own, prev.age(e, o.tick) + .25);
             continue;
         }
+        const bool decoy = e.name == "GoblinBarrelSpell_EV1_Decoy";
         if (e.entity_kind != "projectile" ||
-            (e.name != "GoblinBarrelSpell" && e.name != "GoblinBarrelSpell_EV1"))
+            (!decoy && e.name != "GoblinBarrelSpell" && e.name != "GoblinBarrelSpell_EV1"))
             continue;
         const Point start{9., own ? 3. : 29.};
         const double dy = p.y - start.y;
@@ -1798,7 +1800,7 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             if (q.gap2(aim) < 6.25)
                 aim = q;
         }
-        barrel(f, aim, own, std::max(.05, std::sqrt(p.gap2(aim)) / 8. + .1));
+        barrel(f, aim, own, std::max(.05, std::sqrt(p.gap2(aim)) / 8. + .1),decoy);
     }
 }
 
@@ -2341,7 +2343,12 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     const auto id = card.id;
     if (id == GoblinBarrel.id) {
         Point origin{9., own ? 3. : 29.};
-        return barrel(f, p, own, start + 1. + std::sqrt(origin.gap2(p)) / 8.);
+        // MirroredExtraSpell reflects the second landing across the arena.
+        const double at = start + 1. + std::sqrt(origin.gap2(p)) / 8.;
+        barrel(f,p,own,at);
+        if (&s == find_stats(id,1))
+            barrel(f,{18.-p.x,p.y},own,at,true);
+        return;
     }
     if (id == Graveyard.id)
         return grave(f, p, own, -1. - start);
