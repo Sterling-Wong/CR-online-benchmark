@@ -1,5 +1,5 @@
 #pragma once
-#include "sequence.hpp"
+#include "search.hpp"
 
 namespace plans {
 
@@ -192,6 +192,8 @@ struct Campaign {
             if (auto other = contact::intercept(f, r, micro.model, rate, guard->card))
                 check(*other);
         }
+        if (auto previous = micro.replay_guard(a.hand.card,a.p,a.time); previous.card)
+            check(previous);
         const auto& drop = f.drops[r.objective.x >= 9.];
         if (drop.card) {
             auto spell = s1::initiative::answers(ledger, *drop.card, drop.card->stats,
@@ -686,8 +688,7 @@ struct Campaign {
 
     cr::Action decide() {
         auto bids = micro.analyze();
-        const auto proposal = choose(bids);
-        const auto selected = mission.phase == Phase::free ? Sequence{micro}.choose(bids, proposal) : proposal;
+        const auto selected = choose(bids);
         return micro.options[selected].action;
     }
 };

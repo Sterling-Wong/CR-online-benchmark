@@ -216,35 +216,6 @@ cr::Action decide(const cr::Observation& obs) {
     auto idle = test.evaluate(0);
     assert(test.counter(idle) < -1600. && idle.losing_race);
 
-    // A projected reply spends just once and becomes unavailable for
-    // the next exchange. It never advances the real observation ledger.
-    plans::Sequence sequence{test};
-    auto path = sequence.begin(pass.front());
-    assert(path.enemy.contains(find(HogRider.id)) && path.opponent_paid == 0.);
-    sequence.advance(path, false);
-    assert(path.opponent_paid == 4. && path.enemy.now == 2.5 && path.reveal == 2.5);
-    assert(!path.enemy.contains(find(HogRider.id)));
-    assert(runner.plays == 5 && runner.seen.size() == 1);
-    const auto due = path.reveal;
-    sequence.advance(path, true);
-    sequence.advance(path, false);
-    assert(path.reveal >= due && path.opponent_paid == 4.);
-    assert(sequence.begin(pass.front()).enemy.contains(find(HogRider.id)));
-    runner.plays = 4;
-    auto unavailable = sequence.begin(pass.front());
-    sequence.advance(unavailable, false);
-    assert(unavailable.opponent_paid == 0. && unavailable.reveal == 2.5);
-    runner.plays = 5;
-
-    // A cell that wins only after predicting both follow-ups should
-    // not replace the original placement.
-    using Placement = plans::Sequence::Placement;
-    const Placement base_cell{100., -50., 100.};
-    assert((Placement{120., -60., 500.}.viable(base_cell)));
-    assert((!Placement{-200., -60., 500.}.viable(base_cell)));
-    assert((!Placement{120., -300., 500.}.viable(base_cell)));
-    assert((!Placement{120., -60., 200.}.viable(base_cell)));
-
     // The opponent has only one bank. Two individually playable
     // guards may not both arrive before the wave hits.
     Ledger defense_pair;
@@ -407,6 +378,42 @@ cr::Action decide(const cr::Observation& obs) {
     bank.update(trace);
     assert(bank.assault.core == HogRider.id && bank.assault.side == 0);
     assert(bank.assault.answer == Cannon.id && bank.plays == 1);
+    // A hidden landing may supply geometry later, but can never pay twice.
+    auto withheld = payment;
+    withheld.event_type = "action_executed";
+    withheld.card_id = Fireball.id;
+    withheld.data = cr::Json::parse(R"({"native_event_id":"drop.2"})");
+    withheld.position.reset();
+    auto posted = withheld;
+    posted.position = cr::Point{4500, obs.own_y(19500)};
+    posted.seq = 3;
+    posted.event_type = "action_position_revealed";
+    posted.tick = attack.tick + 85;
+    auto hidden = trace;
+    hidden.events = {attack,withheld};
+    Ledger memory;
+    memory.update(hidden);
+    assert(memory.plays == 1 && memory.matchups.history.empty());
+    hidden.events = {posted};
+    memory.update(hidden);
+    posted.seq++;
+    hidden.events = {posted};
+    memory.update(hidden);
+    assert(memory.plays == 1 && memory.matchups.history.at(HogRider.id).size() == 1);
+    assert(memory.matchups.history.at(HogRider.id).front().lag == 25);
+    assert(bank.matchups.history.at(HogRider.id).size() == 1);
+    auto replay = [&] { return probe.replay_guard(&HogRider,{14.5,14.5}); };
+    assert(!replay().card);
+    const double before = bank.upper;
+    bank.plays = 5;
+    bank.upper = 6.;
+    assert(replay().card == find(Cannon.id) && replay().at.x == 10.5 && replay().delay == 1.25);
+    assert(!probe.replay_guard(&Giant,{3.5,14.5}).card);
+    assert(!probe.replay_guard(&HogRider,{3.5,5.5}).card);
+    bank.upper = 0.;
+    assert(!replay().card);
+    bank.plays = 1;
+    bank.upper = before;
     using Stage = plans::Campaign::Stage;
     assert(campaign.stage() == Stage::recover);
     trace.entities[0].name = "HogRider";
@@ -469,7 +476,7 @@ class S1MasterSearchTests(unittest.TestCase):
             package.mkdir()
             for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp",
                            "initiative.hpp", "exchange.hpp", "contact.hpp", "spells.hpp", "profile.hpp",
-                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp", "sequence.hpp", "campaign.hpp"):
+                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp", "campaign.hpp"):
                 shutil.copyfile(PACKAGE / header, package / header)
             (package / "bot.cpp").write_text(PROBE)
             binary = Path(folder) / "bot"

@@ -1322,7 +1322,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
 
 // Damage and movement use the same pre-step snapshot. Time is quantized
 // only when an event is applied, never added to every attack interval.
-inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}, Field* end_field = nullptr) {
+inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}) {
     constexpr double dt = .2;
     Result out;
     if (cast.card)
@@ -1983,8 +1983,6 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             out.pressure[a.own] += retained * std::clamp((depth - 12.) / 9., 0., 1.);
         }
     }
-    if (end_field)
-        *end_field = std::move(f);
     return out;
 }
 } // namespace contact

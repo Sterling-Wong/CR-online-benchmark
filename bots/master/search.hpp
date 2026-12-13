@@ -1,5 +1,6 @@
 #pragma once
 #include "timeline.hpp"
+#include <ranges>
 #include "initiative.hpp"
 #include "finish.hpp"
 #include "screen.hpp"
@@ -103,6 +104,26 @@ struct Search {
         return contact::utility(r, ledger.estimate(), true) + 200. * foe - price(cost);
     }
 
+    // Transfer an observed response to the proposed lane only if the
+    // same card can actually be issued again within the response window.
+    s1::initiative::Reply replay_guard(const Card* core, Point p, double start = 0.) const {
+        if (!core || p.y < 12. || std::abs(p.x-9.) < 1.75)
+            return {};
+        auto found = ledger.matchups.history.find(core->id);
+        if (found == ledger.matchups.history.end())
+            return {};
+        for (const auto& a : std::views::reverse(found->second)) {
+            if (ledger.out_of_cycle(a.card))
+                continue;
+            const auto* card = find(a.card);
+            const double issue = std::max(start + std::max(1.25, .05 * a.lag),
+                                          race.clock.ready(card->base_cost - ledger.upper));
+            if (issue <= start + 4.)
+                return {card,{p.x >= 9. ? 18.-a.left.x : a.left.x,a.left.y},issue};
+        }
+        return {};
+    }
+
     // When both first responses have been seen, check if the second
     // defender can follow the first. Both need to be in rotation. Pay
     // from what remains, including income across a phase boundary.
@@ -199,6 +220,8 @@ struct Search {
             if (spell.card)
                 defended = std::min(defended, test(spell));
         }
+        if (auto previous = replay_guard(a.card,a.p); previous.card && !expired())
+            defended = std::min(defended,test(previous));
         // The previous few defenses only change the likelihood of an
         // affordable response. They do not identify a card or a cell.
         const double confidence = informed ? .5 + .4 * ledger.reactions.quick() :
