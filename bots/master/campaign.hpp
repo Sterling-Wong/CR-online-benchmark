@@ -66,7 +66,8 @@ struct Campaign {
     // Work backwards from the desired contact. A spell must cover
     // the approach, a moving escort must arrive behind the front,
     // and a siege needs cover before it loses the bridge.
-    std::optional<Script> compose(CardInHand a, CardInHand b, int side) const {
+    std::optional<Script> compose(CardInHand a, CardInHand b, int side,
+                                  std::optional<Point> rear = {}) const {
         if (!a.card || !b.card || a.slot < 0 || a.card->id == b.card->id ||
             a.card->kind == Kind::spell || s1::remote(a.card->id))
             return {};
@@ -115,15 +116,33 @@ struct Campaign {
             gap = pull ? 1.5 : std::max(1.5, .25 * std::floor(4. * (contact - 2.75)));
             slack = 1.75;
             join = {x + inner * (pull ? 2. : 1.), t.y - (next == Rage.id ? 3. : 2.)};
+        } else if (tank && a.card->kind == Kind::troop && first != BattleHealer.id &&
+                   next == BattleHealer.id && a.stats->move_speed.value_or(60) <= 60 &&
+                   a.cost + b.cost <= 10.) {
+            // A melee healer needs a front to take the first hits.
+            // Match its pace and let the combat forecast price heals
+            // from contact, including the case where it never swings.
+            kind = Phase::escort;
+            gap = 1.25;
+            slack = 1.;
         } else if ((push || tank) && a.card->base_cost >= 4 && fighter &&
                    (b.stats->targets_air.value_or(false) || b.stats->splash.value_or(false)) &&
                    a.stats->move_speed.value_or(60) <= 60) {
             kind = Phase::escort;
             const bool heavy = a.card->base_cost >= 6;
-            if (heavy)
-                start = {x, 5.5};
-            gap = heavy ? 7.5 : 1.75;
-            slack = heavy ? 4. : 2.;
+            gap = 1.75;
+            slack = 2.;
+            if (heavy) {
+                start = rear.value_or(Point{x,5.5});
+                slack = 4.;
+                // Let a rear tank reach the escort's landing line first.
+                // Both units share the order delay, but the front still
+                // has to deploy and walk before the escort can take fire.
+                const double speed = std::max(.6,.02*a.stats->move_speed.value_or(60));
+                const double deploy = contact::deployment_delay(first);
+                const double walk = (join.y + 1. - start.y) / speed;
+                gap = std::max(7.5,.25*std::ceil(4.*(deploy + walk)));
+            }
         } else if (runner(*b.card) && b.stats->move_speed.value_or(0) >= 80 &&
                    a.card->base_cost <= 3 && a.card->kind == Kind::troop && !s1::remote(next) &&
                    (a.stats->ranked_hitpoints.value_or(0) >= 850 || a.stats->splash.value_or(false))) {
@@ -686,11 +705,19 @@ struct Campaign {
             const auto* root = locate(bids, plan.first, 3.);
             if ((!plan.first.time || race.bank >= plan.first.hand.cost) && !root)
                 continue;
+            if (root) {
+                const auto p = micro.options[root->index].p;
+                if (plan.kind == Phase::escort && plan.first.p.y == 5.5 && p.y != plan.first.p.y) {
+                    const auto revised = compose(plan.first.hand,plan.second.hand,plan.lane,p);
+                    if (!revised) continue;
+                    plan = *revised;
+                } else {
+                    plan.first.p = p;
+                }
+            }
             if (plan.first.time > 0. && (board.lanes[plan.lane].danger > .5 || far.danger > .5 ||
                 race.bank >= 9.75 || micro.waiting.loss[1] > 0.))
                 continue;
-            if (root)
-                plan.first.p = micro.options[root->index].p;
             if (race.threat && race.their_order <= 1. && plan.first.hand.cost > race.bank - 2. &&
                 !board.lanes[plan.lane].support)
                 continue;

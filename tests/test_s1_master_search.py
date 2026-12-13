@@ -1399,6 +1399,40 @@ cr::Action decide(const cr::Observation& obs) {
     assert(save && save->first.time > 0. && save->second.time <= save->latest);
     assert(probe.race.bank + probe.race.clock.earn(save->second.time) >= 10.);
     probe.race.bank = 10.;
+    {
+        Held bulk{&ElixirGolem,&ElixirGolem.stats,3.,0};
+        Held heal{&BattleHealer,&BattleHealer.stats,4.,-1};
+        auto pair = campaign.compose(bulk,heal,1);
+        assert(pair && pair->kind == plans::Phase::escort);
+        assert(pair->second.p.y < pair->first.p.y && pair->second.time == 1.25);
+        assert(!campaign.compose(heal,bulk,1));
+        assert(!campaign.compose({&Skeletons,&Skeletons.stats,1.,0},heal,1));
+        probe.race.bank = 4.;
+        assert(!campaign.compose(bulk,heal,1));
+        probe.race.bank = 10.;
+    }
+    {
+        // A rear tank must be in front at the moment its support
+        // becomes a target. A fixed bridge timeout is too early.
+        for (int side : {0,1})
+            for (const auto* card : {&Golem,&LavaHound,&Pekka}) {
+                Held front{card,&card->stats,double(card->base_cost),0};
+                Held support{&Bomber,&Bomber.stats,2.,-1};
+                const auto push = campaign.compose(front,support,side);
+                assert(push && push->kind == plans::Phase::escort);
+                contact::Field wave;
+                push->first.place(wave);
+                push->second.place(wave);
+                assert(wave.size()==2 && push->first.time==0.);
+                const double movement = wave[0].speed * (wave[1].arrival-wave[0].ready);
+                assert(wave[0].p.y + movement >= wave[1].p.y + 1.);
+                assert(push->second.time<=push->latest);
+                const double funds = probe.race.bank + probe.race.clock.earn(push->second.time);
+                assert(funds>=front.cost+support.cost);
+                const auto deeper = campaign.compose(front,support,side,contact::Point{wave[0].p.x,3.5});
+                assert(deeper && deeper->first.p.y == 3.5 && deeper->second.time>push->second.time);
+            }
+    }
     auto launch = campaign.compose(giant, yard, 0);
     assert(launch && !launch->first.time && launch->kind == plans::Phase::exploit);
     {

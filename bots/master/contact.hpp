@@ -2436,6 +2436,12 @@ struct Result {
     }
 };
 
+inline double deployment_delay(cr::Id id) {
+    if (id == Xbow.id || id == Mortar.id) return 3.5;
+    if (id == Golem.id) return 3.;
+    return 1.;
+}
+
 inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double cost, bool own, double start) {
     const auto id = card.id;
     if (id == GoblinBarrel.id) {
@@ -2515,7 +2521,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         if (a.building) spawner(a,stats.unit,0.);
         if (a.healer)
             f.healing.push_back({a.p, a.arrival, own, 80, int(f.size())});
-        a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id) ? 3.5 : id == Golem.id ? 3. : 1.);
+        a.ready = a.arrival + deployment_delay(id);
         if (id == Miner.id)
             a.ready = a.arrival = start + 2.4;
         if (id == ZapMachine.id)
