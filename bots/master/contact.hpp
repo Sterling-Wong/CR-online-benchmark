@@ -678,6 +678,7 @@ struct Activation {
     int source = -1;
     int child = -1;
     int start = -1;
+    double delay = 0.;
 };
 // An incoming Barrel or an active Graveyard can draw an answer before
 // the first troop appears. Track the first such threat on each flank.
@@ -1184,7 +1185,8 @@ inline void secondary(Piece& a, std::string_view name) {
 // predicted position then, and cancel the effect if the source has died.
 inline void deliver(Field& f, int step) {
     auto& event = f.activation;
-    if (step < 5 || event.source < 0 || event.start >= 0)
+    const double since = .2*step - event.delay;
+    if (since + 1.e-6 < 1. || event.source < 0 || event.start >= 0)
         return;
     auto& hero = f[event.source];
     if (hero.hp <= 0.)
@@ -1192,7 +1194,7 @@ inline void deliver(Field& f, int step) {
     if (event.kind == Power::switch_lanes) {
         // CharacterEntity.switchLanes @ 81c05ce. The trigger follows
         // execution by 500 ms. Only an alive miner leaves the bomb.
-        if (step < 8) return;
+        if (since + 1.e-6 < 1.6) return;
         const double now = .2*step;
         f.blasts.push_back({hero.p,now+1.,delayed_damage("MightyMinerBomb"),hero.own});
         const double x = std::clamp(18.-hero.p.x,.25,17.75);
@@ -2125,7 +2127,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
 // Keep an acquired target through its attack. Walking units can still
 // be drawn to a closer defender or a newly arrived building.
 inline int choose(Piece& a, const Field& f, double now) {
-    if (a.taunted && now < 5.) {
+    if (a.taunted && now < .2*f.activation.start + 4.) {
         const auto& hero = f[f.activation.source];
         if (hero.hp > 0. && (!a.building || a.p.gap2(hero.p) <= std::pow(a.reach(hero), 2)))
             return f.activation.source;

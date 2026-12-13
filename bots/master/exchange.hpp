@@ -411,14 +411,8 @@ inline cr::Action in_transit(const cr::Observation& o, const History& history, d
     if (o.pending_actions.size() != 1 || o.effective_elixir.value_or(0.) < 1.)
         return cr::wait();
     const auto& sent = o.pending_actions.front();
-    if (sent.kind != "play_card" || !sent.hand_slot || !sent.card_id || !sent.target_grid ||
-        *sent.hand_slot < 0 || *sent.hand_slot >= cr::hand_size || sent.owner != o.owner ||
-        sent.expected_execution_tick <= o.tick || sent.requested_tick >= o.tick)
+    if (sent.owner != o.owner || sent.expected_execution_tick <= o.tick || sent.requested_tick >= o.tick)
         return cr::wait();
-    const auto* c = find(*sent.card_id);
-    if (!c || c->id == Mirror.id || c->id == ElixirCollector.id)
-        return cr::wait();
-    const auto& cell = *sent.target_grid;
     const double start = (sent.requested_tick - o.tick) * .05;
     const double delay = .25 * std::ceil((sent.expected_execution_tick - o.tick) / 5.);
     if (start < -1. || delay > 1.25)
@@ -428,41 +422,86 @@ inline cr::Action in_transit(const cr::Observation& o, const History& history, d
             return !a.own && !a.building && a.p.y <= 18.5 && a.damage > 0.;
         }))
         return cr::wait();
-    const auto& mask = o.placements[*sent.hand_slot];
-    const int form = mask && mask->effective_card_id == c->id ? mask->form_code.value_or(0) : 0;
-    const auto* stats = find_stats(c->id,form);
-    const Order lead{*sent.hand_slot, cell, c, stats ? stats : &c->stats, sent.effective_cost.value_or(c->base_cost),
-                     {cell[0] + .5, o.own_row(cell[1]) + .5}};
-    lead.commit(f, start);
+
+    const Card* paid = nullptr;
+    int occupied_slot = -1;
+    Point paid_at{};
+    if (sent.kind == "play_card" && sent.hand_slot && sent.card_id && sent.target_grid &&
+        *sent.hand_slot >= 0 && *sent.hand_slot < cr::hand_size) {
+        occupied_slot = *sent.hand_slot;
+        paid = find(*sent.card_id);
+        if (!paid || paid->id == Mirror.id || paid->id == ElixirCollector.id)
+            return cr::wait();
+        const auto& cell = *sent.target_grid;
+        paid_at = {cell[0]+.5,o.own_row(cell[1])+.5};
+        const auto& mask = o.placements[occupied_slot];
+        const int form = mask && mask->effective_card_id == paid->id ? mask->form_code.value_or(0) : 0;
+        const auto* stats = find_stats(paid->id,form);
+        const Order lead{occupied_slot,cell,paid,stats ? stats : &paid->stats,
+                         sent.effective_cost.value_or(paid->base_cost),paid_at};
+        lead.commit(f,start);
+    } else if (sent.kind == "activate_ability" && sent.source_entity && sent.ability_id) {
+        cr::Ability queued{};
+        queued.source_entity = *sent.source_entity;
+        queued.ability_id = *sent.ability_id;
+        f.activation = activation(f,queued);
+        if (f.activation.source < 0)
+            return cr::wait();
+        f.activation.delay = start;
+    } else {
+        return cr::wait();
+    }
+
     constexpr int horizon = 35;
-    const auto idle = project(f, o, horizon);
+    const auto idle = project(f,o,horizon);
     if (idle.won > 0 || (idle.loss[1] < 300. && !idle.destroyed[1]))
         return cr::wait();
-    const double baseline = utility(idle, enemy);
+    const double baseline = utility(idle,enemy);
     double best = baseline, later = baseline;
     cr::Action chosen = cr::wait();
-    for (const auto& move : orders(o, f)) {
-        if (move.slot == lead.slot || move.forward() || move.card->id == Mirror.id ||
-            (!move.spell() && lead.card->kind == Kind::building && lead.p.gap2(move.p) < 4.))
+    auto consider = [&](const cr::Action& action, double cost, const auto& add) {
+        auto at = [&](double when) {
+            auto line = f;
+            add(line,when);
+            return project(std::move(line),o,horizon);
+        };
+        const auto now = at(0.);
+        const double price = 235.*cost;
+        later = std::max(later,utility(at(delay),enemy)-price);
+        if (now.won < 0 || (now.loss[1]+200. > idle.loss[1] && now.destroyed[1] >= idle.destroyed[1]))
+            return;
+        const double gain = utility(now,enemy)-price;
+        if (gain > best) {
+            best = gain;
+            chosen = action;
+        }
+    };
+    // A skill has a separate public source and can resolve while a card
+    // is still travelling. Its effect must beat using the same skill later.
+    if (occupied_slot >= 0)
+        for (const auto& skill : o.own_player().abilities) {
+            if (Clock::now() >= deadline)
+                break;
+            if (!available(o,skill))
+                continue;
+            const auto effect = activation(f,skill);
+            if (effect.source < 0)
+                continue;
+            consider(cr::activate_ability(skill.source_entity,skill.ability_id),
+                     skill.elixir_cost.value_or(0.),[&](Field& line, double at) {
+                         line.activation = effect;
+                         line.activation.delay = at;
+                     });
+        }
+    for (const auto& move : orders(o,f)) {
+        if (move.slot == occupied_slot || move.forward() || move.card->id == Mirror.id ||
+            (paid && !move.spell() && paid->kind == Kind::building && paid_at.gap2(move.p) < 4.))
             continue;
         if (Clock::now() >= deadline)
             break;
-        auto outcome = [&](double when) {
-            auto line = f;
-            move.commit(line,when);
-            return project(line,o,horizon);
-        };
-        const auto now = outcome(0.);
-        const double cost = 235. * move.cost;
-        later = std::max(later, utility(outcome(delay), enemy) - cost);
-        if (now.won < 0 || (now.loss[1] + 200. > idle.loss[1] && now.destroyed[1] >= idle.destroyed[1]))
-            continue;
-        double gain = utility(now, enemy) - cost;
-        if (gain > best) {
-            best = gain;
-            chosen = cr::play(move.slot, move.cell[0], move.cell[1]);
-        }
+        consider(cr::play(move.slot,move.cell[0],move.cell[1]),move.cost,
+                 [&](Field& line, double at) { move.commit(line,at); });
     }
-    return best > later + 150. ? chosen : cr::wait();
+    return best > later+150. ? chosen : cr::wait();
 }
 } // namespace contact

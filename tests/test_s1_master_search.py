@@ -1980,6 +1980,110 @@ cr::Action decide(const cr::Observation& obs) {
 '''
 
 
+QUEUE_PROBE = r'''
+#include "exchange.hpp"
+#include <cassert>
+
+using namespace cr::cards;
+
+void init(int) {}
+
+cr::Action decide(const cr::Observation& obs) {
+    {
+        auto queued = obs;
+        queued.entities.clear();
+        queued.events.clear();
+        queued.placements = {};
+        queued.hand_slots = {};
+        queued.tick = 1705;
+        queued.phase = "normal";
+        queued.elapsed_ms = 85250;
+        queued.remaining_ms = 94750;
+        queued.elixir_multiplier = 1.;
+        queued.effective_elixir = 4.;
+        for (auto& t : queued.towers)
+            if (t.owner == queued.owner && t.position && (*t.position)[0] == 3500)
+                t.hitpoints = 1600;
+        auto unit = [&](int id,int owner, std::string name,int x,int y,int hp) {
+            cr::Entity e{};
+            e.entity_id = id;
+            e.owner = owner;
+            e.name = std::move(name);
+            e.entity_kind = "character";
+            e.position = cr::Point{x,queued.own_y(y)};
+            e.hitpoints = e.max_hitpoints = hp;
+            return e;
+        };
+        auto hero = unit(40,queued.owner,"KnightHero",4500,7500,500);
+        auto charge = unit(41,1-queued.owner,"Prince",3500,12500,2600);
+        queued.entities = {hero,charge};
+        constexpr auto skill = "Knight_hero_Ability";
+        queued.ability_sources = {40};
+        for (auto& player : queued.players)
+            if (player.owner == queued.owner)
+                player.abilities = {cr::Ability{40,skill,2.,true,0,0,1}};
+        cr::PendingAction first{};
+        first.owner = queued.owner;
+        first.kind = "play_card";
+        first.status = "queued";
+        first.requested_tick = queued.tick-5;
+        first.expected_execution_tick = queued.tick+16;
+        first.hand_slot = 0;
+        first.card_id = HogRider.id;
+        first.target_grid = cr::Cell{14,queued.own_row(14)};
+        first.effective_cost = 4.;
+        queued.pending_actions = {first};
+        const auto protect = [&] { return contact::in_transit(queued,{},10.); };
+        const auto active = protect();
+        const auto* tap = std::get_if<cr::ActivateAbility>(&active);
+        assert(tap && tap->source_entity == 40 && tap->ability_id == skill);
+        const auto hold = [&] { return std::holds_alternative<cr::Wait>(protect()); };
+        queued.ability_sources.clear();
+        assert(hold());
+        queued.ability_sources = {40};
+        queued.effective_elixir = 1.;
+        assert(hold());
+        queued.effective_elixir = 4.;
+        queued.pending_actions[0].expected_execution_tick = queued.tick+1;
+        queued.pending_actions[0].requested_tick = queued.tick-20;
+        assert(hold());
+
+        // An already paid skill off lane does not stop the incoming
+        // Hog. Its occupied source must not block a fresh legal Cannon.
+        first.kind = "activate_ability";
+        first.hand_slot.reset();
+        first.card_id.reset();
+        first.target_grid.reset();
+        first.effective_cost = 2.;
+        first.ability_id = skill;
+        first.source_entity = 40;
+        queued.pending_actions = {first};
+        queued.ability_sources.clear();
+        queued.effective_elixir = 3.2;
+        queued.entities = {unit(40,queued.owner,"KnightHero",14500,3500,1700),
+                           unit(41,1-queued.owner,"HogRider",3500,16400,2700)};
+        queued.hand_slots[1] = true;
+        auto& cannon = queued.placements[1].emplace();
+        cannon.visible_card_id = cannon.effective_card_id = Cannon.id;
+        cannon.effective_cost = 3.;
+        cannon.bitmap.fill(0);
+        for (int y = 0; y < 15; ++y)
+            for (int x = 0; x < cr::columns; ++x) {
+                const int bit = queued.own_row(y)*cr::columns+x;
+                cannon.bitmap[bit/8] |= 1 << (bit%8);
+            }
+        const auto guard = protect();
+        const auto* play = std::get_if<cr::Play>(&guard);
+        assert(play && play->slot == 1 && play->cell[0] < 9);
+        queued.pending_actions[0].expected_execution_tick = queued.tick+1;
+        queued.pending_actions[0].requested_tick = queued.tick-20;
+        assert(hold());
+    }
+    return cr::wait();
+}
+'''
+
+
 @unittest.skipUnless(anchors.DOCKER or shutil.which("g++"), "requires g++ or CR_TEST_DOCKER=1")
 class S1MasterSearchTests(unittest.TestCase):
     def test_exchange_and_economy(self):
@@ -1990,6 +2094,9 @@ class S1MasterSearchTests(unittest.TestCase):
 
     def test_available_continuation_changes_after_first_play(self):
         self.run_probe(PROBE)
+
+    def test_paid_orders_do_not_hide_urgent_hero_and_card_defenses(self):
+        self.run_probe(QUEUE_PROBE)
 
     def run_probe(self, program):
         with tempfile.TemporaryDirectory() as folder:
