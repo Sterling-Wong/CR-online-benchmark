@@ -849,6 +849,22 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
+    {
+        contact::Result hit;
+        hit.low[0] = 1400.;
+        hit.nearest[0] = 400.;
+        hit.progress[0] = 1000.;
+        hit.low[1] = hit.nearest[1] = 2300.;
+        const auto closing = plans::Search::closing;
+        assert(closing(hit,-1,18.) > 900.);
+        assert(closing(hit,0,18.) == 0. && closing(hit,-1,60.) == 0.);
+        std::swap(hit.low[0],hit.low[1]);
+        std::swap(hit.nearest[0],hit.nearest[1]);
+        std::swap(hit.progress[0],hit.progress[1]);
+        assert(closing(hit,1,18.) < -900.);
+        hit.won = -1;
+        assert(closing(hit,1,18.) == 0.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
