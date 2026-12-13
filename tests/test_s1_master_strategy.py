@@ -36,6 +36,16 @@ cr::Action decide(const cr::Observation& o) {
         };
         assert(!plans::same(first(0),first(1)));
         assert(normal.goal == Goal::pressure);
+        auto spent = ledger;
+        spent.lower = spent.upper = 0.;
+        const World exposed(o,spent,{});
+        const ValueHead window(exposed,idle);
+        assert(window.window.card && window.window.card->id == HogRider.id);
+        auto exploit = allocate(exposed,window,false,false);
+        assert(exploit.goal == Goal::exploit && exploit.tasks.front().card == HogRider.id);
+        assert(allocate(exposed,window,false,true).goal == Goal::protect);
+        auto force = generate(w.board,w.field,{},exploit.tasks,{},{},0,0);
+        assert(force.size() > 1 && force[1].card && force[1].card->id == HogRider.id && force[1].p.y >= 12.);
         assert(allocate(w,v,true,false).goal == Goal::close);
         auto defend = allocate(w,v,false,true);
         assert(defend.goal == Goal::protect && defend.tasks[0].task == Task::defend);

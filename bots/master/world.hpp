@@ -33,12 +33,58 @@ struct World {
     }
 };
 
+// Find a race we can start before a known answer returns or the opponent
+// refills. Surviving defenders still count against attacking their lane.
+struct Window {
+    const Card* card = nullptr;
+    int lane = 0;
+    double edge = 0.;
+};
+
+inline Window initiative(const World& w) {
+    Window best;
+    if (w.lead > 0 && w.remaining < 20.) return best;
+    const auto& wave = w.enemy.assault;
+    const auto* answer = find(wave.answer);
+    const bool committed = answer && wave.active(w.obs.tick) && w.enemy.out_of_cycle(answer->id);
+    const double refill = s1::beam::regen(w.board);
+    for (int slot = 0; slot < cr::hand_size; ++slot) {
+        const auto& mask = w.obs.placements[slot];
+        if (!mask || !w.obs.hand_slots[slot]) continue;
+        const auto* c = find(mask->effective_card_id.value_or(mask->visible_card_id.value_or(0)));
+        if (!c || !(plans::runner(*c) || s1::siege(c->id) ||
+                    (c->kind == Kind::troop && plans::detail::runner(*c,c->stats)))) continue;
+        const double cost = mask->effective_cost.value_or(c->base_cost);
+        if (cost > w.race.bank) continue;
+        const double free = w.race.bank - cost + w.race.clock.earn(2.);
+        const auto replies = s1::initiative::answers(w.enemy,*c,c->stats,{3.5,14.5},refill,1.25);
+        double earliest = 5.;
+        for (const auto& r : replies)
+            if (r.card) earliest = std::min(earliest,r.delay);
+        for (int lane : {0,1}) {
+            const auto& l = w.board.lanes[lane];
+            if (!l.enemy || l.enemy->tower_kind == "king" || (c->id == Graveyard.id && l.support < 1.)) continue;
+            const double switch_bonus = committed && lane != wave.side ? 1.4 : 0.;
+            const double backup = std::min(2.,l.support);
+            const double delay = std::clamp(earliest-1.25,0.,2.5);
+            const double spare = std::clamp(free - w.enemy.upper,-2.,2.);
+            const double edge = switch_bonus + backup + delay + .55*spare
+                              - .65*l.attack - s1::Board::residual(l);
+            if (edge < 1. || free < 1.5) continue;
+            const double focus = std::clamp((4858.-World::health(l.enemy))/2400.,0.,1.5);
+            if (edge+focus > best.edge) best = {c,lane,edge+focus};
+        }
+    }
+    return best;
+}
+
 // Current margin, unopposed trend, access to another attack and cost of being wrong.
 struct ValueHead {
     int target, flank;
     double margin, trend, danger, opportunity, risk, reserve, deadline;
     const Card* win_card = nullptr;
     double access = 100.;
+    Window window;
 
     ValueHead(const World& w, const contact::Result& idle) {
         const auto& lanes = w.board.lanes;
@@ -55,6 +101,10 @@ struct ValueHead {
         deadline = std::min(idle.first[1], s1::finish::opposing_finish(w.obs, w.enemy));
         target = w.board.focus;
         if (w.obs.phase == "overtime" || w.remaining < 18.) target = w.weakest(false);
+        if (deadline > 6. && danger < 1.5) {
+            window = initiative(w);
+            if (window.card) target = window.lane;
+        }
         const auto& goal = lanes[target];
         opportunity = goal.support - .5 * goal.attack + .5 * (w.race.bank - w.enemy.estimate());
         for (auto id : w.obs.own_player().deck) {

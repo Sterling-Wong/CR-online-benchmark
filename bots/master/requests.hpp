@@ -5,7 +5,7 @@
 namespace strategy {
 
 enum class Task { defend, attack, cycle, counter, micro };
-struct Request { Task task; int lane; int quota; };
+struct Request { Task task; int lane; int quota; cr::Id card = 0; };
 
 inline std::vector<plans::Option> generate(const s1::Board& board, const contact::Field& field,
                                           const std::vector<s1::Candidate>& tactical,
@@ -86,6 +86,8 @@ inline std::vector<plans::Option> generate(const s1::Board& board, const contact
         const int side = side_of(request.lane);
         const auto& flank = board.lanes[side];
         const bool terrain = plans::detail::lane(a.p) == side;
+        if (request.card && (!a.card || a.card->id != request.card || !terrain || a.p.y < 12.))
+            return unavailable;
         const double guard = entry.guard[side];
         const double local = std::clamp(a.priority, -8., 16.);
         if (!a.card)

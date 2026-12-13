@@ -3,7 +3,7 @@
 
 namespace strategy {
 
-enum class Goal { protect, pressure, counterpush, rotate, close };
+enum class Goal { protect, pressure, counterpush, rotate, close, exploit };
 
 struct Agenda {
     Goal goal;
@@ -17,12 +17,17 @@ inline Agenda allocate(const World& w, const ValueHead& v, bool finish, bool scr
     const bool urgent = screen || v.deadline <= 6. || v.danger >= 1.5;
     const bool backed = w.board.lanes[v.target].support >= 1.;
     const bool cycle = !backed && v.opportunity < 1. && w.race.bank < 8.5 && v.access > .25;
-    Goal goal = finish ? Goal::close : urgent ? Goal::protect : backed ? Goal::counterpush :
+    Goal goal = finish ? Goal::close : urgent ? Goal::protect :
+                v.window.card ? Goal::exploit : backed ? Goal::counterpush :
                 cycle ? Goal::rotate : Goal::pressure;
     const int lane = goal == Goal::protect ? v.flank : v.target;
     const bool crowded = w.field.size() > 20;
     Agenda a{goal, lane, crowded ? 12 : urgent ? 21 : 17, crowded ? 3 : 5,
              crowded ? 2 : urgent ? 5 : 9, {}};
+    if (goal == Goal::exploit) {
+        a.tasks.push_back({Task::attack,v.window.lane,3,v.window.card->id});
+        if (!crowded) { a.roots = 19; a.pairs = 7; }
+    }
     if (urgent) a.tasks.push_back({Task::defend, v.flank, 7});
     if (w.board.lanes[1-v.flank].threat) a.tasks.push_back({Task::defend, 1-v.flank, 3});
     if (cycle) a.tasks.push_back({Task::cycle, v.target, 3});
@@ -186,6 +191,13 @@ struct Planner {
         if (a.card && !covered && a.intent != Intent::guard) {
             const double debt = std::max(0.,v.reserve-free);
             value -= 180.*(1.-v.risk)*debt;
+            if (agenda.goal == Goal::exploit && a.card == v.window.card && side == v.window.lane &&
+                a.p.y >= 12. && r.loss[1] <= idle.loss[1]+100. && r.destroyed[1] <= idle.destroyed[1]) {
+                // A window is perishable. Require projected progress, and
+                // cap the premium so a losing exchange can still be refused.
+                const double damage = std::max(0.,r.loss[0]-idle.loss[0]);
+                value += std::min(1050., std::min(.65*damage,260.*v.window.edge));
+            }
             if (forward && side == v.target)
                 value += 65. * std::clamp(v.opportunity,-2.,3.) + 120.*v.risk;
             // Prefer taking the window immediately over cycling into
