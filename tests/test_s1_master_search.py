@@ -206,53 +206,53 @@ cr::Action decide(const cr::Observation& obs) {
     hit_wave.first[0] = 2.;
     assert(!defense_search.reinforce(pull, body, hit_wave));
 
-    // A breach opens the same half to ordinary troops. A visible
-    // approach is required for an additional, uncertain reinforcement.
-    auto breached = bare;
-    for (auto& tower : breached.towers)
-        if (tower.owner == obs.owner && tower.tower_kind == "princess_left")
-            tower.active = false;
-    const Board breach(breached);
-    auto wave = contact::observe(breached, {});
-    Ledger flank;
-    plans::Search open{breach, breached, flank, wave, pass, plans::Timer::time_point::max(), {}, {}};
-    assert(!open.pocket(0).card);
-    wave.push_back(contact::Piece{{3.5, 14.5}, 1600., 2200., 3., false, false});
-    assert(!open.pocket(1).card && !test.pocket(0).card);
-    const auto unknown = open.pocket(0);
-    assert(unknown.card && !unknown.known && unknown.point.x == 8.5 && unknown.point.y == 11.5);
-    flank.seen[Assassin.id] = 1;
-    flank.plays = 5;
-    const auto known = open.pocket(0);
-    assert(known.card && known.known && known.card->id == Assassin.id);
-    flank.lower = flank.upper = 0.;
-    assert(!open.pocket(0).card);
-
-    // A cheap multi-body screen drawn after the attack can cover
-    // a high-damage melee unit. A second expensive card cannot.
-    auto early_game = bare;
-    early_game.effective_elixir = 3.;
-    early_game.elapsed_ms = 11000;
-    for (auto& player : early_game.players)
-        if (player.owner == obs.owner) {
-            player.hand = {Pekka.id, Assassin.id, Lightning.id, Snowball.id};
-            player.next_card = Golem.id;
-        }
-    const Board first_wave(early_game);
-    contact::Field advance;
-    contact::Piece heavy{{14.5, 19.5}, 6008., 6008., 7., false, false};
-    heavy.damage = 1345.;
-    heavy.period = 1.8;
-    heavy.speed = .9;
-    advance.push_back(heavy);
-    plans::Search hold{first_wave, early_game, runner, advance, pass, plans::Timer::time_point::max(), {}, {}};
-    const plans::Option commit{cr::play(1, 3, 14), &Assassin, &Assassin.stats,
-                               {3.5, 14.5}, 3., plans::Intent::rush, 0.};
-    const double stranded = hold.funding(commit);
-    hold.race.preview = &SkeletonArmy;
-    assert(stranded > 4000. && hold.funding(commit) < stranded);
-    hold.race.bank = 9.;
-    assert(hold.funding(commit) == 0.);
+    // Two completed waves, only the second stopped. A mirrored
+    // deployment is just a hypothesis, subject to cycle, payment and
+    // the new attack's time to contact.
+    Ledger book;
+    auto scenario = obs;
+    run.tick = 20;
+    stop.tick = 45;
+    stop.position = cr::Point{7500, obs.own_y(21500)};
+    book.exchanges.observe(scenario, run);
+    book.exchanges.observe(scenario, stop);
+    scenario.tick = 159;
+    book.exchanges.settle(scenario);
+    assert(book.exchanges.size == 0);
+    for (auto& tower : scenario.towers)
+        if (tower.owner != scenario.owner && tower.position && (*tower.position)[0] < 8000)
+            tower.hitpoints = tower.hitpoints.value_or(4858) - 500;
+    scenario.tick = 160;
+    book.exchanges.settle(scenario);
+    assert(book.exchanges.size == 1 && !book.exchanges.past.back().held);
+    run.tick = 180;
+    stop.tick = 210;
+    stop.position = cr::Point{7500, obs.own_y(21500)};
+    book.exchanges.observe(scenario, run);
+    book.exchanges.observe(scenario, stop);
+    scenario.tick = 320;
+    book.exchanges.settle(scenario);
+    book.exchanges.settle(scenario);
+    assert(book.exchanges.size == 2 && book.exchanges.past.back().held);
+    book.seen[Cannon.id] = 1;
+    book.plays = 4;
+    contact::Field charging;
+    contact::deploy(charging, HogRider, HogRider.stats, {14.5,14.5}, 4., true, 0.);
+    plans::Search read{exposed, bare, book, charging, pass, plans::Timer::time_point::max(), {}, {}};
+    hit_wave.objective = {14.5, 25.5};
+    hit_wave.priority = 1000.;
+    hit_wave.first[0] = 5.;
+    assert(!read.pattern(charging, hit_wave));
+    book.plays = 5;
+    const auto predicted = read.pattern(charging, hit_wave);
+    assert(predicted && predicted->card->id == Cannon.id && predicted->p.x == 10.5);
+    assert(predicted->p.y == 21.5 && predicted->delay == 1.75);
+    book.lower = book.upper = 0.;
+    read.race.clock.elapsed = 10.;
+    assert(!read.pattern(charging, hit_wave));
+    book.lower = book.upper = 6.;
+    hit_wave.first[0] = 2.;
+    assert(!read.pattern(charging, hit_wave));
 
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.

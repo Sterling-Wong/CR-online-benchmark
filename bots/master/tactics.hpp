@@ -91,8 +91,82 @@ struct Reactions {
     }
 };
 
+// A push is one test of the opposing defense, even if we add a
+// support card. Record a local answer separately from its outcome:
+// damage can come from a teammate, and a purchase need not stop us.
+struct Exchanges {
+    struct Push {
+        int start = -1, hp = 0;
+        double invested = 0.;
+        const Card* guard = nullptr;
+        Position point{};
+        double delay = 0.;
+        bool held = false;
+    };
+    std::array<Push, 2> live{};
+    std::array<Push, 5> past{};
+    int size = 0;
+
+    static int health(const cr::Observation& o, int side) {
+        int hp = 0;
+        for (const auto& tower : o.towers)
+            if (tower.owner != o.owner && tower.position &&
+                (tower.tower_kind == "king" || lane(position(o, *tower.position)) == side))
+                hp += std::max(0, tower.hitpoints.value_or(0));
+        return hp;
+    }
+
+    void settle(const cr::Observation& o) {
+        for (int side : {0, 1}) {
+            auto& a = live[side];
+            if (a.start < 0 || o.tick < a.start + 140)
+                continue;
+            if (a.invested >= 2. && a.hp > 0) {
+                a.held = a.guard && a.hp - health(o, side) < 250;
+                std::rotate(past.begin(), past.begin()+1, past.end());
+                past.back() = a;
+                size = std::min(5, size + 1);
+            }
+            a = {};
+        }
+    }
+
+    void observe(const cr::Observation& o, const cr::Event& e) {
+        const auto* c = find(e.card_id.value_or(0));
+        if (!c || !e.position || !e.owner)
+            return;
+        const auto p = position(o, *e.position);
+        const int side = lane(p);
+        if (*e.owner == o.owner) {
+            if (std::abs(p.x - 9.) < 1.85 || !(remote(c->id) ? p.y >= 20. :
+                    c->kind == Kind::troop && p.y >= 13. && p.y <= 21.))
+                return;
+            auto& a = live[side];
+            if (a.start < 0)
+                a = {e.tick, health(o, side)};
+            a.invested += c->base_cost;
+            return;
+        }
+        if (p.y < 12. || p.y > 28. || remote(c->id))
+            return;
+        for (int i : {side, 1-side}) {
+            auto& a = live[i];
+            const int dt = e.tick - a.start;
+            if (a.start < 0 || dt < 15 || dt > 95 || (side != i && std::abs(p.x - 9.) > 1.85))
+                continue;
+            if (!a.guard || c->base_cost > a.guard->base_cost) {
+                a.guard = c;
+                a.point = {i ? 18. - p.x : p.x, p.y};
+                a.delay = dt / 20.;
+            }
+            break;
+        }
+    }
+};
+
 struct Ledger {
     Reactions reactions;
+    Exchanges exchanges;
     int tick = 0;
     cr::Id sequence = 0;
     int plays = 0;
@@ -111,6 +185,7 @@ struct Ledger {
 
     void update(const cr::Observation& obs) {
         const double multiplier = obs.elixir_multiplier.value_or(1.);
+        exchanges.settle(obs);
         const bool active_frame = obs.tick >= tick;
         for (const auto& event : obs.events) {
             if (event.seq <= sequence)
@@ -126,6 +201,7 @@ struct Ledger {
             const auto id = event.card_id.value_or(0);
             reactions.settle(event.tick);
             reactions.observe(obs, event);
+            exchanges.observe(obs, event);
             if (*event.owner == obs.owner) {
                 own_remote_plays += remote(id);
                 std::rotate(recent.begin(), recent.begin() + 1, recent.end());

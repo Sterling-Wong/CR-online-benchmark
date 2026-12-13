@@ -111,8 +111,7 @@ struct Search {
                                                 const Result& stopped) const {
         if (stopped.loss[0] < 300. || stopped.won < 0 ||
             !ledger.seen.contains(guard.card->id) || !ledger.seen.contains(other.card->id) ||
-            guard.card->id == other.card->id || ledger.out_of_cycle(guard.card->id) ||
-            ledger.out_of_cycle(other.card->id) ||
+            guard.card == other.card || ledger.out_of_cycle(guard.card->id) || ledger.out_of_cycle(other.card->id) ||
             (guard.card->kind == Kind::building && other.card->kind == Kind::building))
             return std::nullopt;
         const double bank = std::min(10., ledger.estimate() + race.clock.earn(guard.delay));
@@ -126,6 +125,44 @@ struct Search {
         if (other.p.gap2(guard.p) < 2.25)
             other.p.x += other.p.x >= 9. ? -2. : 2.;
         return other;
+    }
+
+    // Reconsider an actual deployment that previously held the bridge.
+    // The new lane may be different. A prior guard still has to be in
+    // hand, target the wave and reach it before the first hit.
+    std::optional<contact::Intercept> pattern(const Field& f, const Result& r) const {
+        if (r.priority < 240. || r.first[0] < 3. || ledger.exchanges.size < 2)
+            return {};
+        const auto& history = ledger.exchanges.past;
+        for (auto it = history.rbegin(); it != history.rend(); ++it) {
+            const auto* c = it->guard;
+            if (!it->held || !c || c->kind == Kind::spell || c->id == ElixirCollector.id ||
+                c->stats.buildings_only.value_or(false) || ledger.out_of_cycle(c->id) ||
+                it->point.y < 17.5 || it->point.y > 27.5)
+                continue;
+            const bool right = r.objective.x >= 9.;
+            const Point p{right ? 18. - it->point.x : it->point.x, it->point.y};
+            if (std::ranges::any_of(f, [&](const auto& u) {
+                    return u.building && u.hp > 0. && u.p.gap2(p) < (c->kind == Kind::building ? 9. : 2.25);
+                }))
+                continue;
+            bool visible = false, eligible = false;
+            for (const auto& a : f) {
+                if (!a.own || a.tower || a.hp <= 0. || a.damage <= 0. ||
+                    a.p.y < 10. || (a.p.x >= 9.) != right)
+                    continue;
+                if (a.air && !c->stats.targets_air.value_or(false) &&
+                    !(a.structures && c->kind == Kind::building))
+                    continue;
+                eligible = true;
+                visible |= a.arrival <= 0. && a.p.y >= 14.;
+            }
+            const double time = std::max(visible ? .5 : .25 + it->delay,
+                                         race.clock.ready(c->base_cost - ledger.estimate()));
+            if (eligible && time + 1. <= r.first[0] && time + 1. < r.end)
+                return contact::Intercept{c, p, time};
+        }
+        return {};
     }
 
     // Waiting and committing face the same price of breaking through
@@ -200,6 +237,8 @@ struct Search {
             if (spell.card)
                 defended = std::min(defended, test(spell));
         }
+        if (auto reply = pattern(line, r); reply && !expired())
+            defended = std::min(defended, test(*reply));
         // The previous few defenses only change the likelihood of an
         // affordable response. They do not identify a card or a cell.
         const double confidence = informed ? .5 + .4 * ledger.reactions.quick() :
@@ -277,41 +316,13 @@ struct Search {
             const double ready = race.clock.ready(need - race.bank);
             const double delayed = race.clock.ready(need + a.cost - race.bank);
             const double gap = std::max(0., delayed - std::max(deadline, ready));
-            if (gap <= 0.)
-                continue;
             const auto* tower = board.lanes[right].own;
             if (!tower || !tower->hitpoints)
                 continue;
             const double damage = gap * enemy.damage / enemy.period;
             const double cap = *tower->hitpoints;
             const double crown = damage >= cap ? 1800. : 0.;
-            // If spending leaves no interceptor before the enemy can
-            // reach our tower, the exposed crown matters even if we
-            // expect a crown first. Credit a surviving cheap screen.
-            const double contact_time = std::max(.25, crossing + (6. - enemy.range) / enemy.speed - 1.25);
-            const double after = race.bank - a.cost + race.clock.earn(contact_time);
-            double block = 0.;
-            auto assess = [&](const Card* c) {
-                if (!c || c->id == a.card->id || c->base_cost > after || s1::remote(c->id) ||
-                    c->kind == Kind::spell || c->id == ElixirCollector.id)
-                    return;
-                const auto& stats = c->stats;
-                const bool building = c->kind == Kind::building;
-                const bool can_hit = !stats.buildings_only.value_or(false) &&
-                    (enemy.air ? stats.targets_air.value_or(false) : stats.targets_ground.value_or(true));
-                const bool distract = enemy.structures ? building :
-                    (stats.flying.value_or(false) ? enemy.vs_air : enemy.vs_ground);
-                const int count = std::min(6, stats.count.value_or(1));
-                const double dps = can_hit ? s1::hit_rate(stats) * count : 0.;
-                const double hits = std::ceil(stats.ranked_hitpoints.value_or(0) / enemy.damage);
-                const double hold = distract ? enemy.period * hits * (enemy.splash ? 1 : count) : 0.;
-                block = std::max(block, hold * (215. + dps) + dps * 2.);
-            };
-            for (auto id : obs.own_player().hand)
-                assess(find(id));
-            assess(race.preview);
-            const double uncovered = std::clamp(1. - block / enemy.hp, 0., 1.);
-            loss = std::max(loss, (.45 + .40 * uncovered) * (std::min(cap, damage) + crown));
+            loss = std::max(loss, .45 * (std::min(cap, damage) + crown));
         }
         return loss;
     }
@@ -391,11 +402,7 @@ struct Search {
             return -1.e9;
         const double when = std::max(reveal, race.clock.ready(root.cost + reply->cost - race.bank));
         auto covered = line;
-        Point p{reply->point.x, reply->point.y};
-        if (incoming.p.y < 15. && !s1::remote(incoming.card->id)) {
-            p.x = incoming.p.x;
-            p.y = reply->stats->range.value_or(0) >= 3500 ? 6.5 : 8.5;
-        }
+        const Point p{reply->point.x, reply->point.y};
         if (reply->card->kind == Kind::spell)
             covered.committed.push_back({reply->card, p, when, true});
         else
@@ -406,78 +413,25 @@ struct Search {
         return value(saved, root.cost+reply->cost, incoming.cost);
     }
 
-    struct Threat {
-        const Card* card = nullptr;
-        Point point{};
-        double issue = 0.;
-        bool known = false;
-    };
-
-    // A missing princess opens the seam behind our bridge. Choose one
-    // complementary troop per open side, separately from a bridge rush.
-    Threat pocket(int side) const {
-        const auto* tower = board.lanes[side].own;
-        if (!tower || tower->tower_kind != "king")
-            return {};
-        double front = 0., power = 0.;
-        for (const auto& u : initial) {
-            if (u.own || u.building || u.hp <= 0. || u.p.y > 17.5 ||
-                (int(u.p.x >= 9.) != side && std::abs(u.p.x - 9.) > 2.))
-                continue;
-            if (u.range < 3.5)
-                front += u.hp;
-            power += u.damage / u.period;
-        }
-        if (front < 500. && power < 100.)
-            return {};
-        Threat best;
-        double grade = 0.;
-        auto consider = [&](const Card& c, bool known) {
-            if (c.kind != Kind::troop || s1::remote(c.id) || c.base_cost > 6)
-                return;
-            const double issue = std::max(.25, race.clock.ready(c.base_cost - ledger.estimate()));
-            if (issue > 1.75)
-                return;
-            const auto& s = c.stats;
-            const double hp = s.ranked_hitpoints.value_or(0);
-            const double dps = s1::hit_rate(s) * std::min(3, s.count.value_or(1));
-            const bool ranged = s.range.value_or(0) >= 3500;
-            const double value = dps + (front >= 1000. && ranged ? 180. : 0.) +
-                                 (runner(c) ? 160. : 0.) + .08 * std::min(hp, 2400.);
-            const double priority = value / (1. + issue);
-            if (priority <= grade)
-                return;
-            grade = priority;
-            Point p{side ? 9.5 : 8.5, 11.5};
-            if (std::ranges::any_of(initial, [&](const auto& a) {
-                    return a.building && a.hp > 0. && a.p.gap2(p) < 2.25;
-                }))
-                p.x = s1::lane_x(side);
-            best = {&c, p, issue, known};
-        };
-        for (auto [id, last] : ledger.seen)
-            if (ledger.plays - last >= 4)
-                if (auto* c = find(id))
-                    consider(*c, true);
-        if (!best.card && ledger.seen.size() < 8) {
-            const Card& role = front >= 1000. ? Musketeer : Knight;
-            if (!ledger.seen.contains(role.id))
-                consider(role, false);
-        }
-        return best;
-    }
-    std::array<Threat, 2> flank{pocket(0), pocket(1)};
-
-
     double counter(Evaluation& e) {
         const auto& a = options[e.index];
+        const auto* c = race.threat;
+        if (!c || race.their_order > 2.5)
+            return 0.;
+        const double issue = std::max(.25, race.their_order);
+        // A counterpush and a defensive interception are alternative
+        // purchases. Measure incremental danger only beyond the latter.
         double worst = 0.;
-        // A flank deployment and a bridge rush are independent
-        // possibilities. Never debit both from the same enemy bank.
-        auto assess = [&](const Threat& threat) {
-            const auto* c = threat.card;
-            const auto p = threat.point;
-            const double issue = threat.issue;
+        const double reference = e.exchange;
+        for (int side : {0, 1}) {
+            const auto& lane = board.lanes[side];
+            if (!lane.own || !lane.own->position)
+                continue;
+            Point p{s1::lane_x(side), 17.5};
+            if (s1::remote(c->id)) {
+                auto t = s1::position(obs,*lane.own->position);
+                p = {t.x, t.y};
+            }
             auto line = initial;
             add(line, a);
             contact::deploy(line,*c, c->stats, p, c->base_cost, false, issue);
@@ -486,29 +440,14 @@ struct Search {
             const auto pushed = contact::project(line, obs, horizon);
             if (pushed.loss[1] <= e.open.loss[1]+100. &&
                 pushed.won >= e.open.won)
-                return;
+                continue;
             double v = value(pushed, a.cost, c->base_cost);
             bool lost = pushed.won < 0;
             if (lost || pushed.loss[1] > e.open.loss[1] + 100.)
                 v = std::max(v, answer(a, line, pressure, issue, lost));
-            if (threat.known && lost && e.open.won >= 0 && race.clock.ready(c->base_cost - ledger.lower) <= issue)
+            if (lost && e.open.won>=0 && race.clock.ready(c->base_cost-ledger.lower)<=issue)
                 e.losing_race = true;
-            worst = std::min(worst, (threat.known ? 1. : .45) * (v - e.exchange));
-        };
-        for (int side : {0, 1}) {
-            const auto* tower = board.lanes[side].own;
-            if (!tower || !tower->position)
-                continue;
-            if (const auto* c = race.threat; c && race.their_order <= 2.5) {
-                Point p{s1::lane_x(side), tower->tower_kind == "king" ? 11.5 : 17.5};
-                if (s1::remote(c->id)) {
-                    const auto t = s1::position(obs, *tower->position);
-                    p = {t.x, t.y};
-                }
-                assess({c, p, std::max(.25, race.their_order), true});
-            }
-            if (flank[side].card)
-                assess(flank[side]);
+            worst = std::min(worst, v-reference);
         }
         // A known affordable winning race with no timely cover can
         // invalidate even a projected win on the undefended line.
@@ -653,7 +592,7 @@ struct Search {
         if (wait >= lines.begin()+shortlist)
             std::iter_swap(wait, lines.begin()+shortlist-1);
         std::stable_sort(lines.begin(), lines.begin()+shortlist, order);
-        if ((race.threat && race.their_order <= 2.5) || flank[0].card || flank[1].card) {
+        if (race.threat && race.their_order <= 2.5) {
             // Apply this comparison only when every finalist has a result.
             bool complete = true;
             for (int i = 0; i < shortlist; ++i) {
