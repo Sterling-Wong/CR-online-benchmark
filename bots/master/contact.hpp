@@ -20,6 +20,7 @@ struct Point {
 // visible during deployment. It must not attract building seekers.
 inline double delayed_damage(std::string_view name) {
     if (name == "BalloonBomb" || name == "BalloonHero_Bomb") return 384.;
+    if (name == "MightyMinerBomb") return 531.;
     if (name == "GiantSkeletonBomb") return 1100.;
     if (name == "BombTowerBomb") return 355.;
     return 0.;
@@ -568,8 +569,10 @@ struct Piece {
 };
 // Only a candidate generated from the current owner's public action mask
 // carries an activation. It is not part of subsequent observations.
-enum class Power { none, shield, turret, dismount, whirl };
+enum class Power { none, shield, turret, dismount, whirl, switch_lanes };
 inline Power power(std::string_view id) {
+    if (id == "MightyMinerLaneSwitch")
+        return Power::switch_lanes;
     if (id == "Knight_hero_Ability")
         return Power::shield;
     if (id == "Musketeer_hero_Ability")
@@ -826,7 +829,21 @@ inline void deliver(Field& f, int step) {
     auto& hero = f[event.source];
     if (hero.hp <= 0.)
         return;
-    if (event.kind == Power::whirl) {
+    if (event.kind == Power::switch_lanes) {
+        // CharacterEntity.switchLanes @ 81c05ce. The trigger follows
+        // execution by 500 ms. Only an alive miner leaves the bomb.
+        if (step < 8) return;
+        const double now = .2*step;
+        f.blasts.push_back({hero.p,now+1.,delayed_damage("MightyMinerBomb"),hero.own});
+        const double x = std::clamp(18.-hero.p.x,.25,17.75);
+        hero.arrival = now + std::max(.05,std::abs(x-hero.p.x)/13.);
+        hero.ready = hero.next = hero.arrival+1.;
+        hero.p.x = x;
+        if (water(hero.p)) hero.p.y = hero.p.y < 16. ? 14.75 : 17.25;
+        hero.strikes = 0;
+        hero.target = hero.pursuit = -1;
+        hero.in_range = false;
+    } else if (event.kind == Power::whirl) {
         if (!std::ranges::any_of(f, [&](const Piece& u) {
                 return !u.own && !u.building && !u.air && u.hp > 0. && u.arrival <= .2 * step &&
                        u.p.gap2(hero.p) <= 30.25;
@@ -1237,7 +1254,8 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
         if (const auto hit = delayed_damage(e.name)) {
             const auto& clock = e.deployment_runtime;
             const int ms = clock ? clock->remaining_wall_ms.value_or(clock->remaining_native_ms.value_or(0)) : 0;
-            const auto remaining = ms > 0 ? .001 * ms : std::max(.05, 3. - prev.age(e,o.tick));
+            const double fuse = e.name == "MightyMinerBomb" ? 1. : 3.;
+            const auto remaining = ms > 0 ? .001 * ms : std::max(.05, fuse - prev.age(e,o.tick));
             f.blasts.push_back({p,remaining,hit,own});
             continue;
         }
