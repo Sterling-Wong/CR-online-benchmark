@@ -12,7 +12,7 @@ from tests import test_s1_cpp_anchors as anchors
 PACKAGE = anchors.ROOT / "bots/master"
 
 
-PROBE = r'''
+EXCHANGE_PROBE = r'''
 #include "campaign.hpp"
 
 #include <cassert>
@@ -323,6 +323,21 @@ void check_exchange(const cr::Observation& obs) {
 
 cr::Action decide(const cr::Observation& obs) {
     check_exchange(obs);
+    return cr::wait();
+}
+'''
+
+
+PROBE = r'''
+#include "campaign.hpp"
+
+#include <cassert>
+
+using namespace s1;
+
+void init(int) {}
+
+cr::Action decide(const cr::Observation& obs) {
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;
@@ -677,6 +692,37 @@ cr::Action decide(const cr::Observation& obs) {
     bare.events.clear();
     bare.placements = {};
     bare.hand_slots = {};
+    {
+        auto chase = bare;
+        chase.phase = "normal";
+        chase.remaining_ms = 18000;
+        chase.elapsed_ms = 162000;
+        chase.effective_elixir = 6.;
+        for (auto& player : chase.players) {
+            player.crowns = 0;
+            if (player.owner == chase.owner)
+                player.hand = {Fireball.id,Zap.id,Knight.id,Cannon.id};
+        }
+        for (auto& t : chase.towers)
+            if (t.owner != chase.owner && t.position && (*t.position)[0] == 3500) {
+                t.active = true;
+                t.hitpoints = 320;
+            }
+        const std::vector<Candidate> casts{
+            {cr::play(0,3,chase.own_row(25)),&Fireball,&Fireball.stats,{3.5,25.5},0.,4.,1012.},
+            {cr::play(1,3,chase.own_row(25)),&Zap,&Zap.stats,{3.5,25.5},0.,2.,306.}
+        };
+        auto attempt = [&] { return finish::choose(Board(chase),{},casts,{}); };
+        const auto play = attempt();
+        assert(play && std::get<cr::Play>(*play).slot == 0);
+        chase.remaining_ms = 30000;
+        assert(!attempt());
+        for (auto& player : chase.players)
+            if (player.owner != chase.owner) player.crowns = 1;
+        assert(attempt());
+        chase.remaining_ms = 1500;
+        assert(!attempt());
+    }
     const Board exposed(bare);
     const auto field = contact::observe(bare, {});
     // A long-range attacker can threaten from the river despite
@@ -1672,6 +1718,9 @@ cr::Action decide(const cr::Observation& obs) {
 
 @unittest.skipUnless(anchors.DOCKER or shutil.which("g++"), "requires g++ or CR_TEST_DOCKER=1")
 class S1MasterSearchTests(unittest.TestCase):
+    def test_exchange_and_economy(self):
+        self.run_probe(EXCHANGE_PROBE)
+
     def test_contact_mechanics_and_projectile_spread(self):
         self.run_probe(CONTACT_PROBE)
 

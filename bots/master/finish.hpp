@@ -54,8 +54,18 @@ inline std::optional<cr::Action> choose(const Board& board, const Ledger& ledger
                                         const std::vector<Candidate>& actions, const contact::History& history) {
     const auto& obs = board.obs;
     const auto& player = obs.own_player();
-    if (obs.phase != "overtime" || player.hand.size() != 4 || !obs.remaining_ms)
+    if (player.hand.size() != 4 || !obs.remaining_ms)
         return std::nullopt;
+    // In double elixir a two-spell sequence can force overtime.
+    // At equal crowns only race the final cycle, retaining earlier
+    // opportunities to defend and damage the same tower.
+    if (obs.phase != "overtime") {
+        const auto other = std::ranges::find(obs.players,1-obs.owner,&cr::Player::owner);
+        if (obs.phase != "normal" || other == obs.players.end() ||
+            player.crowns > other->crowns ||
+            *obs.remaining_ms > (player.crowns == other->crowns ? 20000 : 45000))
+            return std::nullopt;
+    }
     const cr::Tower* target = nullptr;
     for (const auto& tower : obs.towers)
         if (tower.owner != obs.owner && tower.active.value_or(false) && tower.position &&
@@ -121,7 +131,7 @@ inline std::optional<cr::Action> choose(const Board& board, const Ledger& ledger
                     play = cr::wait();
                 } else {
                     const auto chosen = std::ranges::find_if(actions, [&](const auto& a) {
-                        if (a.card != card || a.cost != card->base_cost)
+                        if (!a.card || a.card->id != card->id || a.cost != card->base_cost)
                             return false;
                         if (!cast)
                             return true;
