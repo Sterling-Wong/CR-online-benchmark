@@ -22,6 +22,17 @@ using namespace s1;
 void init(int) {}
 
 void check_exchange(const cr::Observation& obs) {
+    const auto delayed = plans::Search::delayed_gain;
+    contact::Result near, far;
+    near.end = 9.6;
+    far.first[0] = 12.;
+    far.loss[0] = 1000.;
+    assert(delayed(near,far,1200.) == 350.);
+    far.destroyed[0] = 1;
+    assert(delayed(near,far,10000.) == 1500.);
+    assert(delayed(near,far,-700.) == -700.);
+    far.first[0] = 4.;
+    assert(delayed(near,far,700.) == 700.);
     const auto spend = plans::Search::spend;
     assert(spend(3.,8.,2./2.8) == 705.);
     assert(spend(3.,8.,4./2.8) == 352.5);

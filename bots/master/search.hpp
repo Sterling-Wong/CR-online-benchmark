@@ -1034,6 +1034,17 @@ struct Search {
         return .35 * std::clamp(played-idle,-1800.,1800.);
     }
 
+    // A distant first hit can come from a backline deployment
+    // for which no timely intercept has been sampled. Value the
+    // warning about an approaching enemy, but do not buy an attack
+    // on the assumption that they leave the lane open for 15 s.
+    static double delayed_gain(const Result& near, const Result& far, double change) {
+        if (change <= 0. || far.won < 0 || far.first[0] <= near.end) return change;
+        const double late_damage = std::max(0.,far.loss[0]-near.loss[0]);
+        const double contested = far.destroyed[0] > near.destroyed[0] ? change : late_damage;
+        return change - .85 * std::min(change,contested);
+    }
+
     static constexpr int finalists = 7;
     void look_ahead(std::vector<Evaluation>& lines, int count) const {
         if (finish || screen || waiting.won || waiting.first[1] < 4. ||
@@ -1054,7 +1065,8 @@ struct Search {
             add(f,a);
             Evaluation far;
             far.open = contact::project(f,obs,steps);
-            gain[i] = probe.defend(a,f,far,steps) - e.exchange;
+            const double change = probe.defend(a,f,far,steps) - e.exchange;
+            gain[i] = delayed_gain(e.open,far.open,change);
             // A partial second pass must not favor the first few slots.
             if (probe.expired()) return;
             if (!e.index) hold = gain[i];
