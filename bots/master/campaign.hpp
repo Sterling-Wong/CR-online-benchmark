@@ -165,9 +165,28 @@ struct Campaign {
         double floor_damage = 0.;
     };
 
-    template <class Check>
-    void replies(const Field& f, const Result& r, Check check) const {
+    // Evaluate a coordinated attack and the decision not to invest on
+    // the same clock. A guard on the first unit can also stop the second.
+    Estimate test(const Order& a, const Order& b, int steps) {
+        auto f = micro.initial;
+        a.place(f);
+        b.place(f);
+        const double cost = a.hand.cost + b.hand.cost;
+        ++work;
+        const auto r = contact::project(f, obs, steps);
+        const double base = micro.value(r, cost);
+        Estimate result{r, base, base, r.loss[1]+r.exposed, r.won < 0, r.loss[0]};
         const double rate = s1::beam::regen(board);
+        auto check = [&](const auto& guard) {
+            auto defended = f;
+            guard.add(defended);
+            ++work;
+            const auto hit = contact::project(defended, obs, steps);
+            result.contested = std::min(result.contested, micro.value(hit, cost, guard.card->base_cost));
+            result.loss = std::max(result.loss, hit.loss[1] + hit.exposed);
+            result.fatal |= hit.won < 0;
+            result.floor_damage = std::min(result.floor_damage,hit.loss[0]);
+        };
         if (auto guard = contact::intercept(f, r, micro.model, rate)) {
             check(*guard);
             if (auto other = contact::intercept(f, r, micro.model, rate, guard->card))
@@ -182,30 +201,6 @@ struct Campaign {
                 check(spell);
             }
         }
-    }
-
-    // Evaluate a coordinated attack and the decision not to invest on
-    // the same clock. A guard on the first unit can also stop the second.
-    Estimate test(const Order& a, const Order& b, int steps) {
-        auto f = micro.initial;
-        a.place(f);
-        b.place(f);
-        const double cost = a.hand.cost + b.hand.cost;
-        ++work;
-        const auto r = contact::project(f, obs, steps);
-        const double base = micro.value(r, cost);
-        Estimate result{r, base, base, r.loss[1]+r.exposed, r.won < 0, r.loss[0]};
-        auto check = [&](const auto& guard) {
-            auto defended = f;
-            guard.add(defended);
-            ++work;
-            const auto hit = contact::project(defended, obs, steps);
-            result.contested = std::min(result.contested, micro.value(hit, cost, guard.card->base_cost));
-            result.loss = std::max(result.loss, hit.loss[1] + hit.exposed);
-            result.fatal |= hit.won < 0;
-            result.floor_damage = std::min(result.floor_damage,hit.loss[0]);
-        };
-        replies(f, r, check);
         return result;
     }
 
@@ -600,120 +595,7 @@ struct Campaign {
         return result;
     }
 
-    // Compare buying pressure with keeping the same resources available.
-    // The opponent can decline, intercept or let an existing unit handle
-    // the wave. Only count resources still available at the checkpoint.
-    struct Outcome {
-        double tower, stock;
-        int crowns;
-        bool operator<(const Outcome& other) const {
-            if (crowns != other.crowns)
-                return crowns < other.crowns;
-            return tower + 200. * stock < other.tower + 200. * other.stock;
-        }
-    };
-
-    Outcome outcome(const Result& r, double paid, double theirs, double when) const {
-        // The first post-deployment opportunity occurs well before a
-        // quiet 12-second projection could refill both banks to ten.
-        constexpr double ready = 4.;
-        const auto bank = [&](double initial, double cost, double issue) {
-            const double before = std::min(10., initial + race.clock.earn(issue));
-            return std::min(10., before - cost + race.clock.earn(ready) - race.clock.earn(issue));
-        };
-        const double liquid = bank(race.bank,paid,0.) - bank(ledger.estimate(),theirs,when);
-        const double bodies = r.survivors[1] - r.survivors[0];
-        const double tower = r.progress[0] - r.progress[1] - r.exposed;
-        return {tower, liquid + bodies, r.won ? 3*r.won : r.destroyed[0]-r.destroyed[1]};
-    }
-
-    struct Attack {
-        int index;
-        Outcome open, met;
-        bool known = false;
-    };
-
-    Attack contest(int index) {
-        auto line = micro.initial;
-        const auto& root = micro.options[index];
-        micro.add(line,root);
-        ++work;
-        const auto result = contact::project(line,obs,60);
-        const auto open = outcome(result, root.cost, 0., 0.);
-        Attack attack{index, open, open};
-        auto check = [&](const auto& reply) {
-            if (reply.delay > 4. || !ledger.seen.contains(reply.card->id) || ledger.out_of_cycle(reply.card->id) ||
-                reply.card->base_cost > ledger.estimate() + race.clock.earn(reply.delay))
-                return;
-            auto f = line;
-            reply.add(f);
-            ++work;
-            const auto blocked = contact::project(std::move(f),obs,60);
-            const auto defended = outcome(blocked,root.cost,reply.card->base_cost,reply.delay);
-            attack.known = true;
-            attack.met = std::min(attack.met,defended);
-        };
-        replies(line, result, check);
-        return attack;
-    }
-
-    // A known answer is a possibility, not a promise. Use the opponent's
-    // public response history to compare buying a wave with letting the
-    // current formation advance. Never choose a separate first move for
-    // an unseen hand.
-    int initiative(const std::vector<Evaluation>& bids) {
-        const auto& local = bids.front();
-        const auto& move = micro.options[local.index];
-        if (mission.phase != Phase::free || micro.screen || micro.finish || local.losing_race ||
-            left < 14. || micro.initial.size() > 22 || local.open.won || micro.waiting.won ||
-            micro.waiting.loss[1] + micro.waiting.exposed > 200. ||
-            micro.waiting.loss[1] > local.open.loss[1] + 50. || ledger.plays < 5 ||
-            Timer::now() >= micro.stop)
-            return -1;
-        const bool waiting = move.intent == Intent::wait;
-        if (!waiting && (!move.card || detail::slot_of(move) < 0 || move.p.y < 11.5 ||
-                         move.intent == Intent::guard || move.intent == Intent::spell))
-            return -1;
-        const auto pass = contest(0);
-        if (!waiting) {
-            if (ledger.reactions.size < 2 || ledger.reactions.quick() < .5)
-                return -1;
-            const auto base = contest(local.index);
-            if (!base.known || !(base.met < pass.met))
-                return -1;
-        }
-        auto best = pass;
-        const auto cards = hand();
-        std::array<std::array<bool,2>,4> seen{};
-        if (!waiting)
-            seen[detail::slot_of(move)][detail::lane(move.p)] = true;
-        for (const auto& bid : bids) {
-            if (work >= 18 || Timer::now() >= micro.stop)
-                break;
-            const auto& a = micro.options[bid.index];
-            const int slot = detail::slot_of(a);
-            const int side = detail::lane(a.p);
-            if (!a.card || slot < 0 || seen[slot][side] || a.p.y < 11.5 || bid.losing_race ||
-                bid.open.won < 0 || bid.open.loss[1] > micro.waiting.loss[1] + 50. ||
-                bid.open.loss[0] < micro.waiting.loss[0] + 300. ||
-                (a.card->kind == Kind::spell && !s1::remote(a.card->id)) || !funded(a,cards))
-                continue;
-            seen[slot][side] = true;
-            const auto attack = contest(bid.index);
-            if (attack.known && best.met < attack.met && pass.open < attack.open &&
-                attack.met.tower >= pass.met.tower + 250.)
-                best = attack;
-        }
-        if (best.index)
-            return best.index;
-        return !waiting && race.bank + race.clock.earn(1.25) < 10. ? 0 : -1;
-    }
-
     int choose(const std::vector<Evaluation>& bids) {
-        const int route = initiative(bids);
-        if (route >= 0)
-            return route;
-        work = 0;
         const int branch = exchange(bids,stage());
         if (branch >= 0) {
             mission = {};

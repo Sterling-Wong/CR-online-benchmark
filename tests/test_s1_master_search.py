@@ -309,41 +309,6 @@ cr::Action decide(const cr::Observation& obs) {
         pass.front(), {cr::play(0, 3, 14), &HogRider, &HogRider.stats, {3.5, 14.5},
                        4., plans::Intent::rush, 1.}
     };
-    // The same public attack is tested against declining and a paid
-    // defense. An out-of-cycle Cannon is not a confirmed answer.
-    auto quiet = planned;
-    quiet.entities.clear();
-    const Board calm(quiet);
-    const auto open_field = contact::observe(quiet, {});
-    Ledger opponent;
-    opponent.lower = opponent.upper = 6.;
-    opponent.plays = 4;
-    opponent.seen[Cannon.id] = 1;
-    const auto forecast = [&](bool expected) {
-        plans::Search micro{calm, quiet, opponent, open_field, bids, plans::Timer::time_point::max(), {}, {}};
-        plans::Mission state;
-        plans::Campaign plan(micro,state);
-        const auto raid = plan.contest(1);
-        assert(raid.known == expected);
-        assert(!(raid.open < raid.met));
-        const auto hold = plan.contest(0);
-        assert(!hold.known && hold.open.tower == 0.);
-        assert(opponent.seen.size() == 1);
-        // One purchase cannot be refunded by capping the bank before
-        // taking the payment. Terminal outcomes outrank any stock.
-        contact::Result even;
-        const auto spend = plan.outcome(even,4.,0.,0.);
-        const auto keep = plan.outcome(even,0.,0.,0.);
-        assert(spend < keep);
-        even.won = 1;
-        assert(keep < plan.outcome(even,8.,0.,0.));
-        even.won = -1;
-        assert(plan.outcome(even,0.,6.,0.) < spend);
-    };
-    forecast(false);
-    opponent.plays = 5;
-    forecast(true);
-
     bank.lower = bank.upper = 0.;
     const auto live_field = contact::observe(planned, {});
     plans::Search probe{current, planned, bank, live_field, bids, plans::Timer::time_point::max(), {}, {}};
