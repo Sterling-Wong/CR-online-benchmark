@@ -58,7 +58,7 @@ inline double radius(std::string_view n) {
     if (n == "HogRider" || n == "Ram" || n.starts_with("MegaMinion") || n == "MiniZapMachine" || n == "ElixirGolem1" ||
         n.starts_with("DarkPrince") || n == "RoyalHog" || n == "VoodooHog" || n == "Prince" ||
         n == "Assassin" || n.starts_with("Ghost") || n.starts_with("EliteArcher") ||
-        n.starts_with("ElectroDragon") || n == "electro_dragon_ev1" || n == "Hunter" ||
+        n.starts_with("ElectroDragon") || n == "electro_dragon_ev1" || n.starts_with("Hunter") ||
         n.starts_with("Cannon") || n.starts_with("Furnace") || n == "BombTower" || n == "MusketeerTurret" ||
         n.starts_with("Mortar") || n == "Xbow" || n == "InfernoTower" || n.starts_with("GoblinDemolisher"))
         return .6;
@@ -263,6 +263,29 @@ struct History {
         for (const auto& shot : fired)
             if (shot.owner == e.owner && shot.id == e.entity_id)
                 last = shot.tick;
+        if (e.name.starts_with("Firecracker")) {
+            for (const auto& shot : o.entities) {
+                if (shot.owner != e.owner || shot.entity_kind != "projectile" || !shot.position ||
+                    !shot.visible_aim ||
+                    (shot.name != "FirecrackerProjectile" && shot.name != "FirecrackerProjectile_EV1"))
+                    continue;
+                if (std::ranges::any_of(tracks,[&](const auto& old) {
+                    return old.projectile && old.id == shot.entity_id && old.owner == shot.owner;
+                })) continue;
+                const Point q{(*shot.position)[0]*.001,o.own_y((*shot.position)[1])*.001};
+                const Point aim{(*shot.visible_aim)[0]*.001,o.own_y((*shot.visible_aim)[1])*.001};
+                if (p.gap2(q) > 16. || p.gap2(aim) <= q.gap2(aim)) continue;
+                const bool ambiguous = std::ranges::any_of(o.entities,[&](const auto& other) {
+                    if (other.owner != e.owner || other.entity_id == e.entity_id || !other.position ||
+                        other.entity_kind != "character" || !other.name.starts_with("Firecracker"))
+                        return false;
+                    const Point r{(*other.position)[0]*.001,o.own_y((*other.position)[1])*.001};
+                    return r.gap2(q) <= p.gap2(q) + .1;
+                });
+                if (!ambiguous) return o.tick;
+            }
+            return last;
+        }
         if (e.name.starts_with("AngryBarbarian_EV1")) {
             for (const auto& a : o.entities) {
                 if (a.owner != e.owner || a.name != "AngryBarbarian_EV1_RangedProjectile" || !a.position)
@@ -360,7 +383,8 @@ struct History {
         sparky_locks = sparky_aims(o);
         std::vector<Discharge> current_shots;
         for (const auto& e : o.entities)
-            if ((e.name == "ZapMachine" || e.name.starts_with("AngryBarbarian_EV1")) && e.position &&
+            if ((e.name == "ZapMachine" || e.name.starts_with("AngryBarbarian_EV1") ||
+                 e.name.starts_with("Firecracker")) && e.position &&
                 e.entity_kind == "character") {
                 const int when = last_shot(o, e, {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001});
                 if (when + 100 >= o.tick)
@@ -404,6 +428,7 @@ struct History {
                                              e.name == "Rage" || e.name.starts_with("BarbarianRage") ||
                                              e.name == "HealSpirit" ||
                                              e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea" ||
+                                             e.name == "FirecrackerFireworksBig_EV1" || e.name == "FirecrackerFireworksSmall_EV1" ||
                                              e.name == "Earthquake" || e.name == "Tornado")))
                 current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
         zones = std::move(current);
@@ -448,7 +473,7 @@ inline double first_strike(std::string_view n) {
     if (n.starts_with("Bat") || n == "Goblin_Stab" || n == "HogRider" || n == "ElectroWizard" ||
         n.starts_with("Ghost") || n == "Ram" || n == "Phoenix")
         return .6;
-    if (n.starts_with("Musketeer") || n.starts_with("EliteArcher") || n == "Witch" || n == "Hunter")
+    if (n.starts_with("Musketeer") || n.starts_with("EliteArcher") || n == "Witch" || n.starts_with("Hunter"))
         return .7;
     if (n == "MiniZapMachine" || n.starts_with("GoblinGiant"))
         return .8;
@@ -503,7 +528,7 @@ inline const Missile* missile(std::string_view n) {
 inline double sight_range(std::string_view name) {
     if (name == "HogRider" || name == "Princess" || name == "RoyalHog" || name == "VoodooHog")
         return 9.5;
-    if (name == "Firecracker")
+    if (name.starts_with("Firecracker"))
         return 8.;
     if (name == "Balloon" || name == "SkeletonBalloon")
         return 7.7;
@@ -544,6 +569,8 @@ inline Point crossing(const History& history, const cr::Entity& e, Point p, int 
     return {};
 }
 
+enum class Fan { none, hunter, firecracker, evolved_firecracker };
+
 struct Piece {
     Point p;
     double hp, full, worth;
@@ -565,6 +592,7 @@ struct Piece {
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
     const Missile* missile = nullptr;
+    Fan fan = Fan::none;
     int destination = -1;
     double flight = 0., tower_damage = 0., spell_damage = 0.;
     cr::Id entity = -1;
@@ -575,7 +603,7 @@ struct Piece {
     bool in_range = false;
     int pursuit = -1;
     double sight = 5.5;
-    Point across{};
+    Point across{}, recoil{};
     double size = .5; // Collision radius in tiles.
     double reach(const Piece& b) const { return range + size + b.size; }
     bool accepts(const Piece& b, double now) const {
@@ -653,7 +681,22 @@ inline bool overlaps(Point center, double radius, const Piece& a) {
 
 struct Field : std::vector<Piece> {
     struct Blast { Point p; double at, damage; bool own; };
+    struct Ray {
+        Point origin, end;
+        double next, damage;
+        bool own, stops, at_muzzle, fireworks;
+        std::vector<int> struck{};
+    };
+    struct Rocket {
+        Point aim, direction;
+        double at, damage;
+        bool own, evolved;
+    };
+    struct Firework { Point p; double at, radius, lifetime; bool own; };
     std::vector<Blast> blasts;
+    std::vector<Ray> rays;
+    std::vector<Rocket> rockets;
+    std::vector<Firework> fireworks;
     std::vector<Healing> healing;
     std::array<Drop, 2> drops{};
     void notice(const Card& card, Point p, double reveal, double landing) {
@@ -664,6 +707,109 @@ struct Field : std::vector<Piece> {
     std::vector<Cast> committed;
     Activation activation;
 };
+
+inline Point direction(Point from, Point to) {
+    const double distance = std::sqrt(from.gap2(to));
+    return distance > 0. ? Point{(to.x - from.x) / distance, (to.y - from.y) / distance} : Point{};
+}
+
+inline Point offset(Point p, Point dir, double distance) {
+    return {p.x + dir.x * distance, p.y + dir.y * distance};
+}
+
+inline Point turn(Point dir, int degrees) {
+    constexpr double radians = 3.141592653589793 / 180.;
+    const double c = std::cos(degrees * radians), s = std::sin(degrees * radians);
+    return {c * dir.x - s * dir.y, s * dir.x + c * dir.y};
+}
+
+// CRForge 81c05ce, ProjectileLauncher.launch/launchOne and BattleWorld.impactProjectile.
+// Hunter's pellets share a muzzle and stop on independently selected collisions.
+// The Firecracker's undamaging rocket scatters five piercing sparks at its aim.
+inline void fan_attack(Field& f, const Piece& a, const Piece& target, double now) {
+    const auto dir = direction(a.p, target.p);
+    if (a.fan == Fan::hunter) {
+        const auto muzzle = offset(a.p,dir,1.);
+        for (int step = -4; step <= 5; ++step)
+            f.rays.push_back({muzzle,offset(a.p,turn(dir,7*step),6.5),now,a.damage,a.own,true,true,false});
+    } else {
+        const double flight = std::max(0., std::sqrt(a.p.gap2(target.p)) - .2) / 10.;
+        f.rockets.push_back({target.p,dir,now+flight,a.damage,a.own,a.fan==Fan::evolved_firecracker});
+    }
+}
+
+template<class Strike>
+inline void fan_contacts(Field& f, double now, double until, const std::vector<double>& damage, Strike strike) {
+    for (const auto& rocket : f.rockets) {
+        if (rocket.at > until + 1.e-6) continue;
+        if (rocket.evolved)
+            f.fireworks.push_back({rocket.aim,rocket.at,2.5,3.,rocket.own});
+        for (int step = -2; step <= 2; ++step)
+            f.rays.push_back({rocket.aim,offset(rocket.aim,turn(rocket.direction,16*step),5.),
+                              rocket.at,rocket.damage,rocket.own,false,true,rocket.evolved});
+    }
+    std::erase_if(f.rockets,[&](const auto& rocket) { return rocket.at <= until + 1.e-6; });
+    for (auto& ray : f.rays) {
+        while (ray.next <= until + 1.e-6) {
+            const double radius = (ray.stops ? .3 : .4) + (ray.at_muzzle ? .65 : 0.);
+            int nearest = -1;
+            double distance = 1.e6;
+            for (int k = 0; k < int(f.size()); ++k) {
+                const auto& victim = f[k];
+                if (victim.own == ray.own || victim.spectral || victim.hp <= 0. || victim.arrival > ray.next ||
+                    !overlaps(ray.origin,radius,victim))
+                    continue;
+                if (ray.stops) {
+                    if (damage[k] >= victim.hp) continue;
+                    const auto gap = ray.origin.gap2(victim.p);
+                    if (gap < distance) {
+                        nearest = k;
+                        distance = gap;
+                    }
+                } else if (std::ranges::find(ray.struck,k) == ray.struck.end()) {
+                    strike(k,ray.damage);
+                    ray.struck.push_back(k);
+                }
+            }
+            if (nearest >= 0) {
+                strike(nearest,ray.damage);
+                ray.next = 1.e6;
+                break;
+            }
+            const double remaining = std::sqrt(ray.origin.gap2(ray.end));
+            if (remaining <= 1.e-6) {
+                if (ray.fireworks) f.fireworks.push_back({ray.end,ray.next,1.2,2.5,ray.own});
+                ray.next = 1.e6;
+                break;
+            }
+            if (ray.at_muzzle && ray.stops) {
+                ray.next += .1; // Expected value of the Hunter's uniform 200 ms launch delay.
+            } else {
+                ray.origin = offset(ray.origin,direction(ray.origin,ray.end),std::min(.55,remaining));
+                ray.next += .05;
+            }
+            ray.at_muzzle = false;
+        }
+    }
+    std::erase_if(f.rays,[](const auto& ray) { return ray.next >= 1.e6; });
+    if (f.fireworks.empty()) return;
+    for (int k = 0; k < int(f.size()); ++k) {
+        const auto& victim = f[k];
+        if (victim.hp <= 0. || victim.arrival > now || victim.spectral) continue;
+        // The big and small zones of the same player's shot refresh one cast-specific buff.
+        // Coalesce overlapping zones when the public observation has no cast id.
+        for (const auto& effect : f.fireworks) {
+            const double age = until - effect.at;
+            const double pulse = .25 * std::floor(4. * age + 1.e-6);
+            if (effect.own != victim.own && pulse >= .25 && pulse <= effect.lifetime &&
+                now + 1.e-6 < effect.at + pulse && overlaps(effect.p,effect.radius,victim)) {
+                strike(k,victim.tower ? 6. : 20.);
+                break;
+            }
+        }
+    }
+    std::erase_if(f.fireworks,[&](const auto& effect) { return until >= effect.at+effect.lifetime; });
+}
 
 inline Piece body(const Stats* s, Point p, double hp, double full, double worth, bool own, bool building,
                   double velocity = -1.) {
@@ -682,6 +828,12 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.vs_ground = s->targets_ground.value_or(true);
         a.structures = s->buildings_only.value_or(false);
         a.splash = s->splash.value_or(false);
+        if (name.starts_with("Hunter")) {
+            a.fan = Fan::hunter;
+            a.splash = false;
+        } else if (name.starts_with("Firecracker")) {
+            a.fan = name == "Firecracker_EV1" ? Fan::evolved_firecracker : Fan::firecracker;
+        }
         a.miner = name == Miner.stats.unit;
         a.rider = name == "Ram";
         a.windup = first_strike(name);
@@ -1573,6 +1725,10 @@ inline Field observe(const cr::Observation& o, const History& prev) {
             else if (a.hp == a.full)
                 a.ready = .65;
         }
+        if (a.fan == Fan::firecracker || a.fan == Fan::evolved_firecracker) {
+            const double since = (o.tick - prev.last_shot(o,e,p)) * .05 + .125;
+            a.next = std::max(a.next,a.period-since);
+        }
         // Sparky charges while moving. Range is measured to the tower edge.
         if (e.name == "ZapMachine") {
             a.windup = .5;
@@ -1706,6 +1862,33 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
     }
     arrivals(o, prev, f);
+    for (const auto& e : o.entities) {
+        if (!e.position) continue;
+        const bool own = e.owner == o.owner;
+        const Point p{(*e.position)[0] * .001,o.own_y((*e.position)[1]) * .001};
+        if (e.entity_kind == "area" &&
+            (e.name == "FirecrackerFireworksBig_EV1" || e.name == "FirecrackerFireworksSmall_EV1")) {
+            const bool big = e.name == "FirecrackerFireworksBig_EV1";
+            f.fireworks.push_back({p,-prev.age(e,o.tick),big ? 2.5 : 1.2,big ? 3. : 2.5,own});
+            continue;
+        }
+        if (e.entity_kind != "projectile" || !e.visible_aim) continue;
+        const Point aim{(*e.visible_aim)[0] * .001,o.own_y((*e.visible_aim)[1]) * .001};
+        if (e.name == "FirecrackerProjectile" || e.name == "FirecrackerProjectile_EV1") {
+            f.rockets.push_back({aim,direction(p,aim),std::sqrt(p.gap2(aim))/10.,
+                                 double(Firecracker.stats.ranked_damage.value_or(102)),own,
+                                 e.name == "FirecrackerProjectile_EV1"});
+        } else if (e.name == "HunterProjectile" || e.name == "Hunter_EV1_shotgun_projectile") {
+            f.rays.push_back({p,aim,0.,double(Hunter.stats.ranked_damage.value_or(134)),own,true,false,false});
+        } else if (e.name == "FirecrackerExplosion" || e.name == "FirecrackerExplosion_EV1") {
+            Field::Ray ray{p,aim,0.,double(Firecracker.stats.ranked_damage.value_or(102)),own,false,false,
+                           e.name == "FirecrackerExplosion_EV1"};
+            // A spark cannot hit a body a second time while it exits that body's collision radius.
+            for (int k = 0; k < int(f.size()); ++k)
+                if (f[k].own != own && overlaps(p,.4,f[k])) ray.struck.push_back(k);
+            f.rays.push_back(std::move(ray));
+        }
+    }
     return f;
 }
 
@@ -2025,6 +2208,11 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
                 a.destination = -1;
             }
+            if (a.hp > 0. && (a.recoil.x || a.recoil.y)) {
+                pos[i] = {a.p.x + a.recoil.x,a.p.y + a.recoil.y};
+                a.recoil = {};
+                continue;
+            }
             if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed))
                 continue;
             if (i == skill.source && skill.kind == Power::whirl && skill.start >= 0 && age < 18) {
@@ -2171,6 +2359,16 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 pos[i].x += (a.p.x - b.p.x) * recoil;
                 pos[i].y += (a.p.y - b.p.y) * recoil;
             }
+            if (a.fan != Fan::none) {
+                fan_attack(f,a,b,now);
+                if (a.fan != Fan::hunter) {
+                    const auto away = direction(b.p,a.p);
+                    // Approximate the engine's decelerating one-tile attack pushback over two steps.
+                    pos[i] = offset(a.p,away,.75);
+                    a.recoil = offset({},away,.25);
+                }
+                continue;
+            }
             const double start_radius = a.reloading ? 1.2 : a.missile ? a.missile->launch_radius : 0.;
             if (a.missile && d2 > std::pow(dt * a.missile->speed + start_radius, 2)) {
                 a.destination = j;
@@ -2258,6 +2456,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                             cold[k] = std::max<int>(cold[k], a.ice ? 2 : 1);
                     }
         }
+        if (!f.rays.empty() || !f.rockets.empty() || !f.fireworks.empty())
+            fan_contacts(f,now,until,damage,strike);
         for (auto& zone : f.healing)
             zone.apply(f,now,until);
         for (size_t index = 0; index < std::min<size_t>(f.committed.size(), 32); ++index) {

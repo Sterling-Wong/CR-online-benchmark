@@ -863,11 +863,21 @@ struct Campaign {
     cr::Action decide() {
         auto bids = micro.analyze();
         const auto primary = choose(bids);
-        const auto selected = secure(bids,primary);
-        const auto choice = std::ranges::find(bids, selected, &Evaluation::index);
+        auto selected = secure(bids,primary);
+        auto choice = std::ranges::find(bids, selected, &Evaluation::index);
         if (choice != bids.end() && (invite(*choice) || rebuild(*choice))) {
             mission = {};
-            return cr::wait();
+            // A combined push can fail the reserve check even when
+            // the best independent play still funds a full response.
+            const auto& best = bids.front();
+            const auto& a = micro.options[best.index];
+            if (selected != primary || best.index == selected || !a.card || !runner(*a.card) ||
+                best.losing_race || best.open.won < 0 || best.open.loss[1] > micro.waiting.loss[1] ||
+                best.open.loss[0] < micro.waiting.loss[0]+300. || !funded(a,hand()) ||
+                invite(best) || rebuild(best) || secure(bids,best.index) != best.index)
+                return cr::wait();
+            selected = best.index;
+            choice = bids.begin();
         }
         const auto& original = micro.options[selected].action;
         const auto action = choice == bids.end() ? original : micro.refine(*choice, bids);

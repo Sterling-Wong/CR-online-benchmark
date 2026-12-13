@@ -312,361 +312,8 @@ void check_exchange(const cr::Observation& obs) {
     assert(lead_value(0,3800.,200.) < lead_value(1,200.,3000.));
 }
 
-void check_contacts(const cr::Observation& obs) {
-    {
-        contact::Field allies;
-        contact::deploy(allies,BattleHealer,BattleHealer.stats,{4.,8.},4.,true,0.);
-        assert(allies.healing.size() == 1 && allies[0].healer);
-        allies[0].hp = 1000.;
-        for (const auto* c : {&Knight, &BabyDragon, &Cannon, &BattleHealer})
-            allies.push_back(contact::body(&c->stats,{4.,9.},500.,1000.,3.,true,c == &Cannon));
-        allies.push_back(contact::body(&Knight.stats,{4.,9.},500.,1000.,3.,false,false));
-        allies.healing.front().apply(allies,1.,1.2);
-        allies[1].p.x += 5.;
-        for (int i = 1; i < 7; ++i)
-            allies.healing.front().apply(allies,1.+.2*i,1.2+.2*i);
-        assert(allies[0].hp == 1000. && allies[1].hp == 820. && allies[2].hp == 820.);
-        assert(allies[3].hp == 500. && allies[4].hp == 500. && allies[5].hp == 500.);
-        contact::Healing hit{{4.,8.},0.,true,40};
-        hit.apply(allies,0.,.2);
-        hit.apply(allies,.2,.4);
-        assert(allies[1].hp == 820. && allies[2].hp == 860.);
-        contact::Healing active{{4.,8.},-.75,true,40};
-        active.apply(allies,0.,.2);
-        active.apply(allies,.2,.4);
-        active.apply(allies,.4,.6);
-        assert(allies[2].hp == 900.);
-    }
-    // The opponent receives the reward only after each killing hit.
-    {
-        using namespace contact;
-        const auto* small = combat::elixir_split_stats("ElixirGolem2");
-        const auto* blob = combat::elixir_split_stats("ElixirGolem4");
-        assert(small && blob && small->buildings_only.value_or(false) && blob->move_speed == 90);
-        for (bool own : {false, true}) {
-            auto root = body(&ElixirGolem.stats, {9., 15.}, 50., 2507., 3., own, false);
-            assert(root.spawn == Spawn::halves && root.death_elixir == 1. && root.size == .6);
-            Field split;
-            release(split, root, 2.);
-            assert(split.size() == 2);
-            for (auto& half : split) {
-                assert(std::abs(root.p.gap2(half.p) - .5625) < 1e-6);
-                assert(std::abs(half.ready - 2.05) < 1e-6);
-                assert(half.spawn == Spawn::blobs && half.death_elixir == .5);
-            }
-            Field fragments;
-            release(fragments, split.front(), 2.);
-            assert(fragments.size() == 2);
-            for (auto& part : fragments)
-                assert(part.size == .4 && part.speed == 1.8 && part.death_elixir == .5 && part.spawn == Spawn::none);
-
-            Field scene;
-            scene.push_back(root);
-            auto guard = body(&Valkyrie.stats, {9., 15.}, 5000., 5000., 4., !own, false);
-            guard.damage = 5000.;
-            guard.windup = 0.;
-            guard.speed = 0.;
-            guard.period = .25;
-            scene.push_back(guard);
-            const auto early = project(scene, obs, 1);
-            assert(early.elixir_earned(!own) == 1. && early.elixir_earned(!own, .1) == 0.);
-            assert(early.elixir_earned(own) == 0.);
-            auto outcome = project(scene, obs, 20);
-            assert(outcome.elixir_earned(!own) == 4. && outcome.rewards.size() == 7);
-            auto unpriced = outcome;
-            unpriced.rewards.clear();
-            const double delta = utility(outcome, 0.) - utility(unpriced, 0.);
-            assert(std::abs(delta - (!own ? 740. : -740.)) < 1e-6);
-        }
-
-        struct Opponent {
-            std::map<cr::Id, int> last_seen;
-            int enemy_plays = 0;
-            double enemy_elixir = 2.5;
-        } opponent;
-        Field wave;
-        wave.push_back(body(&Knight.stats, {3.5, 19.}, 2822., 2822., 3., true, false));
-        Result approach;
-        approach.end = 6.;
-        approach.priority = 300.;
-        approach.objective = {3.5, 25.5};
-        const auto initial = intercept(wave, approach, opponent, .3);
-        assert(initial && initial->card == &Knight && initial->delay == 1.75);
-        approach.rewards.push_back({.6, 1., false});
-        const auto funded = intercept(wave, approach, opponent, .3);
-        assert(funded && funded->delay == .75);
-        approach.rewards.front().time = 4.;
-        const auto too_late = intercept(wave, approach, opponent, .3);
-        assert(too_late && too_late->delay == initial->delay);
-
-        auto frame = obs;
-        frame.entities.clear();
-        frame.events.clear();
-        frame.elixir_multiplier = 1.;
-        s1::Ledger ledger;
-        ledger.tick = frame.tick;
-        ledger.lower = ledger.upper = 2.;
-        const auto troop = [&](cr::Id id, bool own, std::string_view name) {
-            cr::Entity unit{};
-            unit.entity_id = id;
-            unit.owner = own ? obs.owner : 1 - obs.owner;
-            unit.entity_kind = "character";
-            unit.name = name;
-            unit.position = cr::Point{3500, obs.own_y(12500)};
-            unit.hitpoints = unit.max_hitpoints = 576;
-            return unit;
-        };
-        const double step = 5. / 56.;
-        frame.entities = {troop(101, true, "ElixirGolem1"), troop(102, false, "ElixirGolem1")};
-        ledger.update(frame);
-        frame.tick += 5;
-        frame.entities = {troop(103, true, "ElixirGolem2"), troop(104, true, "ElixirGolem2")};
-        ledger.update(frame);
-        assert(std::abs(ledger.estimate() - (3. + step)) < 1e-6);
-        ledger.update(frame);
-        assert(std::abs(ledger.estimate() - (3. + step)) < 1e-6);
-        frame.tick += 10;
-        frame.entities.erase(frame.entities.begin());
-        ledger.update(frame);
-        assert(std::abs(ledger.estimate() - (3. + 3. * step)) < 1e-6);
-        frame.tick += 5;
-        frame.entities.front().hitpoints = 0;
-        ledger.update(frame);
-        assert(std::abs(ledger.estimate() - (3.5 + 4. * step)) < 1e-6);
-    }
-    {
-        auto view = obs;
-        cr::Entity tank{};
-        tank.owner = obs.owner;
-        tank.name = "Giant";
-        tank.entity_kind = "character";
-        tank.entity_id = 70;
-        tank.hitpoints = tank.max_hitpoints = 4000;
-        tank.position = cr::Point{3500, obs.own_y(20000)};
-        view.entities = {tank};
-        assert(!plans::Search::tanking(contact::observe(view,{}),0));
-        cr::Entity shot{};
-        shot.entity_kind = "projectile";
-        shot.entity_id = 71;
-        shot.name = "TowerPrincessProjectile";
-        shot.owner = 1-obs.owner;
-        shot.position = cr::Point{3500, obs.own_y(23500)};
-        view.entities.push_back(shot);
-        auto locked = contact::observe(view,{});
-        assert(plans::Search::tanking(locked,0));
-        assert(!plans::Search::tanking(locked,1));
-        for (auto& u : locked) if (u.own && !u.tower) u.hp = 100.;
-        assert(!plans::Search::tanking(locked,0));
-    }
-    {
-        auto view = obs;
-        cr::Entity marker{};
-        contact::Field army;
-        contact::deploy(army,SkeletonArmy,*find_stats(SkeletonArmy.id,1),{4.5,14.5},3.,true,0.);
-        assert(army.size() == 16 && army[0].general && army[0].shield == 130.);
-        assert(army[0].p.y == 13.5 && army[0].range == 1.6);
-        assert(army[1].commander == 0 && contact::revive(army,army[1],2.));
-        auto enemy = army[2];
-        enemy.own = false;
-        assert(!enemy.accepts(army[1],4.) && army[1].accepts(enemy,4.));
-        army[0].hp = 0.;
-        assert(!contact::revive(army,army[2],2.));
-        cr::Entity leader{};
-        leader.name = "SkeletonArmy_EV1_General";
-        leader.entity_kind = "character";
-        leader.entity_id = 123;
-        leader.max_hitpoints = 130;
-        leader.position = cr::Point{3500,obs.own_y(11000)};
-        leader.owner = obs.owner;
-        auto infantry = leader;
-        infantry.entity_id++;
-        infantry.name = "SkeletonArmy_EV1_Soldier";
-        view.entities = {leader,infantry};
-        auto linked = contact::observe(view,{});
-        assert(linked.back().commander == int(linked.size())-2);
-        assert(linked[linked.back().commander].shield == 130.);
-        leader.entity_id += 2;
-        view.entities.insert(view.entities.begin(),leader);
-        assert(contact::observe(view,{}).back().commander < 0);
-        contact::Field standard;
-        contact::deploy(standard,SkeletonArmy,SkeletonArmy.stats,{4.5,14.5},3.,true,0.);
-        assert(standard.size() == 15 && standard.front().commander == -1);
-        contact::Field dig;
-        dig.push_back(contact::body(&MightyMiner.stats,{5.5,13.5},2500.,3595.,4.,true,false));
-        dig.activation = {contact::power("MightyMinerLaneSwitch"),0};
-        auto cancelled = dig;
-        cancelled[0].hp = 0.;
-        contact::deliver(cancelled,8);
-        assert(cancelled.blasts.empty());
-        contact::deliver(dig,7);
-        assert(dig.blasts.empty());
-        contact::deliver(dig,8);
-        contact::deliver(dig,9);
-        assert(dig.blasts.size() == 1 && dig.blasts[0].p.x == 5.5 && dig.blasts[0].damage == 531.);
-        assert(dig[0].p.x == 12.5 && dig[0].p.y == 13.5 && dig[0].ready > dig[0].arrival);
-        contact::Field drill;
-        contact::deploy(drill,GoblinDrill,*find_stats(GoblinDrill.id,1),{3.5,23.5},4.,true,0.);
-        assert(drill.size() == 1 && drill.front().drill_hides == 2);
-        const double birth = drill.front().birth;
-        contact::hide_drill(drill,drill.front(),5.);
-        assert(drill.size() == 3 && drill[0].arrival == 6. && drill[0].birth == birth+1.);
-        assert(drill[1].ready == 5.55 && drill[2].ready == 5.55);
-        contact::hide_drill(drill,drill.front(),7.);
-        assert(drill.size() == 4 && drill[0].drill_hides == 0);
-        contact::release(drill,drill.front(),9.);
-        assert(drill.size() == 6);
-        marker.name = "GoblinDrill_EV1";
-        marker.entity_kind = "building";
-        marker.entity_id = 60;
-        marker.owner = 1-obs.owner;
-        marker.position = cr::Point{3500,obs.own_y(8500)};
-        marker.hitpoints = 1050;
-        marker.max_hitpoints = 2100;
-        view.entities = {marker};
-        auto seen = contact::observe(view,{});
-        assert(seen.back().spawn == contact::Spawn::drill && seen.back().drill_hides == 1);
-        contact::Field balloon;
-        contact::deploy(balloon,Balloon,*find_stats(Balloon.id,2),{3.5,23.5},5.,true,0.);
-        assert(balloon.front().delayed == 384.);
-        assert(contact::delayed_damage("BalloonHero_Bomb") == 384.);
-        marker.name = "MightyMinerBomb";
-        marker.hitpoints = marker.max_hitpoints = 0;
-        view.entities = {marker};
-        const auto bomb = contact::observe(view,{});
-        assert(contact::project(bomb,view,4).loss[1] == 0.);
-        assert(contact::project(bomb,view,6).loss[1] == 531.);
-        marker.name = "BalloonBomb";
-        marker.entity_id = 79;
-        marker.entity_kind = "building";
-        marker.hitpoints = marker.max_hitpoints = 0;
-        marker.owner = 1-obs.owner;
-        marker.position = cr::Point{3500,obs.own_y(8500)};
-        view.entities = {marker};
-        contact::History prev;
-        const auto fresh = contact::observe(view,prev);
-        assert(fresh.blasts.size() == 1);
-        assert(contact::project(fresh,view,14).loss[1] == 0.);
-        assert(contact::project(fresh,view,16).loss[1] == 384.);
-        for (int i=0; i<10; ++i) {
-            prev.update(view);
-            view.tick += 5;
-        }
-        const auto near = contact::observe(view,prev);
-        assert(contact::project(near,view,3).loss[1] == 384.);
-        assert(contact::project(near,view,35).loss[1] == 384.);
-        auto tower = fresh.front();
-        tower.building = true;
-        tower.size = 1.;
-        tower.p = {4.,6.};
-        assert(contact::overlaps({7.,9.},3.,tower));
-        assert(!contact::overlaps({8.,6.},3.,tower));
-        tower.own = false;
-        tower.damage = 0.;
-        contact::Field field;
-        field.push_back(tower);
-        const double radius = Fireball.stats.spell_radius.value()*.001;
-        const auto hit = [&](double x) {
-            return contact::project(field,obs,25,{&Fireball,{x,6.},0.,true}).loss[0];
-        };
-        assert(hit(4.+radius+.95) == Fireball.ranked_crown_damage);
-        assert(hit(4.+radius+1.) == 0.);
-        tower.building = false;
-        assert(contact::overlaps({7.,8.},3.,tower));
-        assert(!contact::overlaps({7.,9.},3.,tower));
-    }
-    {
-        const auto& original = obs;
-        using namespace contact;
-        auto obs=original;
-        History prior;
-        prior.update(obs);
-        obs.tick += 5;
-        cr::Entity turret{};
-        turret.entity_id=90;
-        turret.owner=obs.owner;
-        turret.name="MusketeerTurret";
-        turret.entity_kind="building";
-        turret.position=cr::Point{3500,obs.own_y(21000)};
-        turret.hitpoints=2000;
-        turret.max_hitpoints=2454;
-        obs.entities={turret};
-        auto forecast=observe(obs,prior);
-        auto find_turret = [&](const Field& field) {
-            const auto it=std::ranges::find(field, turret.entity_id, &Piece::entity);
-            assert(it != field.end());
-            return *it;
-        };
-        auto simulated=find_turret(forecast);
-        assert(simulated.windup==.5 && simulated.size==.6 && simulated.missile->shot=="MusketeerTurret_Projectile");
-        assert(std::abs(simulated.ready-.875)<1e-6);
-        prior.update(obs);
-        obs.tick+=5;
-        assert(std::abs(find_turret(observe(obs,prior)).ready-.625)<1e-6);
-
-        cr::Deployment native{};
-        native.remaining_wall_ms=300;
-        native.remaining_native_ms=350;
-        obs.entities.front().deployment_runtime=native;
-        assert(std::abs(find_turret(observe(obs,prior)).ready-.3)<1e-6);
-        obs.entities.front().deployment_runtime.reset();
-        prior={};
-        cr::Entity shot{};
-        shot.entity_id=91;
-        shot.owner=obs.owner;
-        shot.name="MusketeerTurret_Projectile";
-        shot.entity_kind="projectile";
-        shot.position=cr::Point{3500,obs.own_y(23200)};
-        obs.entities.push_back(shot);
-        forecast=observe(obs,prior);
-        simulated=find_turret(forecast);
-        assert(simulated.destination>=0);
-        assert(forecast[simulated.destination].tower && !forecast[simulated.destination].own);
-        assert(std::abs(simulated.next-.46)<1e-6 && std::abs(simulated.flight-.115)<1e-6);
-        assert(project(forecast,obs,1).loss[0]>=237.);
-    }
-    {
-        const auto& original = obs;
-        using namespace contact;
-        auto obs = original;
-        cr::Entity sparky{};
-        sparky.entity_id = 90;
-        sparky.owner = 1 - obs.owner;
-        sparky.name = "ZapMachine";
-        sparky.position = cr::Point{3500, obs.own_y(13300)};
-        sparky.hitpoints = sparky.max_hitpoints = 2319;
-        sparky.entity_kind = "character";
-        obs.entities = {sparky};
-        History prior;
-        prior.update(obs);
-        obs.tick += 5;
-        prior.update(obs);
-        assert(prior.sparky_locks.size() == 1);
-        obs.tick += 5;
-        auto skeleton = sparky;
-        skeleton.entity_id = 91;
-        skeleton.owner = obs.owner;
-        skeleton.name = "Skeleton";
-        skeleton.hitpoints = skeleton.max_hitpoints = 130;
-        skeleton.position = cr::Point{4500, obs.own_y(12100)};
-        obs.entities.push_back(skeleton);
-        auto field = observe(obs, prior);
-        auto find_sparky = [&](Field& f) { return std::ranges::find(f, sparky.entity_id, &Piece::entity); };
-        auto shooter = find_sparky(field);
-        assert(shooter->target >= 0 && field[shooter->target].tower);
-        assert(choose(*shooter, field, 0.) == shooter->target);
-        assert(project(field, obs, 10).loss[1] == 2126.);
-        obs.tick += 10;
-        field = observe(obs, prior);
-        shooter = find_sparky(field);
-        assert(shooter->target < 0);
-        const int target = choose(*shooter, field, 0.);
-        assert(target >= 0 && field[target].entity == skeleton.entity_id);
-    }
-}
-
 cr::Action decide(const cr::Observation& obs) {
     check_exchange(obs);
-    check_contacts(obs);
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;
@@ -1436,22 +1083,476 @@ cr::Action decide(const cr::Observation& obs) {
 '''
 
 
+CONTACT_PROBE = r'''
+#include "campaign.hpp"
+#include <cassert>
+void init(int) {}
+
+using namespace s1;
+
+void check_contacts(const cr::Observation& obs) {
+    {
+        contact::Field allies;
+        contact::deploy(allies,BattleHealer,BattleHealer.stats,{4.,8.},4.,true,0.);
+        assert(allies.healing.size() == 1 && allies[0].healer);
+        allies[0].hp = 1000.;
+        for (const auto* c : {&Knight, &BabyDragon, &Cannon, &BattleHealer})
+            allies.push_back(contact::body(&c->stats,{4.,9.},500.,1000.,3.,true,c == &Cannon));
+        allies.push_back(contact::body(&Knight.stats,{4.,9.},500.,1000.,3.,false,false));
+        allies.healing.front().apply(allies,1.,1.2);
+        allies[1].p.x += 5.;
+        for (int i = 1; i < 7; ++i)
+            allies.healing.front().apply(allies,1.+.2*i,1.2+.2*i);
+        assert(allies[0].hp == 1000. && allies[1].hp == 820. && allies[2].hp == 820.);
+        assert(allies[3].hp == 500. && allies[4].hp == 500. && allies[5].hp == 500.);
+        contact::Healing hit{{4.,8.},0.,true,40};
+        hit.apply(allies,0.,.2);
+        hit.apply(allies,.2,.4);
+        assert(allies[1].hp == 820. && allies[2].hp == 860.);
+        contact::Healing active{{4.,8.},-.75,true,40};
+        active.apply(allies,0.,.2);
+        active.apply(allies,.2,.4);
+        active.apply(allies,.4,.6);
+        assert(allies[2].hp == 900.);
+    }
+    // The opponent receives the reward only after each killing hit.
+    {
+        using namespace contact;
+        const auto* small = combat::elixir_split_stats("ElixirGolem2");
+        const auto* blob = combat::elixir_split_stats("ElixirGolem4");
+        assert(small && blob && small->buildings_only.value_or(false) && blob->move_speed == 90);
+        for (bool own : {false, true}) {
+            auto root = body(&ElixirGolem.stats, {9., 15.}, 50., 2507., 3., own, false);
+            assert(root.spawn == Spawn::halves && root.death_elixir == 1. && root.size == .6);
+            Field split;
+            release(split, root, 2.);
+            assert(split.size() == 2);
+            for (auto& half : split) {
+                assert(std::abs(root.p.gap2(half.p) - .5625) < 1e-6);
+                assert(std::abs(half.ready - 2.05) < 1e-6);
+                assert(half.spawn == Spawn::blobs && half.death_elixir == .5);
+            }
+            Field fragments;
+            release(fragments, split.front(), 2.);
+            assert(fragments.size() == 2);
+            for (auto& part : fragments)
+                assert(part.size == .4 && part.speed == 1.8 && part.death_elixir == .5 && part.spawn == Spawn::none);
+
+            Field scene;
+            scene.push_back(root);
+            auto guard = body(&Valkyrie.stats, {9., 15.}, 5000., 5000., 4., !own, false);
+            guard.damage = 5000.;
+            guard.windup = 0.;
+            guard.speed = 0.;
+            guard.period = .25;
+            scene.push_back(guard);
+            const auto early = project(scene, obs, 1);
+            assert(early.elixir_earned(!own) == 1. && early.elixir_earned(!own, .1) == 0.);
+            assert(early.elixir_earned(own) == 0.);
+            auto outcome = project(scene, obs, 20);
+            assert(outcome.elixir_earned(!own) == 4. && outcome.rewards.size() == 7);
+            auto unpriced = outcome;
+            unpriced.rewards.clear();
+            const double delta = utility(outcome, 0.) - utility(unpriced, 0.);
+            assert(std::abs(delta - (!own ? 740. : -740.)) < 1e-6);
+        }
+
+        struct Opponent {
+            std::map<cr::Id, int> last_seen;
+            int enemy_plays = 0;
+            double enemy_elixir = 2.5;
+        } opponent;
+        Field wave;
+        wave.push_back(body(&Knight.stats, {3.5, 19.}, 2822., 2822., 3., true, false));
+        Result approach;
+        approach.end = 6.;
+        approach.priority = 300.;
+        approach.objective = {3.5, 25.5};
+        const auto initial = intercept(wave, approach, opponent, .3);
+        assert(initial && initial->card == &Knight && initial->delay == 1.75);
+        approach.rewards.push_back({.6, 1., false});
+        const auto funded = intercept(wave, approach, opponent, .3);
+        assert(funded && funded->delay == .75);
+        approach.rewards.front().time = 4.;
+        const auto too_late = intercept(wave, approach, opponent, .3);
+        assert(too_late && too_late->delay == initial->delay);
+
+        auto frame = obs;
+        frame.entities.clear();
+        frame.events.clear();
+        frame.elixir_multiplier = 1.;
+        s1::Ledger ledger;
+        ledger.tick = frame.tick;
+        ledger.lower = ledger.upper = 2.;
+        const auto troop = [&](cr::Id id, bool own, std::string_view name) {
+            cr::Entity unit{};
+            unit.entity_id = id;
+            unit.owner = own ? obs.owner : 1 - obs.owner;
+            unit.entity_kind = "character";
+            unit.name = name;
+            unit.position = cr::Point{3500, obs.own_y(12500)};
+            unit.hitpoints = unit.max_hitpoints = 576;
+            return unit;
+        };
+        const double step = 5. / 56.;
+        frame.entities = {troop(101, true, "ElixirGolem1"), troop(102, false, "ElixirGolem1")};
+        ledger.update(frame);
+        frame.tick += 5;
+        frame.entities = {troop(103, true, "ElixirGolem2"), troop(104, true, "ElixirGolem2")};
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3. + step)) < 1e-6);
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3. + step)) < 1e-6);
+        frame.tick += 10;
+        frame.entities.erase(frame.entities.begin());
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3. + 3. * step)) < 1e-6);
+        frame.tick += 5;
+        frame.entities.front().hitpoints = 0;
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3.5 + 4. * step)) < 1e-6);
+    }
+    {
+        auto view = obs;
+        cr::Entity tank{};
+        tank.owner = obs.owner;
+        tank.name = "Giant";
+        tank.entity_kind = "character";
+        tank.entity_id = 70;
+        tank.hitpoints = tank.max_hitpoints = 4000;
+        tank.position = cr::Point{3500, obs.own_y(20000)};
+        view.entities = {tank};
+        assert(!plans::Search::tanking(contact::observe(view,{}),0));
+        cr::Entity shot{};
+        shot.entity_kind = "projectile";
+        shot.entity_id = 71;
+        shot.name = "TowerPrincessProjectile";
+        shot.owner = 1-obs.owner;
+        shot.position = cr::Point{3500, obs.own_y(23500)};
+        view.entities.push_back(shot);
+        auto locked = contact::observe(view,{});
+        assert(plans::Search::tanking(locked,0));
+        assert(!plans::Search::tanking(locked,1));
+        for (auto& u : locked) if (u.own && !u.tower) u.hp = 100.;
+        assert(!plans::Search::tanking(locked,0));
+    }
+    {
+        auto view = obs;
+        cr::Entity marker{};
+        contact::Field army;
+        contact::deploy(army,SkeletonArmy,*find_stats(SkeletonArmy.id,1),{4.5,14.5},3.,true,0.);
+        assert(army.size() == 16 && army[0].general && army[0].shield == 130.);
+        assert(army[0].p.y == 13.5 && army[0].range == 1.6);
+        assert(army[1].commander == 0 && contact::revive(army,army[1],2.));
+        auto enemy = army[2];
+        enemy.own = false;
+        assert(!enemy.accepts(army[1],4.) && army[1].accepts(enemy,4.));
+        army[0].hp = 0.;
+        assert(!contact::revive(army,army[2],2.));
+        cr::Entity leader{};
+        leader.name = "SkeletonArmy_EV1_General";
+        leader.entity_kind = "character";
+        leader.entity_id = 123;
+        leader.max_hitpoints = 130;
+        leader.position = cr::Point{3500,obs.own_y(11000)};
+        leader.owner = obs.owner;
+        auto infantry = leader;
+        infantry.entity_id++;
+        infantry.name = "SkeletonArmy_EV1_Soldier";
+        view.entities = {leader,infantry};
+        auto linked = contact::observe(view,{});
+        assert(linked.back().commander == int(linked.size())-2);
+        assert(linked[linked.back().commander].shield == 130.);
+        leader.entity_id += 2;
+        view.entities.insert(view.entities.begin(),leader);
+        assert(contact::observe(view,{}).back().commander < 0);
+        contact::Field standard;
+        contact::deploy(standard,SkeletonArmy,SkeletonArmy.stats,{4.5,14.5},3.,true,0.);
+        assert(standard.size() == 15 && standard.front().commander == -1);
+        contact::Field dig;
+        dig.push_back(contact::body(&MightyMiner.stats,{5.5,13.5},2500.,3595.,4.,true,false));
+        dig.activation = {contact::power("MightyMinerLaneSwitch"),0};
+        auto cancelled = dig;
+        cancelled[0].hp = 0.;
+        contact::deliver(cancelled,8);
+        assert(cancelled.blasts.empty());
+        contact::deliver(dig,7);
+        assert(dig.blasts.empty());
+        contact::deliver(dig,8);
+        contact::deliver(dig,9);
+        assert(dig.blasts.size() == 1 && dig.blasts[0].p.x == 5.5 && dig.blasts[0].damage == 531.);
+        assert(dig[0].p.x == 12.5 && dig[0].p.y == 13.5 && dig[0].ready > dig[0].arrival);
+        contact::Field drill;
+        contact::deploy(drill,GoblinDrill,*find_stats(GoblinDrill.id,1),{3.5,23.5},4.,true,0.);
+        assert(drill.size() == 1 && drill.front().drill_hides == 2);
+        const double birth = drill.front().birth;
+        contact::hide_drill(drill,drill.front(),5.);
+        assert(drill.size() == 3 && drill[0].arrival == 6. && drill[0].birth == birth+1.);
+        assert(drill[1].ready == 5.55 && drill[2].ready == 5.55);
+        contact::hide_drill(drill,drill.front(),7.);
+        assert(drill.size() == 4 && drill[0].drill_hides == 0);
+        contact::release(drill,drill.front(),9.);
+        assert(drill.size() == 6);
+        marker.name = "GoblinDrill_EV1";
+        marker.entity_kind = "building";
+        marker.entity_id = 60;
+        marker.owner = 1-obs.owner;
+        marker.position = cr::Point{3500,obs.own_y(8500)};
+        marker.hitpoints = 1050;
+        marker.max_hitpoints = 2100;
+        view.entities = {marker};
+        auto seen = contact::observe(view,{});
+        assert(seen.back().spawn == contact::Spawn::drill && seen.back().drill_hides == 1);
+        contact::Field balloon;
+        contact::deploy(balloon,Balloon,*find_stats(Balloon.id,2),{3.5,23.5},5.,true,0.);
+        assert(balloon.front().delayed == 384.);
+        assert(contact::delayed_damage("BalloonHero_Bomb") == 384.);
+        marker.name = "MightyMinerBomb";
+        marker.hitpoints = marker.max_hitpoints = 0;
+        view.entities = {marker};
+        const auto bomb = contact::observe(view,{});
+        assert(contact::project(bomb,view,4).loss[1] == 0.);
+        assert(contact::project(bomb,view,6).loss[1] == 531.);
+        marker.name = "BalloonBomb";
+        marker.entity_id = 79;
+        marker.entity_kind = "building";
+        marker.hitpoints = marker.max_hitpoints = 0;
+        marker.owner = 1-obs.owner;
+        marker.position = cr::Point{3500,obs.own_y(8500)};
+        view.entities = {marker};
+        contact::History prev;
+        const auto fresh = contact::observe(view,prev);
+        assert(fresh.blasts.size() == 1);
+        assert(contact::project(fresh,view,14).loss[1] == 0.);
+        assert(contact::project(fresh,view,16).loss[1] == 384.);
+        for (int i=0; i<10; ++i) {
+            prev.update(view);
+            view.tick += 5;
+        }
+        const auto near = contact::observe(view,prev);
+        assert(contact::project(near,view,3).loss[1] == 384.);
+        assert(contact::project(near,view,35).loss[1] == 384.);
+        auto tower = fresh.front();
+        tower.building = true;
+        tower.size = 1.;
+        tower.p = {4.,6.};
+        assert(contact::overlaps({7.,9.},3.,tower));
+        assert(!contact::overlaps({8.,6.},3.,tower));
+        tower.own = false;
+        tower.damage = 0.;
+        contact::Field field;
+        field.push_back(tower);
+        const double radius = Fireball.stats.spell_radius.value()*.001;
+        const auto hit = [&](double x) {
+            return contact::project(field,obs,25,{&Fireball,{x,6.},0.,true}).loss[0];
+        };
+        assert(hit(4.+radius+.95) == Fireball.ranked_crown_damage);
+        assert(hit(4.+radius+1.) == 0.);
+        tower.building = false;
+        assert(contact::overlaps({7.,8.},3.,tower));
+        assert(!contact::overlaps({7.,9.},3.,tower));
+    }
+    {
+        const auto& original = obs;
+        using namespace contact;
+        auto obs=original;
+        History prior;
+        prior.update(obs);
+        obs.tick += 5;
+        cr::Entity turret{};
+        turret.entity_id=90;
+        turret.owner=obs.owner;
+        turret.name="MusketeerTurret";
+        turret.entity_kind="building";
+        turret.position=cr::Point{3500,obs.own_y(21000)};
+        turret.hitpoints=2000;
+        turret.max_hitpoints=2454;
+        obs.entities={turret};
+        auto forecast=observe(obs,prior);
+        auto find_turret = [&](const Field& field) {
+            const auto it=std::ranges::find(field, turret.entity_id, &Piece::entity);
+            assert(it != field.end());
+            return *it;
+        };
+        auto simulated=find_turret(forecast);
+        assert(simulated.windup==.5 && simulated.size==.6 && simulated.missile->shot=="MusketeerTurret_Projectile");
+        assert(std::abs(simulated.ready-.875)<1e-6);
+        prior.update(obs);
+        obs.tick+=5;
+        assert(std::abs(find_turret(observe(obs,prior)).ready-.625)<1e-6);
+
+        cr::Deployment native{};
+        native.remaining_wall_ms=300;
+        native.remaining_native_ms=350;
+        obs.entities.front().deployment_runtime=native;
+        assert(std::abs(find_turret(observe(obs,prior)).ready-.3)<1e-6);
+        obs.entities.front().deployment_runtime.reset();
+        prior={};
+        cr::Entity shot{};
+        shot.entity_id=91;
+        shot.owner=obs.owner;
+        shot.name="MusketeerTurret_Projectile";
+        shot.entity_kind="projectile";
+        shot.position=cr::Point{3500,obs.own_y(23200)};
+        obs.entities.push_back(shot);
+        forecast=observe(obs,prior);
+        simulated=find_turret(forecast);
+        assert(simulated.destination>=0);
+        assert(forecast[simulated.destination].tower && !forecast[simulated.destination].own);
+        assert(std::abs(simulated.next-.46)<1e-6 && std::abs(simulated.flight-.115)<1e-6);
+        assert(project(forecast,obs,1).loss[0]>=237.);
+    }
+    {
+        const auto& original = obs;
+        using namespace contact;
+        auto obs = original;
+        cr::Entity sparky{};
+        sparky.entity_id = 90;
+        sparky.owner = 1 - obs.owner;
+        sparky.name = "ZapMachine";
+        sparky.position = cr::Point{3500, obs.own_y(13300)};
+        sparky.hitpoints = sparky.max_hitpoints = 2319;
+        sparky.entity_kind = "character";
+        obs.entities = {sparky};
+        History prior;
+        prior.update(obs);
+        obs.tick += 5;
+        prior.update(obs);
+        assert(prior.sparky_locks.size() == 1);
+        obs.tick += 5;
+        auto skeleton = sparky;
+        skeleton.entity_id = 91;
+        skeleton.owner = obs.owner;
+        skeleton.name = "Skeleton";
+        skeleton.hitpoints = skeleton.max_hitpoints = 130;
+        skeleton.position = cr::Point{4500, obs.own_y(12100)};
+        obs.entities.push_back(skeleton);
+        auto field = observe(obs, prior);
+        auto find_sparky = [&](Field& f) { return std::ranges::find(f, sparky.entity_id, &Piece::entity); };
+        auto shooter = find_sparky(field);
+        assert(shooter->target >= 0 && field[shooter->target].tower);
+        assert(choose(*shooter, field, 0.) == shooter->target);
+        assert(project(field, obs, 10).loss[1] == 2126.);
+        obs.tick += 10;
+        field = observe(obs, prior);
+        shooter = find_sparky(field);
+        assert(shooter->target < 0);
+        const int target = choose(*shooter, field, 0.);
+        assert(target >= 0 && field[target].entity == skeleton.entity_id);
+    }
+}
+
+void check_fans(const cr::Observation& obs) {
+    using namespace contact;
+    const auto hp = 4858.;
+    auto tower = [&](Point p, bool own) {
+        Piece a{p,hp,hp,0.,own,true};
+        a.tower = true;
+        a.damage = a.speed = 0.;
+        a.size = 1.;
+        return a;
+    };
+    for (bool own : {false,true}) {
+        auto hunter = body(&Hunter.stats,{4.,20.},1415.,1415.,4.,own,false);
+        hunter.speed = 0.;
+        Field close;
+        close.push_back(hunter);
+        close.push_back(tower({6.2,20.},!own));
+        assert(project(close,obs,7).loss[!own] == 1340.);
+        auto far = close;
+        far[1].p.x = 9.55;
+        const auto distant = project(far,obs,8).loss[!own];
+        assert(distant > 134. && distant < 1340.);
+        far.insert(far.begin()+1,tower({6.2,20.},!own));
+        // The close target catches the entire volley ahead of the distant tower.
+        assert(project(far,obs,8).loss[!own] == 1340.);
+
+        auto firecracker = body(&Firecracker.stats,{5.,20.},486.,486.,3.,own,false);
+        firecracker.speed = 0.;
+        Field f;
+        f.push_back(firecracker);
+        f.push_back(tower({9.,20.},!own));
+        f.push_back(tower({12.,20.},!own));
+        f.push_back(tower({10.,26.},!own));
+        assert(project(f,obs,4).loss[!own] == 0.);
+        Trajectory trace;
+        const auto hit = project(f,obs,11,{},&trace);
+        assert(hit.loss[!own] > 510.);
+        if (!own) {
+            const auto& points = trace.samples[5];
+            assert(!points.empty() && std::abs(points.front().p.x-4.) < 1.e-6);
+        }
+        const auto* evolved = find_stats(Firecracker.id,1);
+        assert(evolved);
+        f[0] = body(evolved,{5.,20.},486.,486.,3.,own,false);
+        f[0].speed = 0.;
+        assert(project(f,obs,11).loss[!own] > hit.loss[!own]);
+        Field zones;
+        zones.push_back(tower({9.,20.},!own));
+        zones.fireworks.push_back({{9.,20.},0.,2.5,3.,own});
+        zones.fireworks.push_back({{9.,20.},0.,1.2,2.5,own});
+        assert(project(zones,obs,3).loss[!own] == 12.);
+    }
+    auto observed = obs;
+    History history;
+    history.update(observed);
+    observed.tick += 5;
+    cr::Entity shooter{};
+    shooter.entity_id = 100;
+    shooter.owner = obs.owner;
+    shooter.name = "Firecracker";
+    shooter.entity_kind = "character";
+    shooter.position = cr::Point{5000,obs.own_y(20000)};
+    shooter.hitpoints = shooter.max_hitpoints = 486;
+    cr::Entity rocket{};
+    rocket.entity_id = 101;
+    rocket.owner = shooter.owner;
+    rocket.name = "FirecrackerProjectile";
+    rocket.entity_kind = "projectile";
+    rocket.position = cr::Point{6500,obs.own_y(20000)};
+    rocket.visible_aim = cr::Point{9500,obs.own_y(20000)};
+    observed.entities = {shooter,rocket};
+    auto snapshot = observe(observed,history);
+    assert(snapshot.rockets.size() == 1 && std::abs(snapshot.rockets[0].at-.3) < 1.e-6);
+    auto who = std::ranges::find(snapshot,shooter.entity_id,&Piece::entity);
+    assert(who != snapshot.end() && std::abs(who->next-2.875) < 1.e-6);
+    history.update(observed);
+    observed.tick += 5;
+    observed.entities = {shooter};
+    snapshot = observe(observed,history);
+    who = std::ranges::find(snapshot,shooter.entity_id,&Piece::entity);
+    assert(who != snapshot.end() && std::abs(who->next-2.625) < 1.e-6);
+}
+
+cr::Action decide(const cr::Observation& obs) {
+    check_contacts(obs);
+    check_fans(obs);
+    return cr::wait();
+}
+'''
+
+
 @unittest.skipUnless(anchors.DOCKER or shutil.which("g++"), "requires g++ or CR_TEST_DOCKER=1")
 class S1MasterSearchTests(unittest.TestCase):
+    def test_contact_mechanics_and_projectile_spread(self):
+        self.run_probe(CONTACT_PROBE)
+
     def test_available_continuation_changes_after_first_play(self):
+        self.run_probe(PROBE)
+
+    def run_probe(self, program):
         with tempfile.TemporaryDirectory() as folder:
             package = Path(folder) / "probe"
             package.mkdir()
-            for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp",
-                           "initiative.hpp", "exchange.hpp", "contact.hpp", "spells.hpp", "profile.hpp",
-                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp", "campaign.hpp"):
-                shutil.copyfile(PACKAGE / header, package / header)
-            (package / "bot.cpp").write_text(PROBE)
+            for header in PACKAGE.glob("*.hpp"):
+                shutil.copyfile(header, package / header.name)
+            (package / "bot.cpp").write_text(program)
             binary = Path(folder) / "bot"
             command = [sys.executable, "workspace/cpp/build.py", str(package), "--output", str(binary)]
             if not anchors.DOCKER:
                 command.append("--local")
-            subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
+            result = subprocess.run(command, cwd=anchors.ROOT, timeout=60, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
             self.binaries = {"probe": binary}
             for seat in (0, 1):
                 with self.subTest(seat=seat):
