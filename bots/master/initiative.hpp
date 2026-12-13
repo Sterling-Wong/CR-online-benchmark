@@ -92,4 +92,22 @@ inline std::array<Reply, 3> answers(const Ledger& m, const Card& attack, const S
     return result;
 }
 
+// A quick spell issued on sight can miss every Goblin. Schedule its
+// first pulse after landing, using the same clock for wait and attack.
+inline void meet_drop(Reply& reply, const contact::Drop& drop) {
+    if (!reply.card || !drop.card)
+        return;
+    reply.at = drop.center;
+    const auto id = reply.card->id;
+    if (expert::rolling(id))
+        reply.at.y = std::min(31.5, reply.at.y + 3.);
+    const double distance = std::sqrt(reply.at.gap2({9., 29.}));
+    const double travel = expert::rolling(id) ? 1.3 : id == Arrows.id ? 1. + distance / 22. :
+                    id == Fireball.id ? 1. + distance / 12. :
+                    id == Snowball.id ? 1. + distance / 16. :
+                    id == Poison.id ? 2.5 : id == Earthquake.id ? 2. : 1.25;
+    const double ready = .25 * std::ceil(4. * (drop.landing + .2 - travel));
+    reply.delay = std::max({reply.delay, drop.reveal, ready});
+}
+
 } // namespace s1::initiative

@@ -453,7 +453,20 @@ struct Activation {
     int child = -1;
     int start = -1;
 };
+// An incoming Barrel or an active Graveyard can draw an answer before
+// the first troop appears. Track the first such threat on each flank.
+struct Drop {
+    const Card* card = nullptr;
+    Point center{};
+    double reveal = 0., landing = 0.;
+};
 struct Field : std::vector<Piece> {
+    std::array<Drop, 2> drops{};
+    void notice(const Card& card, Point p, double reveal, double landing) {
+        auto& d = drops[p.x >= 9.];
+        if (!d.card || landing < d.landing)
+            d = {&card, p, std::max(.25, reveal), landing};
+    }
     std::vector<Cast> committed;
     Activation activation;
 };
@@ -820,6 +833,10 @@ inline void track_shots(const cr::Observation& o, const History& prev, Field& f)
 // tower before any of those troops are visible. Keep their arrival times
 // on the same clock as hypothetical deployments, for either seat.
 inline void barrel(Field& f, Point center, bool own, double at) {
+    if (own) {
+        const double flight = std::sqrt(center.gap2({9., 3.})) / 8.;
+        f.notice(GoblinBarrel, center, at - flight + .25, at);
+    }
     const auto& s = Goblins.stats;
     double hp = s.ranked_hitpoints.value_or(323);
     for (Point offset : {Point{0., 1.6}, Point{1.4, -.8}, Point{-1.4, -.8}}) {
@@ -833,6 +850,8 @@ inline void barrel(Field& f, Point center, bool own, double at) {
 }
 
 inline void grave(Field& f, Point center, bool own, double age) {
+    if (own && age < 5.5)
+        f.notice(Graveyard, center, .25 - age, std::max(0., 2. - age));
     // Only the cadence and region are public. Use representative bearings
     // for the next few bodies, never an inferred random sequence.
     constexpr Point offsets[] = {{-2., 0.}, {0., 2.5}, {2., 0.}, {0., -2.5}};

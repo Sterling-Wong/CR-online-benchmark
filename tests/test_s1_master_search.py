@@ -44,6 +44,44 @@ cr::Action decide(const cr::Observation& obs) {
     assert(against_swarm[1].card && against_swarm[1].card->id == Log.id);
     assert(enemy.plays == 6 && enemy.seen.size() == 2 && enemy.upper == 2.);
 
+    // Judge the timing of a defense from completed visible exchanges
+    // only. Repeated events and the wrong side cannot add a second hit.
+    Reactions habits;
+    cr::Event run{};
+    run.tick = 20;
+    run.owner = obs.owner;
+    run.position = cr::Point{3500, obs.own_y(14500)};
+    run.card_id = HogRider.id;
+    auto stop = run;
+    stop.tick = 45;
+    stop.owner = 1 - obs.owner;
+    stop.position = cr::Point{7500, obs.own_y(21500)};
+    stop.card_id = Cannon.id;
+    habits.observe(obs, run);
+    habits.observe(obs, stop);
+    habits.observe(obs, stop);
+    habits.settle(70);
+    assert(habits.size == 0 && habits.quick() == .5);
+    habits.settle(75);
+    assert(habits.size == 1 && habits.quick() > .5);
+    run.tick = 100;
+    habits.observe(obs, run);
+    stop.tick = 125;
+    stop.position = cr::Point{14500, obs.own_y(21500)};
+    habits.observe(obs, stop);
+    habits.settle(155);
+    assert(habits.size == 2 && habits.quick() == .5);
+
+    contact::Field incoming;
+    contact::deploy(incoming, GoblinBarrel, GoblinBarrel.stats, {3.5, 25.5}, 3., true, 0.);
+    const auto& flight = incoming.drops[0];
+    assert(flight.card && flight.card->id == GoblinBarrel.id);
+    assert(flight.reveal == 1.25 && flight.landing > flight.reveal + 2.);
+    auto rolling = against_swarm[1];
+    initiative::meet_drop(rolling, flight);
+    assert(rolling.delay >= flight.reveal && rolling.delay + 1.3 >= flight.landing);
+    assert(rolling.at.y > flight.center.y);
+
     const Board board(obs);
     auto view = obs;
     cr::Event ghost{};

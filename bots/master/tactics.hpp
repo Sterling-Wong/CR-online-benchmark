@@ -34,7 +34,65 @@ inline bool remote(cr::Id id) {
 }
 inline bool siege(cr::Id id) { return id == Mortar.id || id == Xbow.id; }
 
+// Only completed, publicly visible exchanges contribute to the prior.
+// Repeated pushes in one lane must not count a single defense twice.
+struct Reactions {
+    struct Attack {
+        int tick = -1;
+        bool answered = false;
+    };
+    std::array<Attack, 2> pending{};
+    std::array<bool, 4> recent{};
+    int size = 0;
+    void settle(int tick) {
+        for (auto& a : pending) {
+            if (a.tick < 0 || tick <= a.tick + 50)
+                continue;
+            std::rotate(recent.begin(), recent.begin() + 1, recent.end());
+            recent.back() = a.answered;
+            size = std::min(4, size + 1);
+            a = {};
+        }
+    }
+    double quick() const {
+        return (1. + std::ranges::count(recent, true)) / (2. + size);
+    }
+    void observe(const cr::Observation& obs, const cr::Event& event) {
+        const auto* c = find(event.card_id.value_or(0));
+        if (!c || !event.position || !event.owner)
+            return;
+        const Position p = position(obs, *event.position);
+        const int side = lane(p);
+        if (*event.owner == obs.owner) {
+            const bool direct = remote(c->id) && p.y >= 20.;
+            const bool fast = c->id == Prince.id || c->id == Assassin.id ||
+                              (c->stats.buildings_only.value_or(false) && c->id != IceGolemite.id);
+            if ((direct || (fast && c->kind == Kind::troop && p.y >= 13.)) &&
+                std::abs(p.x - 9.) > 1.85 && pending[side].tick < 0)
+                pending[side] = {event.tick, false};
+            return;
+        }
+        if (remote(c->id) || c->stats.buildings_only.value_or(false))
+            return;
+        const double depth = 32. - p.y;
+        const bool guard = c->kind == Kind::spell ? depth >= 7. && depth <= 22. :
+                                                     depth >= 4. && depth <= 15.75;
+        if (!guard)
+            return;
+        for (int i : {side, 1 - side}) {
+            auto& a = pending[i];
+            const int lag = event.tick - a.tick;
+            if (a.tick >= 0 && !a.answered && lag >= 20 && lag <= 50 &&
+                (side == i || std::abs(p.x - 9.) <= 1.85)) {
+                a.answered = true;
+                return;
+            }
+        }
+    }
+};
+
 struct Ledger {
+    Reactions reactions;
     int tick = 0;
     cr::Id sequence = 0;
     int plays = 0;
@@ -66,6 +124,8 @@ struct Ledger {
             if (!event.owner)
                 continue;
             const auto id = event.card_id.value_or(0);
+            reactions.settle(event.tick);
+            reactions.observe(obs, event);
             if (*event.owner == obs.owner) {
                 own_remote_plays += remote(id);
                 std::rotate(recent.begin(), recent.begin() + 1, recent.end());
@@ -86,6 +146,7 @@ struct Ledger {
                 upper = std::max(0., upper - (cost.is_null() ? 1. : cost.number()));
             }
         }
+        reactions.settle(obs.tick);
         refill(obs.tick, multiplier);
         if (active_frame)
             debit_observed_skills(obs);

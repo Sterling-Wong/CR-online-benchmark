@@ -330,7 +330,10 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
                               : response_to(m, lead->air, lead->structures, amount);
     if (!guard)
         return std::nullopt;
-    const double reaction = lead->arrival > 0. ? std::max(1.25,lead->arrival + .25) : .5;
+    const auto& drop = f.drops[objective.x >= 9.];
+    const bool landing = drop.card && lead->p.gap2(drop.center) < 8. &&
+                         lead->arrival >= drop.landing - .01;
+    const double reaction = landing ? drop.reveal : lead->arrival > 0. ? std::max(1.25,lead->arrival + .25) : .5;
     const double delay = std::max(reaction, .25 * std::ceil(4. * (guard->base_cost - m.enemy_elixir) / refill));
     if (delay + 1. >= r.end)
         return std::nullopt;
@@ -343,11 +346,14 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
         const double u = std::clamp((p.y - lead->p.y) / std::max(.5, objective.y - lead->p.y), 0., 1.);
         p.x = std::floor(lead->p.x + (objective.x - lead->p.x) * u) + .5;
     }
+    if (landing)
+        p = {drop.center.x, std::clamp(drop.center.y - 1.5, 18.5, 27.5)};
     if (guard->kind == Kind::building)
         p = {left ? 7.5 : 10.5, 21.5};
     else if (guard->stats.range.value_or(0) >= 3500) {
         p.x = std::clamp(p.x + (left ? 2. : -2.), 1.5, 16.5);
-        p.y = std::min(24.5, p.y + 2.5);
+        if (!landing)
+            p.y = std::min(24.5, p.y + 2.5);
     }
     return Intercept{guard, p, delay};
 }
