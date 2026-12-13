@@ -297,6 +297,94 @@ cr::Action decide(const cr::Observation& obs) {
         assert(contact::overlaps({7.,8.},3.,tower));
         assert(!contact::overlaps({7.,9.},3.,tower));
     }
+    {
+        const auto& original = obs;
+        using namespace contact;
+        auto obs=original;
+        History prior;
+        prior.update(obs);
+        obs.tick += 5;
+        cr::Entity turret{};
+        turret.entity_id=90;
+        turret.owner=obs.owner;
+        turret.name="MusketeerTurret";
+        turret.entity_kind="building";
+        turret.position=cr::Point{3500,obs.own_y(21000)};
+        turret.hitpoints=2000;
+        turret.max_hitpoints=2454;
+        obs.entities={turret};
+        auto forecast=observe(obs,prior);
+        auto find_turret = [&](const Field& field) {
+            const auto it=std::ranges::find(field, turret.entity_id, &Piece::entity);
+            assert(it != field.end());
+            return *it;
+        };
+        auto simulated=find_turret(forecast);
+        assert(simulated.windup==.5 && simulated.size==.6 && simulated.missile->shot=="MusketeerTurret_Projectile");
+        assert(std::abs(simulated.ready-.875)<1e-6);
+        prior.update(obs);
+        obs.tick+=5;
+        assert(std::abs(find_turret(observe(obs,prior)).ready-.625)<1e-6);
+
+        cr::Deployment native{};
+        native.remaining_wall_ms=300;
+        native.remaining_native_ms=350;
+        obs.entities.front().deployment_runtime=native;
+        assert(std::abs(find_turret(observe(obs,prior)).ready-.3)<1e-6);
+        obs.entities.front().deployment_runtime.reset();
+        prior={};
+        cr::Entity shot{};
+        shot.entity_id=91;
+        shot.owner=obs.owner;
+        shot.name="MusketeerTurret_Projectile";
+        shot.entity_kind="projectile";
+        shot.position=cr::Point{3500,obs.own_y(23200)};
+        obs.entities.push_back(shot);
+        forecast=observe(obs,prior);
+        simulated=find_turret(forecast);
+        assert(simulated.destination>=0);
+        assert(forecast[simulated.destination].tower && !forecast[simulated.destination].own);
+        assert(std::abs(simulated.next-.46)<1e-6 && std::abs(simulated.flight-.115)<1e-6);
+        assert(project(forecast,obs,1).loss[0]>=237.);
+    }
+    {
+        const auto& original = obs;
+        using namespace contact;
+        auto obs = original;
+        cr::Entity sparky{};
+        sparky.entity_id = 90;
+        sparky.owner = 1 - obs.owner;
+        sparky.name = "ZapMachine";
+        sparky.position = cr::Point{3500, obs.own_y(13300)};
+        sparky.hitpoints = sparky.max_hitpoints = 2319;
+        sparky.entity_kind = "character";
+        obs.entities = {sparky};
+        History prior;
+        prior.update(obs);
+        obs.tick += 5;
+        prior.update(obs);
+        assert(prior.sparky_locks.size() == 1);
+        obs.tick += 5;
+        auto skeleton = sparky;
+        skeleton.entity_id = 91;
+        skeleton.owner = obs.owner;
+        skeleton.name = "Skeleton";
+        skeleton.hitpoints = skeleton.max_hitpoints = 130;
+        skeleton.position = cr::Point{4500, obs.own_y(12100)};
+        obs.entities.push_back(skeleton);
+        auto field = observe(obs, prior);
+        auto find_sparky = [&](Field& f) { return std::ranges::find(f, sparky.entity_id, &Piece::entity); };
+        auto shooter = find_sparky(field);
+        assert(shooter->target >= 0 && field[shooter->target].tower);
+        assert(choose(*shooter, field, 0.) == shooter->target);
+        assert(project(field, obs, 10).loss[1] == 2126.);
+        obs.tick += 10;
+        field = observe(obs, prior);
+        shooter = find_sparky(field);
+        assert(shooter->target < 0);
+        const int target = choose(*shooter, field, 0.);
+        assert(target >= 0 && field[target].entity == skeleton.entity_id);
+    }
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;

@@ -285,7 +285,66 @@ struct History {
         }
         return last;
     }
+    struct TowerLock {
+        cr::Id shooter;
+        Point aim;
+        int since;
+    };
+    std::vector<TowerLock> sparky_locks;
+
+    std::vector<TowerLock> sparky_aims(const cr::Observation& o) const {
+        std::vector<TowerLock> next;
+        if (tick + 5 != o.tick)
+            return next;
+        for (const auto& unit : o.entities) {
+            if (unit.name != "ZapMachine" || !unit.position || !unit.hitpoints || *unit.hitpoints <= 0 ||
+                (unit.deployment_runtime && unit.deployment_runtime->remaining_native_ms.value_or(0) > 0))
+                continue;
+            const auto point = [&](cr::Point p) { return Point{p[0] * .001, o.own_y(p[1]) * .001}; };
+            const Point p = point(*unit.position);
+            const auto old = std::ranges::find_if(tracks, [&](const Track& t) {
+                return !t.projectile && t.owner == unit.owner && t.id == unit.entity_id;
+            });
+            if (old == tracks.end() || old->p.gap2(p) > .0144)
+                continue;
+            const auto existing = std::ranges::find(sparky_locks, unit.entity_id, &TowerLock::shooter);
+            std::optional<TowerLock> best;
+            double distance = 100.;
+            for (const auto& tower : o.towers) {
+                if (tower.owner == unit.owner || !tower.position || !tower.active.value_or(false) ||
+                    tower.hitpoints.value_or(0) <= 0)
+                    continue;
+                const Point aim = point(*tower.position);
+                const double d2 = aim.gap2(p), reach = tower.tower_kind == "king" ? 7.4 : 7.;
+                if (d2 > reach * reach)
+                    continue;
+                // TargetingVisit.java @ 81c05ce30c02180c3a03234ce6f77a3ea40e15cd
+                // keeps a reference through an attack while it is still in range.
+                if (existing != sparky_locks.end() && aim.gap2(existing->aim) < .01) {
+                    best = *existing;
+                    distance = -1.;
+                    break;
+                }
+                if (d2 < distance) {
+                    best = TowerLock{unit.entity_id, aim, o.tick};
+                    distance = d2;
+                }
+            }
+            if (!best)
+                continue;
+            const bool alternative = distance >= 0. && std::ranges::any_of(o.entities, [&](const auto& e) {
+                return e.owner != unit.owner && e.position && e.hitpoints.value_or(e.max_hitpoints.value_or(0)) > 0 &&
+                       (e.entity_kind == "character" || e.entity_kind == "building") && !airborne(e.name) &&
+                       p.gap2(point(*e.position)) < distance;
+            });
+            if (!alternative)
+                next.push_back(*best);
+        }
+        return next;
+    }
+
     void update(const cr::Observation& o) {
+        sparky_locks = sparky_aims(o);
         std::vector<Discharge> current_shots;
         for (const auto& e : o.entities)
             if ((e.name == "ZapMachine" || e.name.starts_with("AngryBarbarian_EV1")) && e.position &&
@@ -322,7 +381,7 @@ struct History {
         towers = std::move(current_towers);
         std::vector<Zone> current;
         for (const auto& e : o.entities)
-            if (e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) ||
+            if (e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
                                              e.name == "Rage" || e.name == "HealSpirit" ||
                                              e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea" ||
@@ -394,12 +453,14 @@ struct Missile {
     std::string_view unit;
     double speed;
     std::string_view shot;
+    double launch_radius = 0.;
 };
 inline constexpr Missile missiles[] = {
     {"SpearGoblin", 10., "SpearGoblinProjectile"},
     {"ZapMachine", 28., "ZapMachineProjectile"},
     {"Archer", 12., "ArcherArrow"},
     {"Musketeer", 20., "MusketeerProjectile"},
+    {"MusketeerTurret", 20., "MusketeerTurret_Projectile", 1.4},
     {"BlowdartGoblin", 16., "BlowdartGoblinProjectile"},
     {"RascalGirl", 16., "RascalGirlProjectile"},
     {"LittlePrince", 16., "LittlePrinceProjectile"},
@@ -711,7 +772,10 @@ inline void secondary(Piece& a, std::string_view name) {
         a.period = .5;
         a.damage = 237.;
         a.decay = a.full / 10.;
-        a.windup = .7;
+        // The locked MusketeerTurret row has a 500 ms HitSpeed and zero LoadTime.
+        a.size = .6;
+        a.windup = a.period;
+        a.missile = missile(name);
     } else if (name == "GoblinDummy") {
         a.damage = 106.;
         a.period = 1.1;
@@ -1179,7 +1243,8 @@ inline void track_missiles(const cr::Observation& o, const History& prev, Field&
             }
         }
         if (source) {
-            source->next = std::max(0., source->period - std::sqrt(source->p.gap2(p)) / kind->speed);
+            const double distance = std::max(0., std::sqrt(source->p.gap2(p)) - kind->launch_radius);
+            source->next = std::max(0., source->period - distance / kind->speed);
             source->flight = std::sqrt(p.gap2(f[target].p)) / kind->speed;
             source->destination = source->target = target;
             source->in_range = true;
@@ -1306,8 +1371,15 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
         if (e.name == "DarkPrinceHero_Mount" && !e.hitpoints && prev.speed(e, p, o.tick) <= .01)
             a.ready = std::max(a.ready, 1. - prev.age(e, o.tick));
-        if (e.name == "MusketeerTurret" && a.hp == a.full)
-            a.ready = std::max(a.ready, .65);
+        if (e.name == "MusketeerTurret" && !e.deployment_runtime) {
+            // BattleMusketeerHeroTest.java @ 81c05ce30c02180c3a03234ce6f77a3ea40e15cd.
+            // Visible from placement, the turret deploys for 1000 ms; damage
+            // taken during that time does not bring its first attack forward.
+            if (prev.tick + 5 == o.tick)
+                a.ready = std::max(0., .875 - prev.age(e, o.tick));
+            else if (a.hp == a.full)
+                a.ready = .65;
+        }
         // Sparky charges while moving. Range is measured to the tower edge.
         if (e.name == "ZapMachine") {
             a.windup = .5;
@@ -1317,6 +1389,24 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
         f.push_back(a);
     }
+    if (prev.tick + 5 == o.tick && !prev.sparky_locks.empty())
+        for (auto& a : f) {
+            if (!a.reloading || a.ready > 0.)
+                continue;
+            const auto lock = std::ranges::find(prev.sparky_locks, a.entity, &History::TowerLock::shooter);
+            if (lock == prev.sparky_locks.end())
+                continue;
+            for (int i = 0; i < int(f.size()); ++i) {
+                const auto& t = f[i];
+                if (!t.tower || !a.accepts(t,0.) || t.p.gap2(lock->aim) >= .01 ||
+                    a.p.gap2(t.p) > std::pow(a.reach(t), 2))
+                    continue;
+                a.target = i;
+                a.in_range = true;
+                a.next = std::max(a.next, 1. - .05 * (o.tick - lock->since));
+                break;
+            }
+        }
     for (const auto& hit : prev.recent(o)) {
         // A projectile that left the board between observations can
         // identify a princess lock until the next release. Skip overlap
@@ -1838,9 +1928,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 pos[i].x += (a.p.x - b.p.x) * recoil;
                 pos[i].y += (a.p.y - b.p.y) * recoil;
             }
-            if (a.missile && d2 > std::pow(dt * a.missile->speed + (a.reloading ? 1.2 : 0.), 2)) {
+            const double start_radius = a.reloading ? 1.2 : a.missile ? a.missile->launch_radius : 0.;
+            if (a.missile && d2 > std::pow(dt * a.missile->speed + start_radius, 2)) {
                 a.destination = j;
-                a.flight = now + (std::sqrt(d2) - (a.reloading ? 1.2 : 0.)) / a.missile->speed;
+                a.flight = now + (std::sqrt(d2) - start_radius) / a.missile->speed;
                 a.next = std::max(a.flight, a.next);
                 continue;
             }
