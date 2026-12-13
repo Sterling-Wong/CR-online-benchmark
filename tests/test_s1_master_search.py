@@ -22,6 +22,45 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
+    // A new building can pull by geometry, but cannot explain motion
+    // that happened before its first appearance.
+    auto bridge = [&](bool visible_before, int x, int gap) {
+        auto frame = obs;
+        frame.entities.clear();
+        cr::Entity hog{};
+        hog.owner = 1 - obs.owner;
+        hog.entity_id = 27;
+        hog.entity_kind = "character";
+        hog.name = "HogRider";
+        hog.hitpoints = hog.max_hitpoints = 2711;
+        hog.position = cr::Point{2200, obs.own_y(16162)};
+        cr::Entity cannon{};
+        cannon.owner = obs.owner;
+        cannon.entity_id = 28;
+        cannon.entity_kind = "building";
+        cannon.name = "Cannon";
+        cannon.hitpoints = cannon.max_hitpoints = 1316;
+        cannon.position = cr::Point{x, obs.own_y(8500)};
+        frame.entities.push_back(hog);
+        if (visible_before)
+            frame.entities.push_back(cannon);
+        contact::History prior;
+        prior.update(frame);
+        frame.tick += gap;
+        hog.position = cr::Point{2610, obs.own_y(15482)};
+        frame.entities = {hog, cannon};
+        auto f = contact::observe(frame, prior);
+        const auto unit = std::ranges::find(f, hog.entity_id, &contact::Piece::entity);
+        assert(unit != f.end());
+        const int target = contact::choose(*unit, f, 0.);
+        assert(target >= 0);
+        return std::pair{unit->pursuit >= 0, f[target].entity == cannon.entity_id};
+    };
+    assert(bridge(false, 8500, 5) == std::make_pair(false, false));
+    assert(bridge(false, 7500, 5) == std::make_pair(false, true));
+    assert(bridge(true, 8500, 5) == std::make_pair(true, true));
+    assert(bridge(true, 8500, 10) == std::make_pair(false, false));
+
     // Check both the hand and the issue time before crediting a response.
     Ledger enemy;
     enemy.seen[Cannon.id] = 1;

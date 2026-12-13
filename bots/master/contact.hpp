@@ -186,6 +186,7 @@ struct History {
     double age(const cr::Entity& e, int now) const { return (now - first_seen(e, now)) * .05; }
     int tick = -1;
     std::vector<Track> tracks;
+    std::vector<cr::Id> visible_targets;
     double speed(const cr::Entity& e, Point p, int now) const {
         if (tick < 0 || now <= tick || now - tick > 20)
             return -1.;
@@ -295,7 +296,10 @@ struct History {
         });
         add_rolls(o, rolls);
         std::vector<Track> next;
+        visible_targets.clear();
         for (const auto& e : o.entities) {
+            if (e.position && (e.entity_kind == "character" || e.entity_kind == "building"))
+                visible_targets.push_back(e.entity_id);
             if (!e.position || (e.entity_kind != "character" && e.entity_kind != "projectile"))
                 continue;
             Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
@@ -1190,10 +1194,14 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                     const double cosine = ((b.p.x - a.p.x) * (a.p.x - t.p.x) +
                                            (b.p.y - a.p.y) * (a.p.y - t.p.y)) / (d * travel);
                     const double match = .055 - (1. - cosine) - .004 * d;
-                    if (match > score) {
-                        score = match;
-                        a.pursuit = i;
-                    }
+                    // An entity first seen now can draw aggro normally,
+                    // but it cannot explain the preceding motion.
+                    if (match <= score)
+                        continue;
+                    if (!b.tower && std::ranges::find(prev.visible_targets, b.entity) == prev.visible_targets.end())
+                        continue;
+                    score = match;
+                    a.pursuit = i;
                 }
                 break;
             }
