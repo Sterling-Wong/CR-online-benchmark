@@ -183,6 +183,27 @@ cr::Action decide(const cr::Observation& obs) {
             frame.push_back({{6.5,12.},7000.,0.,false,true,true});
         assert(pool.aim(0,{},path) < 0);
     }
+    {
+        auto view = obs;
+        auto& mask = *view.placements[0];
+        mask.visible_card_id = mask.effective_card_id = HogRider.id;
+        mask.effective_cost = 4.;
+        const s1::Board home(view);
+        plans::detail::Pool blocked(home);
+        assert(blocked.flank(0,0,true) < 0);
+        mask.bitmap.fill(0xff);
+        plans::detail::Pool pool(home);
+        for (int side : {0,1}) {
+            const auto edge = pool.flank(0,side,true);
+            const auto inner = pool.flank(0,side,false);
+            assert(edge >= 0 && inner >= 0 && edge != inner);
+            assert(pool.entries[edge].option.p.y == 14.5);
+            assert(plans::detail::lane(pool.entries[inner].option.p) == side);
+        }
+        view.effective_elixir = 3.;
+        plans::detail::Pool poor(home);
+        assert(poor.flank(0,0,true) < 0);
+    }
     const auto lead_value = plans::Search::lead_value;
     assert(lead_value(0,3000.,3000.) == 0.);
     assert(lead_value(1,2000.,4000.) == -lead_value(-1,4000.,2000.));

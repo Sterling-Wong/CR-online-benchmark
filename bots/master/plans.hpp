@@ -254,6 +254,25 @@ public:
         return best > 0. ? add_play(slot,target,0.) : -1;
     }
 
+    // Put both sides of a pull into the root search. Refining the
+    // selected card later cannot rescue a runner rejected in the centre.
+    int flank(int slot, int side, bool outside) {
+        if (legal[slot].empty()) return -1;
+        const auto& card = *cards[slot];
+        const auto* tower = board.lanes[side].enemy;
+        if (!tower || !tower->position || tower->tower_kind == "king") return -1;
+        const int sign = (side ? 1 : -1) * (outside ? 1 : -1);
+        if (s1::remote(card.id)) {
+            const auto center = s1::position(o,*tower->position);
+            const int x = int(center.x) + 2*sign;
+            const int y = int(center.y) + (outside ? 1 : -1);
+            return add_play(slot,{x,o.own_row(y)},0.);
+        }
+        if (card.kind != cr::cards::Kind::troop || !runner(card,*variants[slot])) return -1;
+        const int x = int(s1::lane_x(side)) + sign*(outside ? 2 : 1);
+        return add_play(slot,{x,o.own_row(14)},0.);
+    }
+
     void complete(int slot) {
         using namespace cr::cards;
         const auto* card = cards[slot];
@@ -478,6 +497,13 @@ inline std::vector<Option> propose(const s1::Board& board, const std::vector<s1:
         append(best([&](const Entry& e) {
             return slot_of(e.option) == slot ? e.option.priority : unavailable;
         }));
+    }
+    if (!block && !finish && pool.elixir >= 5. &&
+        std::ranges::none_of(board.lanes, [](const auto& lane) { return lane.threat; })) {
+        for (int side : {board.focus,1-board.focus})
+            for (bool outer : {true,false})
+                for (int slot = 0; slot < cr::hand_size && result.size() < limit; ++slot)
+                    append(pool.flank(slot,side,outer));
     }
     while (result.size() < limit) {
         const int index = best([&](const Entry& e) {
