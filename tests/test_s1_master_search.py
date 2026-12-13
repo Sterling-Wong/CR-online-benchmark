@@ -800,6 +800,21 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
+    {
+        auto cycle = test;
+        cycle.race.bank = 10.;
+        const plans::Option cast{cr::wait(),&Fireball,&Fireball.stats,{3.5,25.5},4.,plans::Intent::spell,0.};
+        cycle.waiting.nearest[0] = 1700.;
+        auto hit = cycle.waiting;
+        assert(cycle.chip(cast,hit) == 0.);
+        hit.nearest[0] -= Fireball.ranked_crown_damage;
+        assert(cycle.chip(cast,hit) > 0.);
+        cycle.race.bank = 7.;
+        assert(cycle.chip(cast,hit) == 0.);
+        cycle.race.bank = 10.;
+        cycle.waiting.loss[1] = 300.;
+        assert(cycle.chip(cast,hit) == 0.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());

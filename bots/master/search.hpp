@@ -320,6 +320,20 @@ struct Search {
         return std::min(500.,.4*damage) * (4-since)/4.;
     }
 
+    // A spell also rotates the hand. Give that credit only when it
+    // banks real damage on the closest tower and leaves a full answer.
+    double chip(const Option& a, const Result& r) const {
+        if (a.intent != Intent::spell || a.p.y < 19. || a.card->ranked_crown_damage < 100 ||
+            r.won || waiting.won || waiting.loss[1] || r.loss[1] || waiting.exposed || r.exposed ||
+            crown_lead > 0 || race.bank - a.cost < 4.)
+            return 0.;
+        const double gain = waiting.nearest[0] - r.nearest[0];
+        if (gain < .8 * a.card->ranked_crown_damage) return 0.;
+        const bool late = obs.phase == "overtime" || obs.remaining_ms.value_or(180000) <= 60000;
+        if (!late && race.bank + race.clock.earn(1.) < 10.) return 0.;
+        return std::min(195. * a.cost, (late ? 4. : 2.5) * gain);
+    }
+
     double intent(const Option& a, const Result& r) const {
         double extra = 0.;
         if (finish && same(*finish, a.action))
@@ -330,7 +344,7 @@ struct Search {
             extra += std::clamp(180. * a.priority,-450., 1150.);
         if (!a.card)
             return extra;
-        extra += rotation_window(a,r);
+        extra += rotation_window(a,r) + chip(a,r);
         const auto* threat = board.lanes[a.p.x >= 9.].threat;
         if (race.threat && race.their_order <= 1. && obs.phase == "overtime" &&
             a.cost >= 5. && a.p.y < 8. && !r.won) {

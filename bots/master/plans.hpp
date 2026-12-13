@@ -270,6 +270,12 @@ public:
                 }
                 continue;
             }
+            if (card->kind == Kind::spell && card->ranked_crown_damage >= 100 &&
+                elixir >= costs[slot] + 4. && flank.enemy && flank.enemy->position &&
+                flank.enemy->tower_kind != "king") {
+                const auto p = s1::position(o,*flank.enemy->position);
+                near(slot,p,1.5,side == board.focus ? 2. : .5);
+            }
             if (const auto* threat = flank.threat) {
                 const auto p = threat->point;
                 const bool building = card->kind == Kind::building;
