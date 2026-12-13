@@ -638,6 +638,17 @@ struct Piece {
     Point across{}, recoil{};
     double size = .5; // Collision radius in tiles.
     double reach(const Piece& b) const { return range + size + b.size; }
+    // A zero hit-speed multiplier pauses a running attack clock, even
+    // on a crown tower. Refreshing a stun extends only the uncovered
+    // part of the interval. A projectile already fired keeps flying.
+    void stun_for(double at, double duration) {
+        const double end = at + duration;
+        const double added = std::max(0.,end - std::max(at,ready));
+        ready = std::max(ready,end);
+        next = std::max(ready,next + added);
+        strikes = 0;
+        run = 0.;
+    }
     bool bridges_only() const { return !air && ghost == GhostForm::none; }
     bool accepts(const Piece& b, double now, bool area = false) const {
         return own != b.own && !b.spectral && (area || !b.ghost_invisible) && b.hp > 0 &&
@@ -2800,12 +2811,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 if (id == Earthquake.id)
                     hit = a.building ? 455. : 130.;
                 strike(i, a.tower ? double(cast.card->ranked_crown_damage) / waves : hit);
+                if (id == Zap.id)
+                    stun[i] = 1;
                 if (id == Freeze.id ||
-                    (!a.tower && (id == Zap.id || id == Snowball.id || expert::rolling(id)))) {
+                    (!a.tower && (id == Snowball.id || expert::rolling(id)))) {
                     if (!a.building && expert::rolling(id))
                         pos[i].y += direction * .8;
-                    if (id == Zap.id)
-                        stun[i] = 1;
                     a.ready = std::max(a.ready, until + (id == Freeze.id ? 4. : .4));
                     a.run = 0.;
                     a.strikes = 0;
@@ -2938,12 +2949,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 a.next = std::max(now, a.next) + 1.1;
                 a.strikes = 0;
             }
-            if (stun[i] && !a.tower) {
-                a.ready = std::max(a.ready, until + .4);
+            if (stun[i]) {
+                a.stun_for(now + .5 * dt, .5);
                 if (a.reloading)
                     a.next = std::max(a.next, a.ready + 3.);
-                a.strikes = 0;
-                a.run = 0.;
             }
             if (snare[i])
                 a.slowed = until + 2.;

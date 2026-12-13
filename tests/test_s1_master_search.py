@@ -1650,6 +1650,15 @@ void check_zap(const cr::Observation& obs) {
     tower.tower = true;
     tower.size = 1.;
     line.push_back(tower);
+    auto clock = tower;
+    clock.next = 2.;
+    clock.flight = 1.75;
+    clock.stun_for(1.25,.5);
+    assert(clock.next == 2.5 && clock.ready == 1.75 && clock.flight == 1.75);
+    clock.stun_for(1.50,.5);
+    assert(clock.next == 2.75 && clock.ready == 2.);
+    clock.stun_for(1.50,.5);
+    assert(clock.next == 2.75);
     line.cast(&Zap,&Zap.stats,tower.p,0.);
     assert(project(line,obs,20).loss[0] == 77.);
     line.committed.clear();
