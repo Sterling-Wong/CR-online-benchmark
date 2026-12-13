@@ -138,7 +138,11 @@ struct Search {
         };
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
-        double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
+        // With crowns even, splitting a push is worth less than making
+        // the first tower fall. Keep valuing defense in either lane.
+        const double attack = crown_lead ? focus : std::max(.65,focus);
+        double result = utility + attack * race_gain(0) - focus * race_gain(1)
+                        + 200. * foe - price(cost);
         if (obs.phase == "normal" && crown_lead) {
             const int next = crown_lead + r.destroyed[0] - r.destroyed[1];
             const double gain = lead_value(next,r.live[1],r.live[0])

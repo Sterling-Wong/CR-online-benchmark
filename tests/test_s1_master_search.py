@@ -815,6 +815,18 @@ cr::Action decide(const cr::Observation& obs) {
         cycle.waiting.loss[1] = 300.;
         assert(cycle.chip(cast,hit) == 0.);
     }
+    {
+        auto split = test;
+        split.crown_lead = 0;
+        contact::Result front;
+        front.low[0] = front.nearest[0] = 3500.;
+        front.loss[0] = front.progress[0] = 700.;
+        auto focused = front;
+        focused.nearest[0] -= 700.;
+        assert(split.value(focused,4.) > split.value(front,4.) + 400.);
+        front.nearest[0] -= 350.;
+        assert(split.value(focused,4.) > split.value(front,4.) + 200.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
