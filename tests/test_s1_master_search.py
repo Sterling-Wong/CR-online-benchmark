@@ -1224,6 +1224,24 @@ cr::Action decide(const cr::Observation& obs) {
     probe.race.bank = 10.;
     auto launch = campaign.compose(giant, yard, 0);
     assert(launch && !launch->first.time && launch->kind == plans::Phase::exploit);
+    {
+        plans::Option threat{cr::wait(),&GoblinBarrel,&GoblinBarrel.stats,
+                             {2.5,25.5},3.,plans::Intent::remote,0.};
+        auto loaded = probe;
+        loaded.waiting = {};
+        contact::Result gain;
+        gain.loss[0] = 1200.;
+        gain.first[0] = 5.;
+        assert(loaded.force_response(threat,gain) > 0.);
+        loaded.waiting.loss[0] = 1100.;
+        assert(!loaded.force_response(threat,gain));
+        loaded.waiting = {};
+        loaded.race.bank = 8.;
+        assert(!loaded.force_response(threat,gain));
+        loaded.race.bank = 10.;
+        gain.loss[1] = 100.;
+        assert(!loaded.force_response(threat,gain));
+    }
     const Held thrower{&GoblinBarrel, &GoblinBarrel.stats, 3., 0};
     const Held dig{&Miner, &Miner.stats, 3., 2};
     const auto toss = campaign.compose(giant, thrower, 0);

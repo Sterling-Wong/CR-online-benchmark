@@ -359,6 +359,20 @@ struct Search {
         return std::min(500.,.4*damage) * (4-since)/4.;
     }
 
+    // A low-cost threat at the tower forces a response without
+    // tying up a bridge defender. Only use this way to avoid overflow
+    // if it leaves a full reserve and creates new damage on its own.
+    double force_response(const Option& a, const Result& r) const {
+        if (a.intent != Intent::remote || a.cost > 4. || a.p.y < 20. ||
+            race.bank - a.cost < 4. || race.bank + race.clock.earn(1.25) < 10. ||
+            waiting.won || r.won || r.woke[0] || r.loss[1] || waiting.loss[1] ||
+            waiting.exposed || r.exposed || r.first[0] > 6.) return 0.;
+        const double fresh = r.loss[0] - waiting.loss[0];
+        if (fresh < 250.) return 0.;
+        const double leaked = race.bank + race.clock.earn(3.) - 10.;
+        return std::min({235.*leaked, .5*fresh, 300.});
+    }
+
     double intent(const Option& a, const Result& r) const {
         double extra = 0.;
         if (finish && same(*finish, a.action))
@@ -369,7 +383,7 @@ struct Search {
             extra += std::clamp(180. * a.priority,-450., 1150.);
         if (!a.card)
             return extra;
-        extra += rotation_window(a,r);
+        extra += rotation_window(a,r) + force_response(a,r);
         const auto* threat = board.lanes[a.p.x >= 9.].threat;
         if (race.threat && race.their_order <= 1. && obs.phase == "overtime" &&
             a.cost >= 5. && a.p.y < 8. && !r.won) {
