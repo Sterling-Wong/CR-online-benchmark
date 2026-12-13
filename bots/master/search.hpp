@@ -926,6 +926,32 @@ struct Search {
         return action;
     }
 
+    // Let a defender meet the push under tower fire. A delayed
+    // interception must still work if the timing slips by one frame.
+    static bool saves_by_waiting(const Result& now, const Result& later) {
+        return later.won >= now.won && later.destroyed[1] <= now.destroyed[1] &&
+               later.destroyed[0] >= now.destroyed[0] && later.loss[0]+100. >= now.loss[0] &&
+               later.loss[1]+200. <= now.loss[1] && later.exposed <= now.exposed &&
+               defense_cost(later)+250. < defense_cost(now);
+    }
+
+    cr::Action time_cover(const Option& a, const Result& now, Timer::time_point until) const {
+        if (!a.card || now.loss[1] < 200. || now.won || waiting.first[1] < 2.5 ||
+            race.bank + race.clock.earn(.5) >= 10. || planning_time() < 10. ||
+            a.p.y >= 16. || s1::remote(a.card->id))
+            return a.action;
+        bool previous = false;
+        for (const double delay : {.25,.5,.75,1.,1.25}) {
+            if (Timer::now() >= until) break;
+            auto line = initial;
+            add(line,a,delay);
+            const bool better = saves_by_waiting(now,contact::project(line,obs,horizon));
+            if (previous && better) return cr::wait();
+            previous = better;
+        }
+        return a.action;
+    }
+
     cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
         const auto& root = options[chosen.index];
         if (waiting.loss[1] < 250.) return approach(chosen);
@@ -944,7 +970,8 @@ struct Search {
         };
         if (Timer::now() >= until) return root.action;
         double best = cost(root,chosen.open) - 160.;
-        cr::Action action = root.action;
+        Option selected = root;
+        Result outcome = chosen.open;
         std::array<bool,cr::hand_size> tried{};
         for (const auto& bid : bids) {
             const auto& base = options[bid.index];
@@ -960,7 +987,7 @@ struct Search {
                     {1,-1},{-1,-1},{1,1},{-1,1},{2,0},{-2,0},{0,-2},{0,2}}};
             const int extra = base.card->kind != Kind::spell && board.lanes[side].threat ? cover.size() : 0;
             for (int i = -extra; i < int(near.size()); ++i) {
-                if (Timer::now() >= until) return action;
+                if (Timer::now() >= until) return selected.action;
                 const int x = i < 0 ? cover[i+extra][0] : int(base.p.x) + near[i][0];
                 const int y = i < 0 ? cover[i+extra][1] : int(base.p.y) + near[i][1];
                 if (i < 0 && std::abs(x-int(base.p.x)) + std::abs(y-int(base.p.y)) <= 2)
@@ -982,12 +1009,13 @@ struct Search {
                     continue;
                 const double score = cost(a,r);
                 if (score < best) {
-                    action = a.action;
+                    selected = a;
+                    outcome = r;
                     best = score;
                 }
             }
         }
-        return action;
+        return time_cover(selected,outcome,until);
     }
 
     // Reprice the part of the exchange that happens after the short

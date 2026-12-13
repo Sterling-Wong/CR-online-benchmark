@@ -22,6 +22,19 @@ using namespace s1;
 void init(int) {}
 
 void check_exchange(const cr::Observation& obs) {
+    const auto saves = plans::Search::saves_by_waiting;
+    contact::Result early_block, late_block;
+    early_block.loss[1] = 700.;
+    late_block.loss[1] = 260.;
+    assert(saves(early_block,late_block));
+    late_block.destroyed[1] = 1;
+    assert(!saves(early_block,late_block));
+    late_block.destroyed[1] = 0;
+    late_block.exposed = 450.;
+    assert(!saves(early_block,late_block));
+    late_block.exposed = 0.;
+    late_block.loss[1] = 600.;
+    assert(!saves(early_block,late_block));
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));
