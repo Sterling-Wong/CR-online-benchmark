@@ -61,7 +61,8 @@ inline double radius(std::string_view n) {
         n == "Assassin" || n.starts_with("Ghost") || n.starts_with("EliteArcher") ||
         n.starts_with("ElectroDragon") || n == "electro_dragon_ev1" || n.starts_with("Hunter") ||
         n.starts_with("Cannon") || n.starts_with("Furnace") || n == "BombTower" || n == "MusketeerTurret" ||
-        n.starts_with("Mortar") || n == "Xbow" || n == "InfernoTower" || n.starts_with("GoblinDemolisher"))
+        n.starts_with("Mortar") || n == "Xbow" || n == "InfernoTower" || n == "PhoenixEgg" ||
+        n.starts_with("GoblinDemolisher"))
         return .6;
     return .5;
 }
@@ -448,7 +449,8 @@ struct History {
             } else if (cannon_marker(e.name) || e.name == "Ghost" || e.name == "Ghost_EV1" ||
                        e.name == "Ghost_EV1_Clone" || e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1" ||
                 e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
-                e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
+                e.name == "DarkPrinceHero_Mount" || e.name == "PhoenixEgg" ||
+                e.name == "PhoenixNoRespawn" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
                                              e.name == "DummyZap_EV1_Visual" ||
                                              e.name == "Rage" || e.name.starts_with("BarbarianRage") ||
@@ -505,6 +507,8 @@ inline double first_strike(std::string_view n) {
         n == "DarkPrinceHero_Mount" || n == "LittlePrince" || n == "Assassin" || n == "RoyalHog" ||
         n == "Tesla" || n == "RascalBoy" || n == "Goblin" || n == "BarbLogBarbarianHero")
         return .4;
+    if (n == "PhoenixNoRespawn")
+        return .5;
     if (n.starts_with("Bat") || n == "Goblin_Stab" || n == "HogRider" || n == "ElectroWizard" ||
         n.starts_with("Ghost") || n == "Ram" || n == "Phoenix")
         return .6;
@@ -525,7 +529,7 @@ inline double first_strike(std::string_view n) {
         return .75;
     return .5;
 }
-enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, drill, tomb, hut, lumberjack };
+enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, drill, tomb, hut, lumberjack, phoenix, phoenix_egg };
 // Speeds in tiles per second. Restrict flight tracking to ordinary
 // targeted attacks whose projectiles identify a single source type.
 struct Missile {
@@ -634,7 +638,7 @@ struct Piece {
     double ghost_idle = 0.;
     int commander = -1;
     int drill_hides = 0;
-    double birth = 1e6, death_elixir = 0., delayed = 0.;
+    double birth = 1e6, death_elixir = 0., delayed = 0., untargetable_until = 0.;
     bool frost = false, ice = false, reflect = false, heals = false, healer = false;
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
@@ -677,7 +681,7 @@ struct Piece {
     bool accepts(const Piece& b, double now, bool area = false) const {
         return own != b.own && !b.spectral && (area || !b.ghost_invisible) &&
                (!beam || !b.dash_immune(now)) && b.hp > 0 &&
-               now >= b.arrival && (!structures || b.building) && (b.air ? vs_air : vs_ground);
+               now >= b.arrival && now >= b.untargetable_until && (!structures || b.building) && (b.air ? vs_air : vs_ground);
     }
 };
 // Only a candidate generated from the current owner's public action mask
@@ -1145,6 +1149,8 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.spawn = Spawn::golemites;
         if (name.starts_with("LavaHound"))
             a.spawn = Spawn::pups;
+        if (name == "Phoenix")
+            a.spawn = Spawn::phoenix;
         a.death_elixir = combat::death_elixir(name);
         if (a.death_elixir > 0.)
             a.windup = .8;
@@ -1387,7 +1393,55 @@ inline void spawner(Piece& a, std::string_view name, double age) {
     }
 }
 
+// CRForge EntityDeaths.deathProjectiles and the locked PhoenixFireball,
+// PhoenixEgg and PhoenixNoRespawn rows (16.635.8).
+inline Piece phoenix_egg(Point p, bool own, double hp, double full, double arrival, double age = 0.) {
+    auto egg = body(nullptr,p,hp,full,1.,own,false);
+    egg.size = radius("PhoenixEgg");
+    egg.speed = egg.damage = 0.;
+    egg.arrival = arrival;
+    egg.spawn = Spawn::phoenix_egg;
+    egg.birth = arrival + std::max(.05,3.8-age);
+    egg.untargetable_until = arrival + std::max(0.,.3-age);
+    return egg;
+}
+
+inline void phoenix_fireball(Field& f, Point p, bool own, double at, bool clone = false) {
+    f.blasts.push_back({p,at,261.,own,2.5,false,2.});
+    if (f.size() < 54) {
+        const double hp = clone ? 1. : 507.;
+        f.push_back(phoenix_egg(p,own,hp,hp,at));
+    }
+}
+
 inline void produce(Field& f, Piece& parent, double until) {
+    if (parent.spawn == Spawn::phoenix_egg) {
+        const auto stats = combat::profile("Phoenix");
+        const double hp = parent.full <= 1. ? 1. : stats.stats->ranked_hitpoints.value_or(1680);
+        // SpawnPlacement's first passable quarter turn, starting forward.
+        const double forward = parent.own ? 1.1 : -1.1;
+        const double side = parent.p.x > 9. ? 1.1 : -1.1;
+        Point p{parent.p.x+.001,parent.p.y};
+        for (Point d : std::array<Point,4>{{{0.,forward},{side,0.},{0.,-forward},{-side,0.}}}) {
+            const Point q{parent.p.x+d.x,parent.p.y+d.y};
+            if (q.x < .001 || q.y < .001 || q.x >= 17.999 || q.y >= 31.999 ||
+                water(q) || water({q.x-.001,q.y}) || water({q.x,q.y-.001}) ||
+                water({q.x-.001,q.y-.001}))
+                continue;
+            p = q;
+            break;
+        }
+        p = {std::clamp(p.x,.25,17.75),std::clamp(p.y,.25,31.75)};
+        auto reborn = body(stats.stats,p,hp,hp,stats.cost,parent.own,false);
+        reborn.spawn = Spawn::none;
+        reborn.windup = first_strike("PhoenixNoRespawn");
+        reborn.arrival = until;
+        reborn.ready = until+.75;
+        parent.hp = 0.;
+        if (f.size() < 54)
+            f.push_back(reborn);
+        return;
+    }
     if (f.size() >= 54)
         return;
     Point p = parent.p;
@@ -1466,6 +1520,10 @@ inline Piece lumber_ghost(Point p, bool own, double arrival) {
 // Add descendants only after simultaneous hits have resolved. They may be
 // targeted on the next step and pay their own deployment delay.
 inline void release(Field& f, const Piece dead, double now) {
+    if (dead.spawn == Spawn::phoenix) {
+        phoenix_fireball(f,dead.p,dead.own,now+.05,dead.full <= 1.);
+        return;
+    }
     if (dead.spawn == Spawn::none || f.size() >= 54)
         return;
     const Stats* s = nullptr;
@@ -1951,6 +2009,10 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         if (!e.position || (e.entity_kind != "character" && e.entity_kind != "building"))
             continue;
         auto [s, cost] = combat::profile(e.name);
+        if (e.name == "PhoenixNoRespawn") {
+            s = combat::profile("Phoenix").stats;
+            cost = 4.;
+        }
         if (e.name == "Graveyard_rework_Skeleton" || e.name == "SkeletonArmy_EV1_Spectral") {
             s = &Skeletons.stats;
             cost = .35;
@@ -1989,6 +2051,15 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
+        if (e.name == "PhoenixEgg") {
+            const double age = prev.age(e,o.tick);
+            a = phoenix_egg(p,e.owner == o.owner,hp,e.max_hitpoints.value_or(int(hp)),0.,age);
+        } else if (e.name == "PhoenixNoRespawn") {
+            a.spawn = Spawn::none;
+            a.windup = first_strike(e.name);
+            if (prev.tick + 5 == o.tick)
+                a.ready = std::max(0.,.625-prev.age(e,o.tick));
+        }
         if (e.name.starts_with("Ghost_EV1_Summon_"))
             a = ghost_summon(p,hp,e.max_hitpoints.value_or(130),e.owner == o.owner);
         if (e.name == "RageBarbarianEvoGhost")
@@ -2248,6 +2319,11 @@ inline Field observe(const cr::Observation& o, const History& prev) {
             (e.name == "FirecrackerFireworksBig_EV1" || e.name == "FirecrackerFireworksSmall_EV1")) {
             const bool big = e.name == "FirecrackerFireworksBig_EV1";
             f.fireworks.push_back({p,-prev.age(e,o.tick),big ? 2.5 : 1.2,big ? 3. : 2.5,own});
+            continue;
+        }
+        if (e.entity_kind == "projectile" && e.name == "PhoenixFireball") {
+            const auto aim = e.visible_aim.value_or(*e.position);
+            phoenix_fireball(f,{aim[0]*.001,o.own_y(aim[1])*.001},own,.05);
             continue;
         }
         if (e.entity_kind != "projectile" || !e.visible_aim) continue;
@@ -3202,7 +3278,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     continue;
                 double d = std::sqrt(d2);
                 double shift = std::min(.24, .65 * (r - d)) / d;
-                const double weight = a.in_range == b.in_range ? .5 : a.in_range ? .2 : .8;
+                const double weight = a.spawn == Spawn::phoenix_egg ? 0. :
+                                      b.spawn == Spawn::phoenix_egg ? 1. :
+                                      a.in_range == b.in_range ? .5 : a.in_range ? .2 : .8;
                 double x = (pos[i].x - pos[k].x) * shift, y = (pos[i].y - pos[k].y) * shift;
                 // Forward movement through an allied group tends to
                 // fan out, rather than to form a stationary queue.

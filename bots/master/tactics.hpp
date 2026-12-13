@@ -8,7 +8,7 @@
 #include <array>
 #include <cmath>
 #include <map>
-#include <set>
+#include <vector>
 
 namespace s1 {
 using namespace cr::cards;
@@ -141,7 +141,6 @@ struct Defenses {
     struct Block { cr::Id card; Position point; int lag; };
     std::array<Attack,2> pending{};
     std::map<cr::Id,Block> prior;
-    std::map<std::string,int,std::less<>> unlocated;
 
     void observe(const cr::Observation& obs,const cr::Event& e) {
         const auto* c = find(e.card_id.value_or(0));
@@ -187,8 +186,27 @@ struct Ledger {
     int own_remote_plays = 0;
     std::array<cr::Id, 4> recent{};
     double lower = 6., upper = 6.;
-    std::set<std::string, std::less<>> paid_events;
+    // One receipt per public order. Only a delayed location needs
+    // its original tick, and revealing it never pays for a second play.
+    struct Payment { std::string id; int pending_tick; };
+    std::vector<Payment> paid_events;
     std::map<cr::Id, int> seen;
+
+    // Confirm the visible hand and four recent draws form one
+    // unambiguous cycle. The preview fixes the order of the queue.
+    bool full_cycle(const cr::Player& player) const {
+        if (player.hand.size() != 4 || player.next_card != recent.front())
+            return false;
+        cr::Id ids[8];
+        int used = 0;
+        for (int i = 0; i < 4; ++i)
+            for (auto id : {player.hand[i], recent[i]}) {
+                if (!id || id == Mirror.id || std::find(ids,ids+used,id) != ids+used)
+                    return false;
+                ids[used++] = id;
+            }
+        return true;
+    }
 
     void refill(int next, double multiplier) {
         double gained = std::max(0, next - tick) * multiplier / 56.;
@@ -213,26 +231,29 @@ struct Ledger {
             // charged. Credit the original timing without paying twice.
             if (event.event_type == "action_position_revealed" && !native.is_null() &&
                 event.owner == 1-obs.owner && event.position) {
-                const auto it = defenses.unlocated.find(native.as<std::string>());
-                if (it != defenses.unlocated.end()) {
+                const auto it = std::ranges::find(paid_events,native.as<std::string>(),&Payment::id);
+                if (it != paid_events.end() && it->pending_tick >= 0) {
                     auto located = event;
-                    located.tick = it->second;
+                    located.tick = it->pending_tick;
                     defenses.observe(obs,located);
                     reactions.observe(obs,located);
                     assault.update(obs,located);
-                    defenses.unlocated.erase(it);
+                    it->pending_tick = -1;
                 }
                 continue;
             }
             if (event.event_type != "action_executed" && event.event_type != "card_revealed")
                 continue;
-            if (!native.is_null() && !paid_events.insert(native.as<std::string>()).second)
-                continue;
+            if (!native.is_null()) {
+                auto id = native.as<std::string>();
+                if (std::ranges::find(paid_events,id,&Payment::id) != paid_events.end())
+                    continue;
+                const bool pending = !event.position && event.owner == 1-obs.owner;
+                paid_events.push_back({std::move(id),pending ? event.tick : -1});
+            }
             if (!event.owner)
                 continue;
             const auto id = event.card_id.value_or(0);
-            if (!event.position && *event.owner != obs.owner && !native.is_null())
-                defenses.unlocated.emplace(native.as<std::string>(),event.tick);
             reactions.settle(event.tick);
             reactions.observe(obs, event);
             defenses.observe(obs,event);
@@ -319,7 +340,7 @@ private:
 
     static constexpr int duplicate_window = 32;
     struct MarkersSeen {
-        std::set<cr::Id> entities;
+        std::vector<cr::Id> entities;
         int last_first_seen = -duplicate_window;
     };
     std::array<MarkersSeen, skill_markers.size()> seen_markers{};
@@ -346,7 +367,8 @@ private:
                 if (entity.name != marker.name || entity.entity_kind != marker.kind)
                     continue;
                 auto& history = seen_markers[i];
-                if (history.entities.insert(entity.entity_id).second) {
+                if (std::ranges::find(history.entities,entity.entity_id) == history.entities.end()) {
+                    history.entities.push_back(entity.entity_id);
                     if (obs.tick - history.last_first_seen >= duplicate_window) {
                         lower = std::max(0., lower - marker.cost);
                         upper = std::max(0., upper - marker.cost);

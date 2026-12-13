@@ -158,18 +158,13 @@ struct Rotation {
         const auto& p = race.obs.own_player();
         if (p.hand.size() != 4)
             return r;
-        std::set<cr::Id> known;
         for (int i = 0; i < 4; ++i) {
             r.hand[i] = entry(find(p.hand[i]));
             if (const auto& slot = race.obs.placements[i]; slot && slot->effective_cost)
                 r.hand[i].cost = *slot->effective_cost;
             r.queue[i] = entry(find(race.ledger.recent[i]));
-            known.insert(p.hand[i]);
-            known.insert(race.ledger.recent[i]);
         }
-        const bool complete = known.size() == 8 && !known.contains(0) && !known.contains(Mirror.id) &&
-                              race.preview && r.queue[0].card == race.preview;
-        if (!complete) {
+        if (!race.preview || !race.ledger.full_cycle(p)) {
             r.queue = {};
             r.queue[0] = entry(race.preview);
         }

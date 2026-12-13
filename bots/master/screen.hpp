@@ -12,7 +12,7 @@ struct Screen {
     };
     std::array<Arrival, 2> arrivals{};
     cr::Id sequence = 0;
-    std::set<std::string, std::less<>> seen;
+    std::vector<std::string> seen;
 
     void update(const cr::Observation& obs) {
         for (const auto& e : obs.events) {
@@ -27,8 +27,11 @@ struct Screen {
                 id != Prince.id && id != DarkPrince.id && id != AngryBarbarians.id)
                 continue;
             const auto& native = e.data.get("native_event_id");
-            if (!native.is_null() && !seen.insert(native.as<std::string>()).second)
-                continue;
+            if (!native.is_null()) {
+                auto key = native.as<std::string>();
+                if (std::ranges::find(seen,key) != seen.end()) continue;
+                seen.push_back(std::move(key));
+            }
             const auto p = position(obs, *e.position);
             if (p.y >= 17. && p.y <= 20. && std::abs(p.x - 9.) >= 2.)
                 arrivals[lane(p)] = {e.tick, id, p.y};

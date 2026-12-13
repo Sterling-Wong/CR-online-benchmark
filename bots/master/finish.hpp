@@ -76,18 +76,14 @@ inline std::optional<cr::Action> lethal(const Board& board, const Ledger& ledger
     const auto point = position(obs, *target->position);
     Turn start;
     start.bank = obs.effective_elixir.value_or(0.);
-    bool cycle = player.next_card && *player.next_card == ledger.recent.front();
-    std::set<cr::Id> ids;
+    bool cycle = ledger.full_cycle(player);
     for (int i = 0; i < 4; ++i) {
         start.hand[i] = find(player.hand[i]);
         start.queue[i] = find(ledger.recent[i]);
         if (!start.hand[i] || player.hand[i] == Mirror.id)
             return std::nullopt;
         cycle &= start.queue[i] && ledger.recent[i] != Mirror.id;
-        ids.insert(player.hand[i]);
-        ids.insert(ledger.recent[i]);
     }
-    cycle &= ids.size() == 8;
     auto reaches = [&](const Card* c) {
         return c && c->ranked_crown_damage > 0 && arrival(*c, point) < 20. &&
                3 * c->ranked_crown_damage >= *target->hitpoints;

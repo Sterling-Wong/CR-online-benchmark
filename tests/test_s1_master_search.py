@@ -774,7 +774,12 @@ cr::Action decide(const cr::Observation& obs) {
         Ledger recent;
         recent.update(view);
         recent.update(view);
-        assert(recent.plays == 1 && recent.defenses.unlocated.empty());
+        assert(recent.plays == 1 && recent.paid_events.back().pending_tick < 0);
+        cast.seq = 4;
+        view.events = {cast};
+        recent.update(view);
+        assert(recent.plays == 1);
+        cast.seq = 2;
         assert(recent.defenses.prior.at(GoblinBarrel.id).lag == 25);
         assert(recent.reactions.quick() > .5 && recent.assault.answer == Arrows.id);
         Ledger deferred;
@@ -1072,6 +1077,12 @@ cr::Action decide(const cr::Observation& obs) {
         assert(!attempt());  // The other spell is not confirmed.
         rival.recent = {Archer.id,IceSpirits.id,Goblins.id,MiniPekka.id};
         assert(attempt());   // Three casts of 253 overcome 608 missing health.
+        assert(rival.full_cycle(clock.own_player()));
+        auto repeat = clock.own_player();
+        repeat.hand[1] = rival.recent.back();
+        assert(!rival.full_cycle(repeat));
+        repeat.hand[1] = Mirror.id;
+        assert(!rival.full_cycle(repeat));
         --rival.recent[0];
         assert(!attempt());  // An unverified rotation cannot promise the return.
 
@@ -2278,6 +2289,97 @@ void check_bandit_dash(const cr::Observation& obs) {
     }
 }
 
+void check_phoenix(const cr::Observation& obs) {
+    using namespace contact;
+    const auto stats = combat::profile("Phoenix");
+    assert(stats.stats && stats.stats->ranked_hitpoints == 1680);
+    for (bool own : {false,true}) {
+        const Point p{3.5,own ? 23. : 9.}, crown{3.5,own ? 25. : 7.};
+        Piece tower{crown,1200.,1200.,0.,!own,true};
+        tower.tower = tower.vs_air = true;
+        tower.damage = 0.;
+        tower.speed = tower.windup = 0.;
+        tower.range = 7.5;
+        auto bird = body(stats.stats,p,1.,1680.,4.,own,false);
+        Field fight;
+        fight.push_back(tower);
+        fight.push_back(bird);
+        fight.blasts.push_back({p,.05,3.,!own,.25});
+        assert(project(fight,obs,8).loss[!own] == 261.);
+
+        Field children;
+        release(children,bird,.2);
+        assert(children.size() == 1 && children.blasts.size() == 1);
+        auto& egg = children.front();
+        assert(egg.hp == 507. && egg.speed == 0. && egg.damage == 0.);
+        assert(!tower.accepts(egg,.4) && tower.accepts(egg,.6));
+        assert(!tower.accepts(egg,.4,true));
+        assert(std::abs(egg.birth-4.05) < 1.e-6);
+        produce(children,egg,4.05);
+        assert(children.size() == 2 && children[0].hp == 0.);
+        const auto reborn = children.back();
+        assert(reborn.hp == 1680. && reborn.damage == 347. && reborn.air && reborn.vs_air);
+        assert(reborn.spawn == Spawn::none && std::abs(reborn.ready-4.8) < 1.e-6);
+        assert(std::abs(reborn.p.y-p.y-(own ? 1.1 : -1.1)) < 1.e-6);
+        release(children,reborn,5.);
+        assert(children.size() == 2 && children.blasts.size() == 1);
+        bird.full = 1.;
+        release(children,bird,.2);
+        assert(children.back().full == 1.);
+        produce(children,children.back(),4.05);
+        assert(children.back().full == 1. && children.back().spawn == Spawn::none);
+
+        Field bank;
+        bank.push_back(phoenix_egg({9.,own ? 14.5 : 17.5},own,507.,507.,0.));
+        produce(bank,bank.front(),3.8);
+        assert(std::abs(bank.back().p.x-7.9) < 1.e-6);
+        assert(bank.back().p.y == (own ? 14.5 : 17.5));
+
+        auto scene = obs;
+        cr::Entity shell{};
+        shell.entity_id = 771;
+        shell.name = "PhoenixEgg";
+        shell.entity_kind = "character";
+        shell.owner = own ? scene.owner : 1-scene.owner;
+        shell.position = cr::Point{3500,scene.own_y(int(p.y*1000.))};
+        shell.hitpoints = 1;
+        shell.max_hitpoints = 507;
+        scene.entities = {shell};
+        History history;
+        history.update(scene);
+        scene.tick += 5;
+        history.update(scene);
+        scene.tick += 5;
+        auto observed = observe(scene,history);
+        const auto found = std::ranges::find(observed,shell.entity_id,&Piece::entity);
+        assert(found != observed.end() && std::abs(found->birth-3.3) < 1.e-6);
+        assert(found->p.gap2(p) < 1.e-6 && found->untargetable_until == 0.);
+        assert(found->damage == 0. && found->speed == 0. && found->size == .6);
+
+        Field hatch;
+        hatch.push_back(tower);
+        hatch.push_back(phoenix_egg(p,own,1.,507.,0.));
+        assert(project(hatch,obs,24).loss[!own] == 0.);
+        assert(project(hatch,obs,32).loss[!own] > 0.);
+        assert(project(hatch,obs,32,{&Zap,p,-1.2,!own}).loss[!own] == 0.);
+
+        scene.entities[0].name = "PhoenixNoRespawn";
+        scene.entities[0].entity_id = 772;
+        scene.entities[0].hitpoints = scene.entities[0].max_hitpoints = 1680;
+        observed = observe(scene,history);
+        const auto revived = std::ranges::find(observed,scene.entities[0].entity_id,&Piece::entity);
+        assert(revived != observed.end() && revived->air && revived->damage == 347.);
+        assert(revived->spawn == Spawn::none && revived->windup == .5 && revived->ready == .625);
+
+        scene.entities[0].name = "PhoenixFireball";
+        scene.entities[0].entity_kind = "projectile";
+        observed = observe(scene,{});
+        assert(observed.blasts.size() == 1 && observed.blasts[0].own == own);
+        assert(observed.blasts[0].p.gap2(p) < 1.e-6);
+        assert(observed.back().spawn == Spawn::phoenix_egg);
+    }
+}
+
 void check_observed_assassin_dash(const cr::Observation& obs) {
     using namespace contact;
     for (bool own : {false,true}) {
@@ -2337,6 +2439,7 @@ void check_observed_assassin_dash(const cr::Observation& obs) {
 
 cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
+    check_phoenix(obs);
     check_observed_assassin_dash(obs);
     check_bandit_dash(obs);
     check_future_river_jump(obs);
