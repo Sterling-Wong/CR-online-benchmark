@@ -175,12 +175,21 @@ struct Search {
     // Give the next exchange more weight when income can fund a new
     // response well inside the forecast. Keep the full price of both
     // orders, crowns, and any already-exposed attack on our tower.
-    static double exchange_timing(const Result& r, double income) {
+    // Restore late damage if the side taking it has already paid for
+    // its forecast orders and cannot buy another three-elixir answer.
+    static double next_defense(const Result& r, int side, double remaining) {
+        const double shortfall = std::clamp(1.-remaining/3.,0.,1.);
+        return shortfall * (r.loss[side]-r.early[side]);
+    }
+
+    static double exchange_timing(const Result& r, double income,
+                                  double ours, double theirs) {
         if (r.won || r.destroyed[0] || r.destroyed[1] || r.end < 6.)
             return 0.;
         const double material = r.survivors[1] - r.survivors[0];
         const double late = r.loss[0] - r.early[0] - (r.loss[1] - r.early[1]);
-        const double change = 175. * (r.early_material-material) - late;
+        const double change = 175. * (r.early_material-material) - late +
+                              next_defense(r,0,theirs) - next_defense(r,1,ours);
         return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.);
     }
 
@@ -198,8 +207,12 @@ struct Search {
         double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
         // A queued pair compares two issue times for the same card. A
         // fixed checkpoint can straddle their arrivals and bias that race.
-        if (obs.pending_actions.empty())
-            result += exchange_timing(r,race.clock.earn(4.));
+        if (obs.pending_actions.empty()) {
+            const double refill = race.clock.earn(4.);
+            const double ours = race.bank + refill - cost + r.elixir_earned(true,4.);
+            const double theirs = ledger.estimate() + refill - foe + r.elixir_earned(false,4.);
+            result += exchange_timing(r,refill,ours,theirs);
+        }
         if (obs.phase == "normal" && crown_lead) {
             const int next = crown_lead + r.destroyed[0] - r.destroyed[1];
             const double gain = lead_value(next,r.live[1],r.live[0])

@@ -408,7 +408,17 @@ void check_exchange(const cr::Observation& obs) {
         result.end = 9.6;
         result.loss[0] = 1200.;
         result.early_material = 3.;
-        auto score = plans::Search::exchange_timing;
+        const auto score = [&](const contact::Result& r, double rate) { return plans::Search::exchange_timing(r,rate,3.,3.); };
+        const auto funded = plans::Search::next_defense;
+        assert(funded(result,0,3.) == 0.);
+        assert(funded(result,0,1.) > funded(result,0,2.));
+        assert(funded(result,1,1.) == 0.);
+        result.loss[1] = 1200.;
+        assert(funded(result,1,1.) == funded(result,0,1.));
+        result.loss[1] = 0.;
+        result.early[0] = 1200.;
+        assert(funded(result,0,0.) == 0.);
+        result.early[0] = 0.;
         assert(score(result,3.) < score(result,1.5) && score(result,1.5) < 0.);
         result.early[0] = result.loss[0];
         assert(score(result,3.) > 0.);
