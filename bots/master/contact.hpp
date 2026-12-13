@@ -1751,6 +1751,18 @@ inline int choose(Piece& a, const Field& f, double now) {
     return best;
 }
 
+// CRForge 81c05ce ReferenceSetter and RemovalNotice. A unit already
+// attacking can transfer its clock to a new target in reach. A charged
+// shot or ramping beam has separate reload or sequence state.
+inline void retarget(Piece& a, const Field& f, int next) {
+    if (next == a.target) return;
+    a.launch = -1.;
+    a.in_range = a.in_range && next >= 0 && !a.beam && !a.reloading &&
+                 a.p.gap2(f[next].p) <= std::pow(a.reach(f[next]), 2);
+    a.strikes = 0;
+    a.target = next;
+}
+
 struct Result {
     Point objective{};
     double priority = 0., progress[2]{};
@@ -2071,12 +2083,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 a.across = {};
             }
             const int j = choose(a, f, now);
-            if (j != a.target) {
-                a.launch = -1.;
-                a.in_range = false;
-                a.strikes = 0;
-                a.target = j;
-            }
+            retarget(a, f, j);
             if (j < 0)
                 continue;
             const Piece& b = f[j];
