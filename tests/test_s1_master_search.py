@@ -13,8 +13,7 @@ PACKAGE = anchors.ROOT / "bots/master"
 
 
 PROBE = r'''
-#include "initiative.hpp"
-#include "screen.hpp"
+#include "search.hpp"
 
 #include <cassert>
 
@@ -92,6 +91,73 @@ cr::Action decide(const cr::Observation& obs) {
     auto broke = first;
     broke.cost = 8.;
     assert(!beam::response_to(board, &broke, left));
+
+    // A revealed spell only sets a deadline once it can be cycled
+    // and paid for. Tower and position are owner-relative in both seats.
+    auto race = obs;
+    for (auto& t : race.towers)
+        if (t.owner == obs.owner && t.tower_kind == "princess_left")
+            t.hitpoints = 220;
+    Ledger caster;
+    caster.seen[Fireball.id] = 1;
+    caster.plays = 4;
+    assert(finish::opposing_finish(race,caster) == 100.);
+    caster.plays = 5;
+    const double hit = finish::opposing_finish(race,caster);
+    assert(hit > 2. && hit < 4.);
+    caster.upper = 1.;
+    assert(finish::opposing_finish(race,caster) > hit + 2.5);
+
+    // A draw becomes available after playing the current slot. The
+    // hand before the play cannot use a spell in the preview.
+    const beam::Reply barrel{&GoblinBarrel, {3.5,6.5}};
+    for (auto& player : race.players)
+        if (player.owner == obs.owner)
+            player.next_card = Log.id;
+    const Board after(race);
+    assert(!beam::response_to(after,nullptr,barrel,2.));
+    assert(!beam::response_to(after,&first,barrel,1.9));
+    auto log = beam::response_to(after,&first,barrel,2.);
+    assert(log && log->card->id == Log.id && log->point.y < barrel.point.y);
+
+    // An affordable counterpush that can end overtime before our
+    // intercept arrives must retain its terminal value.
+    auto bare = race;
+    bare.entities.clear();
+    bare.events.clear();
+    bare.placements = {};
+    bare.hand_slots = {};
+    const Board exposed(bare);
+    const auto field = contact::observe(bare, {});
+    Ledger runner;
+    runner.plays = 5;
+    runner.seen[HogRider.id] = 1;
+    const std::vector<plans::Option> pass{
+        {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
+    };
+    plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
+    auto idle = test.evaluate(0);
+    assert(test.counter(idle) < -1600. && idle.losing_race);
+
+    // Income is piecewise across both transitions, rounded up to a
+    // decision tick. An observed skill may span several observations.
+    const plans::Timeline early{119.}, late{239.};
+    assert(early.ready(3. / 2.8) == 2.);
+    assert(late.ready(5. / 2.8) == 2.);
+    assert(early.ready(3.01 / 2.8) == 2.25);
+    Ledger account;
+    race.tick = 0;
+    race.entities.clear();
+    race.events.clear();
+    cr::Entity turret{};
+    turret.name = "MusketeerTurret";
+    turret.entity_kind = "building";
+    turret.owner = 1 - obs.owner;
+    turret.entity_id = 90;
+    race.entities = {turret};
+    account.update(race);
+    account.update(race);
+    assert(account.upper == 3. && account.lower == 3.);
     return cr::wait();
 }
 '''
@@ -104,7 +170,8 @@ class S1MasterSearchTests(unittest.TestCase):
             package = Path(folder) / "probe"
             package.mkdir()
             for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp",
-                           "initiative.hpp", "exchange.hpp", "contact.hpp", "spells.hpp", "profile.hpp"):
+                           "initiative.hpp", "exchange.hpp", "contact.hpp", "spells.hpp", "profile.hpp",
+                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp"):
                 shutil.copyfile(PACKAGE / header, package / header)
             (package / "bot.cpp").write_text(PROBE)
             binary = Path(folder) / "bot"

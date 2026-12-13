@@ -39,7 +39,8 @@ struct Ledger {
     cr::Id sequence = 0;
     int plays = 0;
     int own_remote_plays = 0;
-    double lower = 5., upper = 6.;
+    std::array<cr::Id, 4> recent{};
+    double lower = 6., upper = 6.;
     std::set<std::string, std::less<>> paid_events;
     std::map<cr::Id, int> seen;
 
@@ -52,6 +53,7 @@ struct Ledger {
 
     void update(const cr::Observation& obs) {
         const double multiplier = obs.elixir_multiplier.value_or(1.);
+        const bool active_frame = obs.tick >= tick;
         for (const auto& event : obs.events) {
             if (event.seq <= sequence)
                 continue;
@@ -66,6 +68,8 @@ struct Ledger {
             const auto id = event.card_id.value_or(0);
             if (*event.owner == obs.owner) {
                 own_remote_plays += remote(id);
+                std::rotate(recent.begin(), recent.begin() + 1, recent.end());
+                recent.back() = id;
                 continue;
             }
             refill(std::min(event.tick, obs.tick), multiplier);
@@ -83,6 +87,8 @@ struct Ledger {
             }
         }
         refill(obs.tick, multiplier);
+        if (active_frame)
+            debit_observed_skills(obs);
     }
 
     bool out_of_cycle(cr::Id id) const {
@@ -90,6 +96,52 @@ struct Ledger {
         return it != seen.end() && plays - it->second < 4;
     }
     double estimate() const { return (lower + upper) * .5; }
+
+private:
+    struct SkillMarker {
+        std::string_view name, kind;
+        int cost;
+    };
+
+    // Only effects tied to a paid skill in this ruleset. Do not infer
+    // a purchase from movement, lost visibility or ordinary projectiles.
+    static constexpr std::array skill_markers{
+        SkillMarker{"BerserkerHero_BearForm", "character", 3},
+        SkillMarker{"DarkPrinceHero_Walking", "character", 3},
+        SkillMarker{"EliteArcherHero_Dummy", "character", 2},
+        SkillMarker{"MightyMinerBomb", "building", 1},
+        SkillMarker{"MusketeerTurret", "building", 3},
+        SkillMarker{"ChampionGuard", "character", 3},
+        SkillMarker{"BarbLogHeroProjectileReRolling", "projectile", 1},
+    };
+
+    static constexpr int duplicate_window = 32;
+    struct MarkersSeen {
+        std::set<cr::Id> entities;
+        int last_first_seen = -duplicate_window;
+    };
+    std::array<MarkersSeen, skill_markers.size()> seen_markers{};
+
+    void debit_observed_skills(const cr::Observation& obs) {
+        for (const auto& entity : obs.entities) {
+            if (entity.owner != 1 - obs.owner)
+                continue;
+            for (std::size_t i = 0; i < skill_markers.size(); ++i) {
+                const auto& marker = skill_markers[i];
+                if (entity.name != marker.name || entity.entity_kind != marker.kind)
+                    continue;
+                auto& history = seen_markers[i];
+                if (history.entities.insert(entity.entity_id).second) {
+                    if (obs.tick - history.last_first_seen >= duplicate_window) {
+                        lower = std::max(0., lower - marker.cost);
+                        upper = std::max(0., upper - marker.cost);
+                    }
+                    history.last_first_seen = obs.tick;
+                }
+                break;
+            }
+        }
+    }
 };
 
 struct Unit {

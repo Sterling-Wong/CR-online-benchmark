@@ -166,5 +166,58 @@ class S1MasterForecastTests(unittest.TestCase):
                     self.assertEqual(action["kind"], "wait" if expected is None else "play_card")
 
 
+    def test_overtime_cycle_takes_the_tower_before_a_second_push(self):
+        for seat in (0, 1):
+            for mode in ("race", "deadline", "defend", "unknown"):
+                with self.subTest(seat=seat, mode=mode):
+                    view = anchors.visible(seat, elixir=4.89, enemy_left_hp=366)
+                    view.update(tick=4200)
+                    view["time"].update(elapsed_ms=210000, remaining_ms=90000, elixir_multiplier=2)
+                    if mode == "deadline":
+                        view.update(tick=5920)
+                        view["time"].update(elapsed_ms=296000, remaining_ms=4000, elixir_multiplier=3)
+                    hand = (26000014, 26000021, 28000000, 28000011)
+                    cycle = (26000010, 26000030, 27000000, 26000038)
+                    view["players"][seat].update(hand=hand, next_card=None if mode == "unknown" else cycle[0])
+                    view["events"] = [dict(
+                        owner=seat, event_type="action_executed", tick=3800 + index * 80,
+                        card_id=card, data={"native_event_id": str(index)},
+                    ) for index, card in enumerate(cycle)]
+                    view["entities"] = [
+                        anchors.unit(seat, True, 71, "IceGolemite", 3500, 15344, 1267),
+                        anchors.unit(seat, False, 72, "MightyMiner", 3500, 22499, 3595),
+                    ]
+                    if mode == "defend":
+                        view["entities"].append(anchors.unit(seat, False, 73, "HogRider", 14500, 11600, 2350))
+                    for slot, card in enumerate(hand):
+                        cells = [(x, y) for x in range(18) for y in range(32 if slot == 2 else 15)]
+                        anchors.placement(view, seat, slot, card, 2 if slot == 3 else 4, cells)
+                    action, = anchors.S1CppAnchorTests.observe(self, "master", seat, view)
+                    if mode == "race":
+                        self.assertEqual(action.get("hand_slot"), 2)
+                        self.assertLess(action["target_grid"][0], 7)
+                    elif mode == "defend":
+                        self.assertNotEqual(action.get("hand_slot"), 2)
+                    else:
+                        self.assertNotEqual(action.get("hand_slot"), 2)
+
+    def test_bank_for_lethal_spell_only_until_affordable(self):
+        for seat in (0, 1):
+            views = []
+            for tick, bank in [(4200, 3.7), (4210, 4.05)]:
+                view = anchors.visible(seat, elixir=bank, enemy_left_hp=240)
+                view.update(tick=tick)
+                view["time"].update(elapsed_ms=tick * 50, remaining_ms=300000 - tick * 50, elixir_multiplier=2)
+                view["players"][seat].update(hand=(26000000, 28000000, 26000010, 26000014))
+                anchors.placement(view, seat, 0, 26000000, 3, [(14, 14), (3, 14)])
+                anchors.placement(view, seat, 1, 28000000, 4, [(3, 25)])
+                view["action_mask"]["hand_slots"][1] = bank >= 4
+                view["entities"] = [anchors.unit(seat, True, 70, "Musketeer", 3500, 18500, 850)]
+                views.append(view)
+            first, second = anchors.S1CppAnchorTests.observe(self, "master", seat, *views)
+            self.assertEqual(first["kind"], "wait")
+            self.assertEqual(second["hand_slot"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
