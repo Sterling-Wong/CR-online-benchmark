@@ -612,6 +612,75 @@ struct Search {
         return std::max(-4000., worst)*.4;
     }
 
+    // Evaluate the same legal response window after holding or drawing.
+    // Only the current root is issued. The next observation supplies the
+    // actual placement mask, cost and form of a newly drawn card.
+    double delayed_cover(const Option& root, const Result& baseline, const Card* card,
+                         const Stats& stats, double cost, double delay) {
+        double gain = 0.;
+        const auto id = card->id;
+        const bool building = card->kind == Kind::building;
+        const bool spell = card->kind == Kind::spell;
+        if ((!building && stats.buildings_only.value_or(false)) ||
+            (spell && expert::damage(id, stats) <= 0.))
+            return 0.;
+        for (const auto& lane : board.lanes) {
+            const auto* foe = lane.threat;
+            if (!foe || foe->point.y > 19. || expired() ||
+                (foe->flying && !building && !stats.targets_air.value_or(false)))
+                continue;
+            const double x = foe->point.x, inner = x < 9. ? 1. : -1.;
+            const double speed = foe->stats ? foe->stats->move_speed.value_or(60) / 50. : 1.2;
+            const double y = std::clamp(foe->point.y - speed * (delay + 1.), 5., 13.);
+            const bool ranged = stats.range.value_or(0) >= 3500;
+            const Point center{9. - 1.5 * inner, 10.5};
+            std::array<Point, 2> points{{{x + inner * (ranged ? 2. : .5), y - (ranged ? 3. : 1.)}, center}};
+            if (building)
+                points[0] = {x + 2. * inner, std::clamp(y, 9., 12.)};
+            if (spell)
+                points = {{{x, y - (expert::rolling(id) ? 3. : 0.)}, {x, foe->point.y}}};
+            for (auto q : points) {
+                if (expired())
+                    return gain;
+                q.x = std::floor(std::clamp(q.x, 1., 16.)) + .5;
+                q.y = std::floor(std::clamp(q.y, 2., 14.)) + .5;
+                if (!spell && std::ranges::any_of(initial, [&](const contact::Piece& a) {
+                        return a.building && a.p.gap2(q) < (building ? 9. : 2.25);
+                    }))
+                    continue;
+                const Option guard{cr::wait(), card, &stats, q, cost, Intent::guard, 0.};
+                auto try_at = [&](double at) {
+                    auto line = initial;
+                    add(line,root);
+                    add(line, guard, at);
+                    ++work;
+                    auto projected = contact::project(line, obs, horizon);
+                    if (projected.won < 0 || projected.loss[1] + 180. > baseline.loss[1])
+                        return 0.;
+                    return value(projected, cost+root.cost) - value(baseline,root.cost) - 100. * at;
+                };
+                const double saving = try_at(delay);
+                if (saving > gain && !expired())
+                    gain = std::max(gain, std::min(saving, try_at(delay + .25)));
+            }
+        }
+        return gain;
+    }
+
+    double draw_cover(const Evaluation& e) {
+        const auto& root = options[e.index];
+        const auto* card = race.preview;
+        if (!root.card || root.cost > 2. || !card || card->id == Mirror.id ||
+            s1::remote(card->id) || card->id == ElixirCollector.id || e.losing_race ||
+            e.open.won > 0 || e.open.loss[1] < 450. || e.open.loss[1] > waiting.loss[1]+100.)
+            return 0.;
+        const double delay = std::max(1.25,race.clock.ready(root.cost+card->base_cost-race.bank));
+        if (delay > 2.5 || delay + 1.5 >= e.open.end)
+            return 0.;
+        const double saving = delayed_cover(root,e.open,card,card->stats,card->base_cost,delay);
+        return .65 * std::min(saving,3000.);
+    }
+
     double bank_for_defense() {
         if (timely_cover || waiting.won > 0 || waiting.loss[1] < 300.)
             return 0.;
@@ -628,50 +697,7 @@ struct Search {
                 continue;
             const auto* variant = find_stats(id, mask->form_code.value_or(0));
             const auto& stats = variant ? *variant : card->stats;
-            const bool building = card->kind == Kind::building;
-            const bool spell = card->kind == Kind::spell;
-            if ((!building && stats.buildings_only.value_or(false)) ||
-                (spell && expert::damage(id, stats) <= 0.))
-                continue;
-            for (const auto& lane : board.lanes) {
-                const auto* foe = lane.threat;
-                if (!foe || foe->point.y > 19. || expired() ||
-                    (foe->flying && !building && !stats.targets_air.value_or(false)))
-                    continue;
-                const double x = foe->point.x, inner = x < 9. ? 1. : -1.;
-                const double speed = foe->stats ? foe->stats->move_speed.value_or(60) / 50. : 1.2;
-                const double y = std::clamp(foe->point.y - speed * (delay + 1.), 5., 13.);
-                const bool ranged = stats.range.value_or(0) >= 3500;
-                const Point center{9. - 1.5 * inner, 10.5};
-                std::array<Point, 2> points{{{x + inner * (ranged ? 2. : .5), y - (ranged ? 3. : 1.)}, center}};
-                if (building)
-                    points[0] = {x + 2. * inner, std::clamp(y, 9., 12.)};
-                if (spell)
-                    points = {{{x, y - (expert::rolling(id) ? 3. : 0.)}, {x, foe->point.y}}};
-                for (auto q : points) {
-                    if (expired())
-                        return gain;
-                    q.x = std::floor(std::clamp(q.x, 1., 16.)) + .5;
-                    q.y = std::floor(std::clamp(q.y, 2., 14.)) + .5;
-                    if (!spell && std::ranges::any_of(initial, [&](const contact::Piece& a) {
-                            return a.building && a.p.gap2(q) < (building ? 9. : 2.25);
-                        }))
-                        continue;
-                    const Option guard{cr::wait(), card, &stats, q, cost, Intent::guard, 0.};
-                    auto try_at = [&](double at) {
-                        auto line = initial;
-                        add(line, guard, at);
-                        ++work;
-                        auto projected = contact::project(line, obs, horizon);
-                        if (projected.won < 0 || projected.loss[1] + 180. > waiting.loss[1])
-                            return 0.;
-                        return value(projected, cost) - value(waiting, 0.) - 100. * at;
-                    };
-                    const double saving = try_at(delay);
-                    if (saving > gain && !expired())
-                        gain = std::max(gain, std::min(saving, try_at(delay + .25)));
-                }
-            }
+            gain = std::max(gain,delayed_cover(options[0],waiting,card,stats,cost,delay));
         }
         return gain;
     }
@@ -1163,6 +1189,15 @@ struct Search {
         }
         auto& hold = *std::ranges::find(lines, 0, &Evaluation::index);
         hold.follow = bank_for_defense();
+        if (!timely_cover && waiting.loss[1] >= 450. && race.preview) {
+            std::array<bool,cr::hand_size> tried{};
+            for (int i = 0; i < shortlist && !expired(); ++i) {
+                const int slot = detail::slot_of(options[lines[i].index]);
+                if (slot < 0 || tried[slot]) continue;
+                tried[slot] = true;
+                lines[i].draw = draw_cover(lines[i]);
+            }
+        }
         if (obs.phase == "normal" && !finish && !screen && !waiting.won && !waiting.loss[0] &&
             !waiting.loss[1] && !waiting.exposed && initial.size() <= 20 &&
             obs.remaining_ms.value_or(180000) >= 15000) {

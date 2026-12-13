@@ -825,6 +825,35 @@ cr::Action decide(const cr::Observation& obs) {
         guard.plays += 4;
         assert(draw.preview_pressure(root) == 0.);
     }
+    {
+        auto view = bare;
+        view.entities.clear();
+        cr::Entity giant{};
+        giant.owner = 1 - obs.owner;
+        giant.entity_id = 909;
+        giant.entity_kind = "character";
+        giant.name = "Giant";
+        giant.hitpoints = giant.max_hitpoints = 5500;
+        giant.position = cr::Point{3500,obs.own_y(14900)};
+        view.entities.push_back(giant);
+        for (auto& tower : view.towers) tower.hitpoints = tower.max_hitpoints;
+        const Board lane(view);
+        const auto board = contact::observe(view,{});
+        const std::vector<plans::Option> roots{pass[0],{
+            cr::play(0,14,obs.own_row(4)),&Skeletons,&Skeletons.stats,
+            {14.5,4.5},1.,plans::Intent::cycle,0.}};
+        plans::Search draw{lane,view,runner,board,roots,plans::Timer::time_point::max(),{},{}};
+        draw.race.bank = 5.;
+        draw.race.preview = &Cannon;
+        draw.evaluate(0);
+        const auto cycle = draw.evaluate(1);
+        assert(draw.draw_cover(cycle) > 0.);
+        draw.race.bank = 1.;
+        assert(draw.draw_cover(cycle) == 0.);
+        draw.race.bank = 5.;
+        draw.race.preview = nullptr;
+        assert(draw.draw_cover(cycle) == 0.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
