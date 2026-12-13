@@ -206,41 +206,53 @@ cr::Action decide(const cr::Observation& obs) {
     hit_wave.first[0] = 2.;
     assert(!defense_search.reinforce(pull, body, hit_wave));
 
-    // A surviving ranged unit can be screened by the next draw,
-    // provided its cost and the other lane's reserve are both met.
-    auto rotation = obs;
-    for (auto& player : rotation.players)
-        if (player.owner == rotation.owner) {
-            player.hand = {Skeletons.id, Zap.id, Log.id, Arrows.id};
-            player.next_card = Knight.id;
+    // A breach opens the same half to ordinary troops. A visible
+    // approach is required for an additional, uncertain reinforcement.
+    auto breached = bare;
+    for (auto& tower : breached.towers)
+        if (tower.owner == obs.owner && tower.tower_kind == "princess_left")
+            tower.active = false;
+    const Board breach(breached);
+    auto wave = contact::observe(breached, {});
+    Ledger flank;
+    plans::Search open{breach, breached, flank, wave, pass, plans::Timer::time_point::max(), {}, {}};
+    assert(!open.pocket(0).card);
+    wave.push_back(contact::Piece{{3.5, 14.5}, 1600., 2200., 3., false, false});
+    assert(!open.pocket(1).card && !test.pocket(0).card);
+    const auto unknown = open.pocket(0);
+    assert(unknown.card && !unknown.known && unknown.point.x == 8.5 && unknown.point.y == 11.5);
+    flank.seen[Assassin.id] = 1;
+    flank.plays = 5;
+    const auto known = open.pocket(0);
+    assert(known.card && known.known && known.card->id == Assassin.id);
+    flank.lower = flank.upper = 0.;
+    assert(!open.pocket(0).card);
+
+    // A cheap multi-body screen drawn after the attack can cover
+    // a high-damage melee unit. A second expensive card cannot.
+    auto early_game = bare;
+    early_game.effective_elixir = 3.;
+    early_game.elapsed_ms = 11000;
+    for (auto& player : early_game.players)
+        if (player.owner == obs.owner) {
+            player.hand = {Pekka.id, Assassin.id, Lightning.id, Snowball.id};
+            player.next_card = Golem.id;
         }
-    plans::Race response{rotation, defense_pair};
-    contact::Result survivors;
-    survivors.end = 9.6;
-    contact::Piece ranged{{3.5, 14.5}, 800., 900., 4., true, false};
-    ranged.range = 5.;
-    ranged.damage = 200.;
-    ranged.period = 1.;
-    auto& wave = survivors.waves[1][0];
-    ranged.building = true;
-    wave.include(ranged, survivors.end);
-    assert(wave.ranged == 0.);
-    ranged.building = false;
-    wave.include(ranged, survivors.end);
-    assert(wave.ranged == 200. && wave.approach < 1.);
-    const plans::Option cycle{cr::play(0, 3, 8), &Skeletons, &Skeletons.stats,
-                              {3.5, 8.5}, 1., plans::Intent::cycle, 0.};
-    assert(response.initiative(survivors, pass[0], nullptr, 0.) == 0.);
-    assert(response.initiative(survivors, cycle, nullptr, 0.) > 0.);
-    assert(response.initiative(survivors, cycle, &Knight, 0.) == 0.);
-    response.clock.elapsed = 50.;
-    response.bank = 2.;
-    assert(response.initiative(survivors, cycle, nullptr, 0.) > 0.);
-    survivors.waves[0][1].front = 3000.;
-    assert(response.initiative(survivors, cycle, nullptr, 0.) == 0.);
-    survivors.waves[0][1] = {};
-    survivors.loss[1] = 600.;
-    assert(response.initiative(survivors, cycle, nullptr, 0.) == 0.);
+    const Board first_wave(early_game);
+    contact::Field advance;
+    contact::Piece heavy{{14.5, 19.5}, 6008., 6008., 7., false, false};
+    heavy.damage = 1345.;
+    heavy.period = 1.8;
+    heavy.speed = .9;
+    advance.push_back(heavy);
+    plans::Search hold{first_wave, early_game, runner, advance, pass, plans::Timer::time_point::max(), {}, {}};
+    const plans::Option commit{cr::play(1, 3, 14), &Assassin, &Assassin.stats,
+                               {3.5, 14.5}, 3., plans::Intent::rush, 0.};
+    const double stranded = hold.funding(commit);
+    hold.race.preview = &SkeletonArmy;
+    assert(stranded > 4000. && hold.funding(commit) < stranded);
+    hold.race.bank = 9.;
+    assert(hold.funding(commit) == 0.);
 
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.
