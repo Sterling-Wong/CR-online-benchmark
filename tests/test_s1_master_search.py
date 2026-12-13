@@ -27,6 +27,12 @@ void check_exchange(const cr::Observation& obs) {
     combat::rank_small(keys.begin(),keys.begin(),evens);
     combat::rank_small(keys.begin(),keys.end(),evens);
     assert((keys == std::array<int,6>{4,2,6,1,3,5}));
+    const auto reply_fee = plans::Search::reply_price;
+    assert(reply_fee(3.,4.,6./2.8) == 600.);
+    assert(reply_fee(3.,8.,4./2.8) == 300.);
+    assert(reply_fee(3.,8.,2./2.8) == 600.);
+    assert(reply_fee(1.,10.,4./2.8) == 0.);
+    assert(reply_fee(0.,6.,2./2.8) == 0.);
     const auto spend = plans::Search::spend;
     assert(spend(3.,8.,2./2.8) == 705.);
     assert(spend(3.,8.,4./2.8) == 352.5);

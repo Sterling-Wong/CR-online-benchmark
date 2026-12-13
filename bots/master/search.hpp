@@ -116,6 +116,13 @@ struct Search {
         return 235.*cost - 265.*overflow - 235.*(1.-refill)*surplus;
     }
 
+    // A purchase funded from imminent overflow hardly taxes their
+    // next response. Apply the same refill discount on both sides and
+    // never award negative credit for forcing a card.
+    static double reply_price(double cost, double bank, double income) {
+        return std::max(0.,spend(cost,bank,income)) * (200./235.);
+    }
+
     double price(double cost) const {
         return spend(cost,race.bank,race.clock.earn(2.));
     }
@@ -179,7 +186,8 @@ struct Search {
 
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
-        if (r.won || finish) return utility + 200. * foe - price(cost);
+        const double trade = reply_price(foe,ledger.estimate(),race.clock.earn(2.)) - price(cost);
+        if (r.won || finish) return utility + trade;
         // When the next crown decides the game, only the damage that
         // advances the closest tower counts in full. Recompute the
         // minimum after each forecast so switching lanes can still pay.
@@ -188,7 +196,7 @@ struct Search {
         };
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
-        double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
+        double result = utility + focus * (race_gain(0) - race_gain(1)) + trade;
         // A queued pair compares two issue times for the same card. A
         // fixed checkpoint can straddle their arrivals and bias that race.
         if (obs.pending_actions.empty())
