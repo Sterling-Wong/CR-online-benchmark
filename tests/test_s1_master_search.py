@@ -110,6 +110,127 @@ cr::Action decide(const cr::Observation& obs) {
     assert(lead_value(1,2000.,4000.) == -lead_value(-1,4000.,2000.));
     assert(lead_value(1,2000.,4000.) > lead_value(1,200.,4000.));
     assert(lead_value(0,3800.,200.) < lead_value(1,200.,3000.));
+    {
+        contact::Field allies;
+        contact::deploy(allies,BattleHealer,BattleHealer.stats,{4.,8.},4.,true,0.);
+        assert(allies.healing.size() == 1 && allies[0].healer);
+        allies[0].hp = 1000.;
+        for (const auto* c : {&Knight, &BabyDragon, &Cannon, &BattleHealer})
+            allies.push_back(contact::body(&c->stats,{4.,9.},500.,1000.,3.,true,c == &Cannon));
+        allies.push_back(contact::body(&Knight.stats,{4.,9.},500.,1000.,3.,false,false));
+        allies.healing.front().apply(allies,1.,1.2);
+        allies[1].p.x += 5.;
+        for (int i = 1; i < 7; ++i)
+            allies.healing.front().apply(allies,1.+.2*i,1.2+.2*i);
+        assert(allies[0].hp == 1000. && allies[1].hp == 820. && allies[2].hp == 820.);
+        assert(allies[3].hp == 500. && allies[4].hp == 500. && allies[5].hp == 500.);
+        contact::Healing hit{{4.,8.},0.,true,40};
+        hit.apply(allies,0.,.2);
+        hit.apply(allies,.2,.4);
+        assert(allies[1].hp == 820. && allies[2].hp == 860.);
+        contact::Healing active{{4.,8.},-.75,true,40};
+        active.apply(allies,0.,.2);
+        active.apply(allies,.2,.4);
+        active.apply(allies,.4,.6);
+        assert(allies[2].hp == 900.);
+    }
+    // The opponent receives the reward only after each killing hit.
+    {
+        using namespace contact;
+        const auto* small = combat::elixir_split_stats("ElixirGolem2");
+        const auto* blob = combat::elixir_split_stats("ElixirGolem4");
+        assert(small && blob && small->buildings_only.value_or(false) && blob->move_speed == 90);
+        for (bool own : {false, true}) {
+            auto root = body(&ElixirGolem.stats, {9., 15.}, 50., 2507., 3., own, false);
+            assert(root.spawn == Spawn::halves && root.death_elixir == 1. && root.size == .6);
+            Field split;
+            release(split, root, 2.);
+            assert(split.size() == 2);
+            for (auto& half : split) {
+                assert(std::abs(root.p.gap2(half.p) - .5625) < 1e-6);
+                assert(std::abs(half.ready - 2.05) < 1e-6);
+                assert(half.spawn == Spawn::blobs && half.death_elixir == .5);
+            }
+            Field fragments;
+            release(fragments, split.front(), 2.);
+            assert(fragments.size() == 2);
+            for (auto& part : fragments)
+                assert(part.size == .4 && part.speed == 1.8 && part.death_elixir == .5 && part.spawn == Spawn::none);
+
+            Field scene;
+            scene.push_back(root);
+            auto guard = body(&Valkyrie.stats, {9., 15.}, 5000., 5000., 4., !own, false);
+            guard.damage = 5000.;
+            guard.windup = 0.;
+            guard.speed = 0.;
+            guard.period = .25;
+            scene.push_back(guard);
+            const auto early = project(scene, obs, 1);
+            assert(early.elixir_earned(!own) == 1. && early.elixir_earned(!own, .1) == 0.);
+            assert(early.elixir_earned(own) == 0.);
+            auto outcome = project(scene, obs, 20);
+            assert(outcome.elixir_earned(!own) == 4. && outcome.rewards.size() == 7);
+            auto unpriced = outcome;
+            unpriced.rewards.clear();
+            const double delta = utility(outcome, 0.) - utility(unpriced, 0.);
+            assert(std::abs(delta - (!own ? 740. : -740.)) < 1e-6);
+        }
+
+        struct Opponent {
+            std::map<cr::Id, int> last_seen;
+            int enemy_plays = 0;
+            double enemy_elixir = 2.5;
+        } opponent;
+        Field wave;
+        wave.push_back(body(&Knight.stats, {3.5, 19.}, 2822., 2822., 3., true, false));
+        Result approach;
+        approach.end = 6.;
+        approach.priority = 300.;
+        approach.objective = {3.5, 25.5};
+        const auto initial = intercept(wave, approach, opponent, .3);
+        assert(initial && initial->card == &Knight && initial->delay == 1.75);
+        approach.rewards.push_back({.6, 1., false});
+        const auto funded = intercept(wave, approach, opponent, .3);
+        assert(funded && funded->delay == .75);
+        approach.rewards.front().time = 4.;
+        const auto too_late = intercept(wave, approach, opponent, .3);
+        assert(too_late && too_late->delay == initial->delay);
+
+        auto frame = obs;
+        frame.entities.clear();
+        frame.events.clear();
+        frame.elixir_multiplier = 1.;
+        s1::Ledger ledger;
+        ledger.tick = frame.tick;
+        ledger.lower = ledger.upper = 2.;
+        const auto troop = [&](cr::Id id, bool own, std::string_view name) {
+            cr::Entity unit{};
+            unit.entity_id = id;
+            unit.owner = own ? obs.owner : 1 - obs.owner;
+            unit.entity_kind = "character";
+            unit.name = name;
+            unit.position = cr::Point{3500, obs.own_y(12500)};
+            unit.hitpoints = unit.max_hitpoints = 576;
+            return unit;
+        };
+        const double step = 5. / 56.;
+        frame.entities = {troop(101, true, "ElixirGolem1"), troop(102, false, "ElixirGolem1")};
+        ledger.update(frame);
+        frame.tick += 5;
+        frame.entities = {troop(103, true, "ElixirGolem2"), troop(104, true, "ElixirGolem2")};
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3. + step)) < 1e-6);
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3. + step)) < 1e-6);
+        frame.tick += 10;
+        frame.entities.erase(frame.entities.begin());
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3. + 3. * step)) < 1e-6);
+        frame.tick += 5;
+        frame.entities.front().hitpoints = 0;
+        ledger.update(frame);
+        assert(std::abs(ledger.estimate() - (3.5 + 4. * step)) < 1e-6);
+    }
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;

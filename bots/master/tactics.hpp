@@ -2,6 +2,7 @@
 #pragma once
 #include "cards.hpp"
 #include "cr_arena.hpp"
+#include "profile.hpp"
 
 #include <algorithm>
 #include <array>
@@ -146,6 +147,10 @@ struct Ledger {
     void update(const cr::Observation& obs) {
         const double multiplier = obs.elixir_multiplier.value_or(1.);
         const bool active_frame = obs.tick >= tick;
+        const double death_income = active_frame ? observe_our_deaths(obs) : 0.;
+        // A death and a revealed purchase can share a frame. Pay first for
+        // the lower bound and last for the upper bound to allow either order.
+        lower = std::min(10., lower + death_income);
         for (const auto& event : obs.events) {
             if (event.seq <= sequence)
                 continue;
@@ -185,6 +190,7 @@ struct Ledger {
         refill(obs.tick, multiplier);
         if (active_frame)
             debit_observed_skills(obs);
+        upper = std::min(10., upper + death_income);
     }
 
     bool out_of_cycle(cr::Id id) const {
@@ -194,6 +200,35 @@ struct Ledger {
     double estimate() const { return (lower + upper) * .5; }
 
 private:
+    struct DeathReward { cr::Id id; double amount; };
+    std::vector<DeathReward> our_rewards;
+    int reward_tick = -1;
+
+    double observe_our_deaths(const cr::Observation& obs) {
+        if (obs.tick <= reward_tick)
+            return 0.;
+        double income = 0.;
+        if (obs.tick == reward_tick + 5)
+            for (const auto& prior : our_rewards) {
+                const auto live = std::ranges::find_if(obs.entities, [&](const auto& unit) {
+                    return unit.owner == obs.owner && unit.entity_id == prior.id &&
+                           unit.hitpoints.value_or(unit.max_hitpoints.value_or(1)) > 0;
+                });
+                // Our own visible bodies cannot leave scope in ordinary play.
+                // The paying forms have no expiry and split into new IDs.
+                if (live == obs.entities.end())
+                    income += prior.amount;
+            }
+        our_rewards.clear();
+        reward_tick = obs.tick;
+        for (const auto& unit : obs.entities)
+            if (unit.owner == obs.owner && unit.entity_kind == "character" && unit.position &&
+                unit.hitpoints.value_or(unit.max_hitpoints.value_or(0)) > 0)
+                if (const double amount = combat::death_elixir(unit.name); amount > 0.)
+                    our_rewards.push_back({unit.entity_id, amount});
+        return income;
+    }
+
     struct SkillMarker {
         std::string_view name, kind;
         int cost;
@@ -289,6 +324,8 @@ struct Board {
             if (!entity.position || (entity.entity_kind != "character" && entity.entity_kind != "building"))
                 continue;
             const auto* stats = find_by_unit(entity.name);
+            if (!stats)
+                stats = combat::elixir_split_stats(entity.name);
             const bool deploying = entity.deployment_runtime &&
                                    entity.deployment_runtime->remaining_native_ms.value_or(0) > 0;
             const int estimated = deploying && stats ? stats->ranked_hitpoints.value_or(0) : 0;

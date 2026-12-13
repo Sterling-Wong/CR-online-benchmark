@@ -8,11 +8,33 @@
 #include <vector>
 namespace combat {
 using cr::cards::Stats;
+
+// 16.635.8 character data. EntityDeaths.java @ 81c05ce30c02180c3a03234ce6f77a3ea40e15cd
+// pays ManaOnDeathForOpponent to the side credited with the killing hit.
+inline double death_elixir(std::string_view name) {
+    if (name == "ElixirGolem1")
+        return 1.;
+    return name == "ElixirGolem2" || name == "ElixirGolem4" ? .5 : 0.;
+}
+
+inline const Stats* elixir_split_stats(std::string_view name) {
+    static constexpr Stats golemite{.hit_speed_ms=1100, .move_speed=60, .range=800,
+        .targets_ground=true, .targets_buildings=true, .buildings_only=true, .unit="ElixirGolem2",
+        .ranked_hitpoints=1218, .ranked_damage=204};
+    static constexpr Stats blob{.hit_speed_ms=1100, .move_speed=90, .range=800,
+        .targets_ground=true, .targets_buildings=true, .buildings_only=true, .unit="ElixirGolem4",
+        .ranked_hitpoints=576, .ranked_damage=102};
+    if (name == golemite.unit)
+        return &golemite;
+    return name == blob.unit ? &blob : nullptr;
+}
 struct Profile {
     const Stats *stats;
     double cost;
 };
 inline Profile profile(std::string_view name) {
+    if (const auto* stats = elixir_split_stats(name))
+        return {stats, name == "ElixirGolem2" ? .8 : .4};
     static const auto catalogue = [] {
         std::map<std::string_view, Profile> data;
         for (const auto &card : cr::cards::s2_cards) {

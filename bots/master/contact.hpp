@@ -37,14 +37,14 @@ inline double radius(std::string_view n) {
         return .9;
     if (n == "IceGolemite")
         return .7;
-    if (n.starts_with("Wallbreaker") || n.starts_with("IceSpirits") || n == "ElectroSpirit" ||
+    if (n.starts_with("Wallbreaker") || n.starts_with("IceSpirits") || n == "ElectroSpirit" || n == "ElixirGolem4" ||
         n == "HealSpirit" || n == "FireSpirits")
         return .4;
     if (n.starts_with("MiniPekka") || n.starts_with("Berserker") || n == "LavaPups")
         return .45;
     if (n == "GoldenKnight" || n == "ChampionGuard")
         return .8;
-    if (n == "HogRider" || n == "Ram" || n.starts_with("MegaMinion") || n == "MiniZapMachine" ||
+    if (n == "HogRider" || n == "Ram" || n.starts_with("MegaMinion") || n == "MiniZapMachine" || n == "ElixirGolem1" ||
         n.starts_with("DarkPrince") || n == "RoyalHog" || n == "VoodooHog" || n == "Prince" ||
         n == "Assassin" || n.starts_with("Ghost") || n.starts_with("EliteArcher") ||
         n.starts_with("ElectroDragon") || n == "electro_dragon_ev1" || n == "Hunter" ||
@@ -316,6 +316,7 @@ struct History {
             if (e.name == "DarkPrinceHero_Mount" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
                                              e.name == "Rage" || e.name == "HealSpirit" ||
+                                             e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea" ||
                                              e.name == "Earthquake" || e.name == "Tornado")))
                 current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
         zones = std::move(current);
@@ -444,8 +445,8 @@ struct Piece {
     bool rider = false, split = false, zap = false;
     double windup = -1., first_release = -1.;
     Spawn spawn = Spawn::none;
-    double birth = 1e6;
-    bool frost = false, ice = false, reflect = false, heals = false;
+    double birth = 1e6, death_elixir = 0.;
+    bool frost = false, ice = false, reflect = false, heals = false, healer = false;
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
     const Missile* missile = nullptr;
@@ -493,7 +494,38 @@ struct Drop {
     Point center{};
     double reveal = 0., landing = 0.;
 };
+// CRForge 81c05ce, BattleWorld.areaEffectOnHit and BuffComponent.overTime.
+// The area admits a friendly troop once. Its four 250 ms heals follow it
+// after it leaves the circle. Each attack starts a separate effect.
+struct Healing {
+    Point p;
+    double start;
+    bool own;
+    int pulse;
+    int source = -1;
+    std::vector<double> entered{};
+
+    void apply(std::vector<Piece>& units, double now, double until) {
+        if (until <= start || now >= start+2.) return;
+        entered.resize(units.size(), 100.);
+        const bool active = now < start+1. && (source < 0 || units[source].hp > 0.);
+        for (int i = 0; i < int(units.size()); ++i) {
+            auto& a = units[i];
+            if (a.own != own || a.tower || a.building || a.healer || a.hp <= 0. || a.arrival >= until)
+                continue;
+            auto& joined = entered[i];
+            if (joined > now && active && p.gap2(a.p) <= 9.)
+                joined = now == 0. && a.arrival <= 0. ? start : std::max({start, a.arrival, now});
+            if (joined > until) continue;
+            const int n = int(std::floor(4.*(until-joined)+1.e-6));
+            if (n >= 1 && n <= 4 && now + 1.e-6 < joined + .25*n)
+                a.hp = std::min(a.full - a.lost_shield, a.hp + pulse);
+        }
+    }
+};
+
 struct Field : std::vector<Piece> {
+    std::vector<Healing> healing;
     std::array<Drop, 2> drops{};
     void notice(const Card& card, Point p, double reveal, double landing) {
         auto& d = drops[p.x >= 9.];
@@ -532,6 +564,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.ice = name.starts_with("IceSpirits");
         a.reflect = name.starts_with("ElectroGiant");
         a.heals = name == "HealSpirit";
+        a.healer = name == "BattleHealer";
         if (name.starts_with("IceGolemite"))
             a.blast = 134.;
         if (name == "Golem" || name.starts_with("Golem_EV"))
@@ -583,8 +616,13 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.spawn = Spawn::golemites;
         if (name.starts_with("LavaHound"))
             a.spawn = Spawn::pups;
+        a.death_elixir = combat::death_elixir(name);
+        if (a.death_elixir > 0.)
+            a.windup = .8;
         if (name == "ElixirGolem1")
             a.spawn = Spawn::halves;
+        if (name == "ElixirGolem2")
+            a.spawn = Spawn::blobs;
         if (name.starts_with("GoblinCage"))
             a.spawn = Spawn::brawler;
     }
@@ -660,16 +698,6 @@ inline void secondary(Piece& a, std::string_view name) {
         a.damage = 85.;
         a.period = 1.2;
         a.range = .75;
-    } else if (name == "ElixirGolem2" || name == "ElixirGolem4") {
-        const bool blob = name == "ElixirGolem4";
-        a.structures = true;
-        a.range = .8;
-        a.period = 1.1;
-        a.damage = blob ? 102. : 204.;
-        a.speed = blob ? 1.8 : 1.2;
-        a.worth = blob ? .4 : .8;
-        if (!blob)
-            a.spawn = Spawn::blobs;
     }
 }
 
@@ -796,13 +824,16 @@ inline void release(Field& f, const Piece dead, double now) {
         spread = 1.6;
         break;
     case Spawn::blobs:
-        name = "ElixirGolem4";
-        hp = 576.;
+    case Spawn::halves: {
+        const auto child = combat::profile(dead.spawn == Spawn::blobs ? "ElixirGolem4" : "ElixirGolem2");
+        s = child.stats;
+        value = child.cost;
+        // CharacterSpawns.java @ 81c05ce30c02180c3a03234ce6f77a3ea40e15cd.
+        // Both rings have a .75-tile radius and no extra deployment time.
+        spread = .75;
+        delay = .05;
         break;
-    case Spawn::halves:
-        name = "ElixirGolem2";
-        hp = 1218.;
-        break;
+    }
     case Spawn::drill:
         s = &Goblins.stats;
         spread = .5;
@@ -999,6 +1030,11 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             continue;
         const bool own = e.owner == o.owner;
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+        if (e.entity_kind == "area" &&
+            (e.name == "BattleHealerHeal" || e.name == "BattleHealerSpawnHealArea")) {
+            f.healing.push_back({p, -prev.age(e,o.tick), own, e.name == "BattleHealerHeal" ? 40 : 80});
+            continue;
+        }
         if (e.entity_kind == "area" && e.name == "HealSpirit") {
             f.committed.push_back({&Heal, p, -prev.age(e, o.tick), own});
             continue;
@@ -1407,6 +1443,16 @@ struct Result {
     int won = 0;
     double end = 0., crown_swing = 0.;
     double early[2]{};
+    struct Reward { double time, amount; bool own; };
+    std::vector<Reward> rewards;
+
+    double elixir_earned(bool own, double by = 1e6) const {
+        double total = 0.;
+        for (const auto& reward : rewards)
+            if (reward.own == own && reward.time <= by + 1.e-6)
+                total += reward.amount;
+        return total;
+    }
 };
 
 inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double cost, bool own, double start) {
@@ -1466,6 +1512,8 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         if (id == SkeletonWarriors.id)
             shield(a, 409.);
         a.arrival = start + 1.;
+        if (a.healer)
+            f.healing.push_back({a.p, a.arrival, own, 80, int(f.size())});
         a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id) ? 3.5 : id == Golem.id ? 3. : 1.);
         if (id == Miner.id)
             a.ready = a.arrival = start + 2.4;
@@ -1818,6 +1866,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
             a.run = 0.;
+            if (a.healer)
+                f.healing.push_back({a.p, now, a.own, 40});
             if (a.heals)
                 f.committed.push_back({&Heal, b.p, now + .25, a.own});
             if (a.burst)
@@ -1842,6 +1892,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                             cold[k] = std::max<int>(cold[k], a.ice ? 2 : 1);
                     }
         }
+        for (auto& zone : f.healing)
+            zone.apply(f,now,until);
         for (size_t index = 0; index < std::min<size_t>(f.committed.size(), 32); ++index) {
             const auto& cast = f.committed[index];
             const unsigned bit = 1u << index;
@@ -2087,9 +2139,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.lost_shield += std::min(a.shield, damage[i]);
             a.shield = std::max(0., a.shield - damage[i]);
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
-            if (a.hp <= 0. && a.spawn != Spawn::none)
-                release(f, a, until);
-            else if (a.hp > 0. && until + 1.e-6 >= a.birth)
+            if (a.hp <= 0.) {
+                if (a.death_elixir > 0. && damage[i] > 0.)
+                    out.rewards.push_back({until, a.death_elixir, !a.own});
+                if (a.spawn != Spawn::none)
+                    release(f, a, until);
+            } else if (until + 1.e-6 >= a.birth)
                 produce(f, a, until);
         }
         out.end = until;

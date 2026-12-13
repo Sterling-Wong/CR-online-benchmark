@@ -325,7 +325,7 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
     const double horizon = std::min(2.75, r.end - 1.5);
     if (horizon < .25)
         return std::nullopt;
-    const double amount = m.enemy_elixir + horizon * refill;
+    const double amount = m.enemy_elixir + horizon * refill + r.elixir_earned(false, horizon);
     const auto* guard = first ? alternative(m, *lead, first, amount)
                               : response_to(m, lead->air, lead->structures, amount);
     if (!guard)
@@ -334,7 +334,13 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
     const bool landing = drop.card && lead->p.gap2(drop.center) < 8. &&
                          lead->arrival >= drop.landing - .01;
     const double reaction = landing ? drop.reveal : lead->arrival > 0. ? std::max(1.25,lead->arrival + .25) : .5;
-    const double delay = std::max(reaction, .25 * std::ceil(4. * (guard->base_cost - m.enemy_elixir) / refill));
+    double delay = std::max(reaction, .25 * std::ceil(4. * (guard->base_cost - m.enemy_elixir) / refill));
+    if (!r.rewards.empty())
+        for (double at = .25 * std::ceil(4. * reaction); at < delay && at <= horizon; at += .25)
+            if (guard->base_cost <= m.enemy_elixir + at * refill + r.elixir_earned(false, at)) {
+                delay = at;
+                break;
+            }
     if (delay + 1. >= r.end)
         return std::nullopt;
     const bool left = lead->p.x < 9.;
@@ -377,7 +383,8 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
     return focus + crowns + r.crown_swing - .55 * r.exposed + r.progress[0] - r.progress[1] -
            (1. - confidence) * (r.loss[0] - r.early[0]) +
            .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
-           60. * (r.pressure[1] - r.pressure[0]);
+           60. * (r.pressure[1] - r.pressure[0]) +
+           185. * (r.elixir_earned(true) - r.elixir_earned(false));
 }
 
 inline bool available(const cr::Observation& o, const cr::Ability& a) {

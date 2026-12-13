@@ -212,7 +212,7 @@ class S1MasterMechanicsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             package = Path(folder) / "probe"
             package.mkdir()
-            for header in ("forecast.hpp", "tactics.hpp"):
+            for header in ("forecast.hpp", "tactics.hpp", "profile.hpp"):
                 shutil.copyfile(anchors.ROOT / "bots/master" / header, package / header)
             (package / "bot.cpp").write_text(PROBE)
             binary = Path(folder) / "bot"
