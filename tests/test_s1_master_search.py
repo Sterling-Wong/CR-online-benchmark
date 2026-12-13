@@ -22,6 +22,10 @@ using namespace s1;
 void init(int) {}
 
 void check_exchange(const cr::Observation& obs) {
+    const auto extend = plans::Search::extension;
+    assert(extend(1200.,1200.) == 0.);
+    assert(extend(1200.,600.) == -extend(600.,1200.));
+    assert(extend(7000.,0.) == 630. && extend(0.,8000.) == -630.);
     const auto recovered = plans::Search::recovered;
     assert(recovered(2000.,1200.,1250.) == 0.);
     assert(recovered(2000.,1200.,1700.) == 175.);

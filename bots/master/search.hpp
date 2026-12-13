@@ -249,7 +249,7 @@ struct Search {
 
     // Waiting and committing face the same price of breaking through
     // a single defender, an alternative guard, or a funded second card.
-    double defend(const Option& a, const Field& line, Evaluation& e) {
+    double defend(const Option& a, const Field& line, Evaluation& e, int steps = horizon) {
         const auto& r = e.open;
         const double free = value(r, a.cost);
         double defended = free;
@@ -258,7 +258,7 @@ struct Search {
             auto after = line;
             reply.add(after);
             ++work;
-            const auto stopped = contact::project(after, obs, horizon);
+            const auto stopped = contact::project(after, obs, steps);
             if (capture)
                 *capture = stopped;
             // Do not promise an easy spell finish if that threshold
@@ -285,7 +285,7 @@ struct Search {
                     guard->add(after);
                     follow->add(after);
                     ++work;
-                    const auto blocked = contact::project(after, obs, horizon);
+                    const auto blocked = contact::project(after, obs, steps);
                     const double cost = guard->card->base_cost + follow->card->base_cost;
                     const double joint = value(blocked, a.cost, cost);
                     if (joint < result) {
@@ -916,6 +916,43 @@ struct Search {
         return action;
     }
 
+    // Reprice the part of the exchange that happens after the short
+    // forecast. Compare against passing on both clocks, so that an
+    // existing wave is never credited in full to a new order.
+    static double extension(double played, double idle) {
+        return .35 * std::clamp(played-idle,-1800.,1800.);
+    }
+
+    static constexpr int finalists = 7;
+    void look_ahead(std::vector<Evaluation>& lines, int count) const {
+        if (finish || screen || waiting.won || waiting.first[1] < 4. ||
+            initial.size() > 20 || obs.remaining_ms.value_or(180000) < 16000 ||
+            Timer::now() >= stop)
+            return;
+        auto probe = *this;
+        probe.work = 0;
+        constexpr int steps = 75;
+        std::array<double,finalists> gain{};
+        double hold = 0.;
+        for (int i = 0; i < count; ++i) {
+            const auto& e = lines[i];
+            const auto& a = options[e.index];
+            if (!e.index && e.losing_race) return;
+            if (e.open.won || e.losing_race) continue;
+            auto f = initial;
+            add(f,a);
+            Evaluation far;
+            far.open = contact::project(f,obs,steps);
+            gain[i] = probe.defend(a,f,far,steps) - e.exchange;
+            // A partial second pass must not favor the first few slots.
+            if (probe.expired()) return;
+            if (!e.index) hold = gain[i];
+        }
+        for (int i = 0; i < count; ++i)
+            if (!lines[i].open.won && !lines[i].losing_race)
+                lines[i].score += extension(gain[i],hold);
+    }
+
     std::vector<Evaluation> analyze() {
         std::vector<Evaluation> lines;
         for (int i = 0; i < int(options.size()); ++i) {
@@ -926,7 +963,7 @@ struct Search {
         }
         const auto order = [](const auto& a, const auto& b) { return a.score>b.score; };
         std::ranges::stable_sort(lines, order);
-        const int shortlist = std::min(7, int(lines.size()));
+        const int shortlist = std::min(finalists, int(lines.size()));
         // Keep the best of each playable slot among the finalists
         // before considering near duplicates of the leading deployment.
         std::array<bool, cr::hand_size> represented{};
@@ -981,6 +1018,7 @@ struct Search {
         }
         for (int i = 0; i < shortlist; ++i)
             lines[i].score += lines[i].follow;
+        look_ahead(lines,shortlist);
         std::stable_sort(lines.begin(), lines.begin()+shortlist, order);
         return lines;
     }
