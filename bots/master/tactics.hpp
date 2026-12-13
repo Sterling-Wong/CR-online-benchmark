@@ -41,22 +41,23 @@ struct Reactions {
     struct Attack {
         int tick = -1;
         bool answered = false;
+        int side = 0;
     };
     std::array<Attack, 2> pending{};
-    std::array<bool, 4> recent{};
+    std::array<Attack, 4> recent{};
     int size = 0;
     void settle(int tick) {
         for (auto& a : pending) {
             if (a.tick < 0 || tick <= a.tick + 50)
                 continue;
             std::rotate(recent.begin(), recent.begin() + 1, recent.end());
-            recent.back() = a.answered;
+            recent.back() = a;
             size = std::min(4, size + 1);
             a = {};
         }
     }
     double quick() const {
-        return (1. + std::ranges::count(recent, true)) / (2. + size);
+        return (1. + std::ranges::count(recent, true, &Attack::answered)) / (2. + size);
     }
     void observe(const cr::Observation& obs, const cr::Event& event) {
         const auto* c = find(event.card_id.value_or(0));
@@ -70,25 +71,30 @@ struct Reactions {
                               (c->stats.buildings_only.value_or(false) && c->id != IceGolemite.id);
             if ((direct || (fast && c->kind == Kind::troop && p.y >= 13.)) &&
                 std::abs(p.x - 9.) > 1.85 && pending[side].tick < 0)
-                pending[side] = {event.tick, false};
+                pending[side] = {event.tick, false, side};
             return;
         }
         if (remote(c->id) || c->stats.buildings_only.value_or(false))
             return;
         const double depth = 32. - p.y;
-        const bool guard = c->kind == Kind::spell ? depth >= 7. && depth <= 22. :
+        const bool guard = c->kind == Kind::spell ? depth >= 4. && depth <= 22. :
                                                      depth >= 4. && depth <= 15.75;
         if (!guard)
             return;
-        for (int i : {side, 1 - side}) {
-            auto& a = pending[i];
+        // A spell can reveal its destination after the response
+        // window closed. Revisit its original exchange without
+        // charging the spell or incrementing the sample count again.
+        auto match = [&](Attack& a) {
             const int lag = event.tick - a.tick;
-            if (a.tick >= 0 && !a.answered && lag >= 20 && lag <= 50 &&
-                (side == i || std::abs(p.x - 9.) <= 1.85)) {
-                a.answered = true;
-                return;
-            }
-        }
+            if (a.tick < 0 || a.answered || lag < 20 || lag > 50 ||
+                (a.side != side && std::abs(p.x - 9.) > 1.85)) return false;
+            a.answered = true;
+            return true;
+        };
+        if (match(pending[side]) || match(pending[1-side])) return;
+        if (event.event_type == "action_position_revealed")
+            for (auto& a : recent)
+                if (match(a)) break;
     }
 };
 
@@ -96,7 +102,7 @@ struct Reactions {
 // A sunk payment does not tell us that the lane is open.
 struct Assault {
     cr::Id core = 0, answer = 0;
-    int side = 0, start = -1;
+    int side = 0, start = -1, answered_at = -1;
 
     bool active(int tick) const {
         return core && start <= tick && tick - start <= 240;
@@ -121,7 +127,10 @@ struct Assault {
             c->stats.buildings_only.value_or(false) || (lane(p) != side && std::abs(p.x-9.) > 2.) ||
             p.y < (c->kind == Kind::spell ? 11. : 16.))
             return;
-        answer = c->id;
+        if (event.tick >= answered_at) {
+            answer = c->id;
+            answered_at = event.tick;
+        }
     }
 };
 
@@ -209,6 +218,8 @@ struct Ledger {
                     auto located = event;
                     located.tick = it->second;
                     defenses.observe(obs,located);
+                    reactions.observe(obs,located);
+                    assault.update(obs,located);
                     defenses.unlocated.erase(it);
                 }
                 continue;
