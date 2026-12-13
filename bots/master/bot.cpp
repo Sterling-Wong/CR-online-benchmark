@@ -2,13 +2,12 @@
 // exchanges with a self-contained copy of the public contact model.
 #include "beam.hpp"
 #include "screen.hpp"
-#include "decision.hpp"
+#include "exchange.hpp"
 
 namespace {
 s1::Ledger ledger;
 s1::Screen screen;
 contact::History history;
-strategy::PublicCycle cycle;
 
 struct Belief {
     double enemy_elixir;
@@ -44,7 +43,7 @@ bool needs_long_view(const s1::Board& board, const std::vector<s1::Candidate>& c
 }
 }
 
-void init(int /*seat*/) { ledger = {}; screen = {}; history = {}; cycle = {}; }
+void init(int /*seat*/) { ledger = {}; screen = {}; history = {}; }
 
 cr::Action decide(const cr::Observation& obs) {
     struct Capture {
@@ -53,12 +52,11 @@ cr::Action decide(const cr::Observation& obs) {
     } capture{obs};
     ledger.update(obs);
     screen.update(obs);
-    cycle.update(obs);
     if (obs.effective_elixir.value_or(0.) < 1.)
         return cr::wait();
     if (!obs.pending_actions.empty())
         return contact::in_transit(obs, history, ledger.estimate());
-    const auto deadline = s1::forecast::Clock::now() + std::chrono::milliseconds(8);
+    const auto deadline = s1::forecast::Clock::now() + std::chrono::milliseconds(9);
     const s1::Board board(obs);
     const auto actions = s1::candidates(board, ledger);
     if (!actions.empty() && actions.front().score >= 90.)
@@ -67,10 +65,8 @@ cr::Action decide(const cr::Observation& obs) {
         return *block;
     if (!needs_long_view(board, actions)) {
         const Belief belief{ledger.estimate(), ledger.plays, ledger.seen};
-        auto order = contact::respond(obs, history, belief, std::nullopt);
-        if (!order)
-            order = s1::forecast::choose(board, ledger, actions);
-        return strategy::decide(board, cycle, ledger, actions, history, *order, deadline);
+        if (auto order = contact::respond(obs, history, belief, std::nullopt))
+            return *order;
     }
     auto baseline = s1::forecast::choose(board, ledger, actions);
     return s1::beam::choose(board, ledger, actions, std::move(baseline), deadline);
