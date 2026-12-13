@@ -224,8 +224,7 @@ struct History {
         tick = o.tick;
         tracks.clear();
         for (const auto& e : o.entities)
-            if (e.position && (e.entity_kind == "character" || e.name == "TowerPrincessProjectile" ||
-                               e.name == "KingProjectile"))
+            if (e.position && (e.entity_kind == "character" || e.entity_kind == "projectile"))
                 tracks.push_back({e.owner,
                                   e.entity_id,
                                   {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001},
@@ -270,6 +269,37 @@ inline double first_strike(std::string_view n) {
     return .5;
 }
 enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler };
+// Speeds in tiles per second. Restrict flight tracking to ordinary
+// targeted attacks whose projectiles identify a single source type.
+struct Missile {
+    std::string_view unit;
+    double speed;
+    std::string_view shot;
+};
+inline constexpr Missile missiles[] = {
+    {"SpearGoblin", 10., "SpearGoblinProjectile"},
+    {"Archer", 12., "ArcherArrow"},
+    {"Musketeer", 20., "MusketeerProjectile"},
+    {"BlowdartGoblin", 16., "BlowdartGoblinProjectile"},
+    {"RascalGirl", 16., "RascalGirlProjectile"},
+    {"LittlePrince", 16., "LittlePrinceProjectile"},
+    {"WitchMother", 12., "VoodooProjectile"},
+    {"LavaHound", 8., "LavaHoundProjectile"},
+    {"Cannon", 20., "TowerCannonball"},
+    {"Princess", 12., "PrincessProjectile"},
+    {"BabyDragon", 10., "BabyDragonProjectile"},
+    {"SkeletonDragon", 10., "SkeletonDragonProjectile"},
+    {"BombTower", 10., "BombTowerProjectile"},
+    {"IceWizard", 14., "IceWizardHeroProjectile"},
+};
+inline const Missile* missile(std::string_view n) {
+    for (const auto& profile : missiles)
+        if (n == profile.unit || (n.starts_with(profile.unit) &&
+            (n.substr(profile.unit.size()).starts_with("_EV") || n.substr(profile.unit.size()) == "Hero")))
+            return &profile;
+    return nullptr;
+}
+
 struct Piece {
     Point p;
     double hp, full, worth;
@@ -285,6 +315,7 @@ struct Piece {
     bool frost = false, ice = false, reflect = false, heals = false;
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
+    const Missile* missile = nullptr;
     int destination = -1;
     double flight = 0., tower_damage = 0., spell_damage = 0.;
     cr::Id entity = -1;
@@ -342,6 +373,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.miner = name == Miner.stats.unit;
         a.rider = name == "Ram";
         a.windup = first_strike(name);
+        a.missile = missile(name);
         a.frost = name.starts_with("IceWizard");
         a.ice = name.starts_with("IceSpirits");
         a.reflect = name.starts_with("ElectroGiant");
@@ -440,6 +472,7 @@ inline void secondary(Piece& a, std::string_view name) {
         a.worth = 2.5;
     } else if (name == "RascalGirl") {
         a.vs_air = true;
+        a.missile = missile(name);
         a.range = 5.;
         a.period = 1.;
         a.damage = 200.;
@@ -785,6 +818,59 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
     }
 }
 
+// Estimate which archer released each shot and which body it is
+// approaching. A missing shooter or an ambiguous path can be ignored.
+inline void track_missiles(const cr::Observation& o, const History& prev, Field& f) {
+    for (const auto& e : o.entities) {
+        if (e.entity_kind != "projectile" || !e.position)
+            continue;
+        auto kind = std::ranges::find(missiles, e.name, &Missile::shot);
+        if (kind == std::end(missiles))
+            continue;
+        const Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+        std::optional<Point> last;
+        if (prev.tick + 5 == o.tick)
+            for (const auto& t : prev.tracks)
+                if (t.owner == e.owner && t.id == e.entity_id && t.projectile)
+                    last = t.p;
+        Piece* source = nullptr;
+        int target = -1;
+        double error = 1.6;
+        for (auto& a : f) {
+            if (a.missile != kind || a.own != (e.owner == o.owner) || a.destination >= 0)
+                continue;
+            const double traveled = std::sqrt(a.p.gap2(p));
+            if (traveled > a.range + 2. || (!last && traveled > .25 * kind->speed + 1.5))
+                continue;
+            const Point start = last.value_or(a.p);
+            const double length = std::sqrt(start.gap2(p));
+            if (length < .18)
+                continue;
+            const double dx = (p.x - start.x) / length, dy = (p.y - start.y) / length;
+            for (int i = 0; i < int(f.size()); ++i) {
+                const auto& b = f[i];
+                if (!a.accepts(b, 0.) || a.p.gap2(b.p) > std::pow(a.reach(b) + 1., 2))
+                    continue;
+                const double x = b.p.x - p.x, y = b.p.y - p.y;
+                const double along = x * dx + y * dy;
+                double miss = std::abs(x * dy - y * dx) + .12 * std::abs(along) +
+                              2. * std::max(0., -along) + .05 * traveled;
+                if (miss < error) {
+                    source = &a;
+                    target = i;
+                    error = miss;
+                }
+            }
+        }
+        if (source) {
+            source->next = std::max(0., source->period - std::sqrt(source->p.gap2(p)) / kind->speed);
+            source->flight = std::sqrt(p.gap2(f[target].p)) / kind->speed;
+            source->destination = source->target = target;
+            source->in_range = true;
+        }
+    }
+}
+
 inline Field observe(const cr::Observation& o, const History& prev) {
     Field f;
     f.reserve(o.entities.size() + 12);
@@ -918,6 +1004,8 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                 if (!matches || a.p.gap2(t.p) > std::pow(a.reach(t) + .2, 2))
                     continue;
                 a.next = a.period - age;
+                if (a.missile)
+                    a.next = std::max(0., a.next - std::sqrt(a.p.gap2(t.p)) / a.missile->speed);
                 a.target = i;
                 a.in_range = true;
                 a.run = 0.;
@@ -925,6 +1013,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
     }
     track_shots(o, prev, f);
+    track_missiles(o, prev, f);
     arrivals(o, prev, f);
     return f;
 }
@@ -966,6 +1055,8 @@ inline int choose(Piece& a, const Field& f, double now) {
 struct Result {
     Point objective{};
     double priority = 0., progress[2]{};
+    double follow = 0.;
+    Point approach{};
     double loss[2]{}, first[2]{99., 99.}, survivors[2]{}, pressure[2]{};
     int destroyed[2]{};
     double low[2]{1e4, 1e4}, nearest[2]{1e4, 1e4};
@@ -1109,8 +1200,20 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
             if (a.destination >= 0 && until >= a.flight) {
-                if (f[a.destination].hp > 0.)
-                    strike(a.destination, 173.);
+                const auto& victim = f[a.destination];
+                if (victim.hp > 0.) {
+                    strike(a.destination, a.tower ? 173. : a.damage);
+                    if (a.frost)
+                        cold[a.destination] = 1;
+                    if (a.splash)
+                        for (int k = 0; k < int(f.size()); ++k) {
+                            if (k == a.destination || !a.accepts(f[k], now) || victim.p.gap2(f[k].p) >= 2.25)
+                                continue;
+                            strike(k, a.damage);
+                            if (a.frost)
+                                cold[k] = 1;
+                        }
+                }
                 a.destination = -1;
             }
             if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed))
@@ -1225,6 +1328,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (a.beam) {
                 constexpr double beam[][3] = {{}, {57, 192, 674}, {69, 253, 1353}, {69, 327, 654}};
                 hit = beam[a.beam][std::min(2, a.strikes++ / 5)];
+            }
+            if (a.missile && d2 > std::pow(dt * a.missile->speed, 2)) {
+                a.destination = j;
+                a.flight = now + std::sqrt(d2) / a.missile->speed;
+                a.next = std::max(a.flight, a.next);
+                continue;
             }
             if (a.tower) {
                 // If a target walks away the shot is still in flight.
@@ -1467,11 +1576,43 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     cold[k] = std::max<int>(cold[k], 1);
             }
         }
+        // Fan out a column of allies on the same movement layer.
+        // Deflect only the overlapping part of this step. A stationary
+        // defender yields less than a running unit. No hard path blocker.
+        for (int i = 0; i < int(f.size()); ++i) {
+            const auto& a = f[i];
+            if (a.building || a.hp <= 0. || a.arrival > now || a.landing >= 0.)
+                continue;
+            for (int k = 0; k < i; ++k) {
+                const auto& b = f[k];
+                if (b.building || b.hp <= 0. || b.arrival > now || b.air != a.air || b.landing >= 0.)
+                    continue;
+                if (a.own != b.own || (a.in_range && b.in_range))
+                    continue;
+                double r = .95 * (a.size + b.size), d2 = pos[i].gap2(pos[k]);
+                if (d2 >= r * r || d2 < .0001)
+                    continue;
+                double d = std::sqrt(d2);
+                double shift = std::min(.24, .65 * (r - d)) / d;
+                const double weight = a.in_range == b.in_range ? .5 : a.in_range ? .2 : .8;
+                double x = (pos[i].x - pos[k].x) * shift, y = (pos[i].y - pos[k].y) * shift;
+                // Forward movement through an allied group tends to
+                // fan out, rather than to form a stationary queue.
+                if (std::abs(y) > std::abs(x)) {
+                    x = std::copysign(.8 * std::abs(y), x);
+                    y *= .35;
+                }
+                pos[i].x += weight * x;
+                pos[i].y += weight * y;
+                pos[k].x -= (1. - weight) * x;
+                pos[k].y -= (1. - weight) * y;
+            }
+        }
         int fell[2]{};
         const int present = int(f.size());
         for (int i = 0; i < present; ++i) {
             auto& a = f[i];
-            a.p = pos[i];
+            a.p = {std::clamp(pos[i].x, 0., 18.), std::clamp(pos[i].y, 0., 32.)};
             if (a.hp <= 0)
                 continue;
             if (a.tower && damage[i] > 0.) {
@@ -1563,6 +1704,17 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         } else if (a.hp > 0 && a.arrival <= out.end) {
             double retained = a.worth * (.25 + .75 * std::min(1., a.hp / a.full));
             out.survivors[a.own] += retained * (a.building ? .42 : 1.);
+            // Beyond the horizon a surviving forward threat can still
+            // draw a guard, even if its first projectile has not arrived.
+            if (a.own && !a.building && a.damage > 0. && a.p.y >= 16. && retained > out.follow) {
+                double distance = std::pow(a.range + a.speed * 2. + 2., 2);
+                for (const auto& t : f)
+                    if (t.tower && !t.own && t.hp > 0. && a.p.gap2(t.p) < distance) {
+                        distance = a.p.gap2(t.p);
+                        out.approach = t.p;
+                        out.follow = retained;
+                    }
+            }
             double depth = a.own ? a.p.y : 32. - a.p.y;
             out.pressure[a.own] += retained * std::clamp((depth - 12.) / 9., 0., 1.);
         }

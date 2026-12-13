@@ -289,14 +289,23 @@ const Card* alternative(const Memory& m, const Piece& lead, const Card* first, d
 template <class Memory>
 std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory& m, double refill,
                                    const Card* first = nullptr) {
-    if (r.priority < 240.)
-        return std::nullopt;
+    Point objective = r.objective;
+    if (r.priority < 240.) {
+        // Price the continuation of an existing push even if its next
+        // shot lands beyond the horizon. A home defender that might
+        // eventually cross is too speculative to draw a guard now.
+        if (r.follow < 1. || std::ranges::none_of(f, [](const Piece& a) {
+                return a.own && !a.building && a.arrival <= 0. && a.p.y >= 16. && a.damage > 0.;
+            }))
+            return std::nullopt;
+        objective = r.approach;
+    }
     const Piece* lead = nullptr;
     double priority = 0.;
     for (const auto& a : f) {
         if (!a.own || a.tower || a.damage <= 0. || a.hp <= 0. || a.p.y < 9.)
             continue;
-        double gap = std::max(0., std::sqrt(a.p.gap2(r.objective)) - 1.5 - a.range);
+        double gap = std::max(0., std::sqrt(a.p.gap2(objective)) - 1.5 - a.range);
         if (!a.speed && gap > 0.)
             continue;
         const double time = a.ready + gap / std::max(.1, a.speed);
@@ -328,9 +337,9 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
     // A building seeker runs past a melee guard. Let the guard meet
     // the runner on its path to the tower instead of chasing from the river.
     if (lead->structures) {
-        p.y = std::clamp(std::max(lead->p.y + 1., r.objective.y - 4.), 18.5, 24.5);
-        const double u = std::clamp((p.y - lead->p.y) / std::max(.5, r.objective.y - lead->p.y), 0., 1.);
-        p.x = std::floor(lead->p.x + (r.objective.x - lead->p.x) * u) + .5;
+        p.y = std::clamp(std::max(lead->p.y + 1., objective.y - 4.), 18.5, 24.5);
+        const double u = std::clamp((p.y - lead->p.y) / std::max(.5, objective.y - lead->p.y), 0., 1.);
+        p.x = std::floor(lead->p.x + (objective.x - lead->p.x) * u) + .5;
     }
     if (guard->kind == Kind::building)
         p = {left ? 7.5 : 10.5, 21.5};

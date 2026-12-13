@@ -397,6 +397,35 @@ class ExpertContactTests(unittest.TestCase):
                     else:
                         self.assertEqual(action, {"kind": "wait"})
 
+    def test_musketeer_shot_committed_to_the_farther_target(self):
+        cells = [(x, y) for x in range(1, 10) for y in range(5, 15)]
+        for seat in (0, 1):
+            for x, allied in ((3500, True), (4860, True), (4860, False)):
+                with self.subTest(seat=seat, x=x, allied=allied):
+                    view = visible(seat, elixir=5.)
+                    view.update(tick=1260, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=117000, elapsed_ms=63000)
+                    shot = unit(seat, allied, 33, "MusketeerProjectile", x, 9600, None)
+                    shot["entity_kind"] = "projectile"
+                    view["entities"] = [
+                        unit(seat, False, 33, "HogRider", 3500, 11200, 500),
+                        unit(seat, False, 34, "Giant", 6900, 12600, 185),
+                        unit(seat, True, 38, "Musketeer", 3500, 7600, 500),
+                        shot,
+                    ]
+                    placement(view, seat, 0, 27000000, 3, cells)
+                    placement(view, seat, 1, 26000010, 1, cells)
+                    placement(view, seat, 2, 26000014, 4, cells)
+                    placement(view, seat, 3, 28000011, 2, cells)
+                    action = self.observe(seat, view)
+                    # If the shot was spent on the Giant, the Hog needs
+                    # help. An opposing projectile cannot spend our shot.
+                    if allied and x == 4860:
+                        self.assertEqual(action["hand_slot"], 1)
+                        self.assertEqual(action["target_grid"][0], 3)
+                    else:
+                        self.assertEqual(action, {"kind": "wait"})
+
     def test_tower_projectile_bearing_changes_which_runner_needs_help(self):
         cells = [(x, y) for x in range(1, 10) for y in range(5, 15)]
         for seat in (0, 1):
