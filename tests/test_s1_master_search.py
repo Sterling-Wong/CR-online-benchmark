@@ -723,6 +723,63 @@ cr::Action decide(const cr::Observation& obs) {
         chase.remaining_ms = 1500;
         assert(!attempt());
     }
+    {
+        auto clock = bare;
+        clock.phase = "overtime";
+        clock.elapsed_ms = 280000;
+        clock.remaining_ms = 20000;
+        clock.effective_elixir = 9.;
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) {
+                player.hand = {Fireball.id,Knight.id,Cannon.id,Skeletons.id};
+                player.next_card = Zap.id;
+            }
+        for (auto& tower : clock.towers)
+            if (tower.position && (*tower.position)[0] == 3500)
+                tower.hitpoints = tower.owner == clock.owner ? 900 : 1200;
+        Ledger rival;
+        const auto cast = cr::play(0,3,clock.own_row(25));
+        const std::vector<Candidate> spells{
+            {cast,&Fireball,&Fireball.stats,{3.5,25.5},10.,4.,1100.}
+        };
+        auto attempt = [&] {
+            clock.elapsed_ms = 300000 - *clock.remaining_ms;
+            clock.tick = *clock.elapsed_ms / 50;
+            return finish::choose(Board(clock),rival,spells,{});
+        };
+        const auto gain = attempt();
+        assert(gain && plans::same(*gain,cast));
+        clock.effective_elixir = 6.5;
+        assert(!attempt());  // The first cast would spend the reserve.
+        clock.effective_elixir = 9.;
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Log.id;
+        assert(attempt());  // The verified draw of Log is enough too.
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Archer.id;
+        assert(!attempt());  // An unknown future spell cannot cover the gap.
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Zap.id;
+        rival.seen[Fireball.id] = 1;
+        rival.plays = 5;
+        assert(!attempt());  // The opposing spell can restore their lead.
+        rival = {};
+        clock.remaining_ms = 1000;
+        assert(!attempt());  // The spell arrives after time expires.
+        clock.remaining_ms = 38000;
+        assert(!attempt());  // Keep the defensive options earlier in overtime.
+        clock.remaining_ms = 29000;
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Archer.id;
+        for (auto& tower : clock.towers)
+            if (tower.owner != clock.owner && tower.position && (*tower.position)[0] == 3500)
+                tower.hitpoints = 1508.;
+        assert(!attempt());  // The other spell is not confirmed.
+        rival.recent = {Archer.id,IceSpirits.id,Goblins.id,MiniPekka.id};
+        assert(attempt());   // Three casts of 253 overcome 608 missing health.
+        --rival.recent[0];
+        assert(!attempt());  // An unverified rotation cannot promise the return.
+    }
     const Board exposed(bare);
     const auto field = contact::observe(bare, {});
     // A long-range attacker can threaten from the river despite
@@ -1659,6 +1716,10 @@ void check_zap(const cr::Observation& obs) {
     assert(clock.next == 2.75 && clock.ready == 2.);
     clock.stun_for(1.50,.5);
     assert(clock.next == 2.75);
+    auto mobile = clock;
+    mobile.tower = mobile.building = false;
+    mobile.stun_for(2.5,.5);
+    assert(mobile.ready == 3. && mobile.next == 2.75);
     line.cast(&Zap,&Zap.stats,tower.p,0.);
     assert(project(line,obs,20).loss[0] == 77.);
     line.committed.clear();

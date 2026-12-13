@@ -50,7 +50,7 @@ inline double opposing_finish(const cr::Observation& obs, const Ledger& ledger) 
     return earliest;
 }
 
-inline std::optional<cr::Action> choose(const Board& board, const Ledger& ledger,
+inline std::optional<cr::Action> lethal(const Board& board, const Ledger& ledger,
                                         const std::vector<Candidate>& actions, const contact::History& history) {
     const auto& obs = board.obs;
     const auto& player = obs.own_player();
@@ -175,5 +175,136 @@ inline std::optional<cr::Action> choose(const Board& board, const Ledger& ledger
     };
     search(search, start, cr::wait(), false);
     return first;
+}
+// At the end of overtime, a spell sequence can win by tower health
+// even when the opposing tower is too healthy for a lethal sequence.
+inline std::optional<cr::Action> tiebreak(const Board& board, const Ledger& ledger,
+                                          const std::vector<Candidate>& actions,
+                                          const contact::History& history) {
+    const auto& obs = board.obs;
+    const double left = .001 * obs.remaining_ms.value_or(120000);
+    if (obs.phase != "overtime" || left > 34. || left < 1.25 ||
+        obs.own_player().hand.size() != 4)
+        return std::nullopt;
+
+    auto weakest = [&](int owner) {
+        const cr::Tower* result = nullptr;
+        for (const auto& t : obs.towers)
+            if (t.owner == owner && t.position && t.active.value_or(false) &&
+                t.hitpoints.value_or(0) > 0 && (!result || t.hitpoints < result->hitpoints))
+                result = &t;
+        return result;
+    };
+    const auto* own = weakest(obs.owner);
+    const auto* enemy = weakest(1-obs.owner);
+    if (!own || !enemy)
+        return std::nullopt;
+    const auto target = position(obs,*enemy->position);
+    const auto home = position(obs,*own->position);
+    const Position opponent_target{home.x,32.-home.y};
+    const plans::Race race(obs,ledger);
+    const auto opposing = plans::Rotation::theirs(race);
+    int reply = 0;
+    for (const auto& [id, last] : ledger.seen) {
+        const auto* c = find(id);
+        if (c && last > 0 && c->ranked_crown_damage > reply &&
+            opposing.ready(c) + arrival(*c,opponent_target) + .05 < left)
+            reply = c->ranked_crown_damage;
+    }
+    if (*own->hitpoints <= reply || *enemy->hitpoints + reply < *own->hitpoints)
+        return std::nullopt;
+    const double reserve = std::clamp(ledger.estimate(),3.,4.);
+    auto start = plans::Rotation::ours(race);
+    const bool cycle = std::ranges::all_of(start.queue,[](const auto& e) { return e.card; });
+    auto filler = [&](const plans::Rotation::Entry& e) {
+        return cycle && e.card && e.card->kind == Kind::troop && !plans::runner(*e.card) && e.cost <= 3.;
+    };
+    auto usable = [&](const Candidate& a) {
+        const auto* play = std::get_if<cr::Play>(&a.action);
+        if (!play || !a.card || !a.stats || race.bank < a.cost + reserve)
+            return false;
+        const auto& h = start.hand[play->slot];
+        if (!h.card || h.card->id != a.card->id || h.cost != a.cost)
+            return false;
+        if (a.card->ranked_crown_damage <= 0)
+            return a.point.y < 12.5 && filler(h);
+        return arrival(*a.card,target) + .05 < left &&
+               spell_hits(*a.card,a.point,target,a.stats->spell_radius.value_or(2000)*.001,.9);
+    };
+    if (!std::ranges::any_of(actions,usable))
+        return std::nullopt;
+    const auto field = contact::observe(obs,history);
+    if (field.size() > 24 || std::ranges::any_of(field.committed, [](const auto& c) { return c.own; }))
+        return std::nullopt;
+    const auto idle = contact::project(field,obs,40);
+    if (idle.won > 0 || idle.loss[1] > 120. || idle.destroyed[1] || idle.exposed > 0.)
+        return std::nullopt;
+    const double need = *enemy->hitpoints - idle.nearest[1] + reply + 1.;
+    if (need <= 0. || idle.nearest[1] <= reply)
+        return std::nullopt;
+
+    std::optional<cr::Action> best;
+    double best_cost = 1e6, best_time = left - .05;
+    int nodes = 0;
+    // An identified four-card rotation can return a committed spell.
+    // A filler changes only the draw and the bank in this comparison.
+    auto seek = [&](auto&& self, plans::Rotation r, int damage, double paid,
+                    double impact, int casts, int depth, const cr::Action& initial) -> void {
+        if (damage >= need) {
+            if (paid < best_cost || (paid == best_cost && impact < best_time)) {
+                best = initial;
+                best_cost = paid;
+                best_time = impact;
+            }
+            return;
+        }
+        if (++nodes > 192 || depth >= 12 || casts >= 3 || paid >= best_cost)
+            return;
+
+        int cheapest = -1;
+        for (int slot = 0; slot < cr::hand_size; ++slot)
+            if (filler(r.hand[slot]) && (cheapest < 0 || r.hand[slot].cost < r.hand[cheapest].cost))
+                cheapest = slot;
+        for (int slot = 0; slot < cr::hand_size; ++slot) {
+            const auto& e = r.hand[slot];
+            if (!e.card)
+                continue;
+            const bool spell = e.card->ranked_crown_damage > 0;
+            if (!spell && slot != cheapest)
+                continue;
+            const double wait = plans::Timeline{r.clock.elapsed+r.now}.ready(e.cost+reserve-r.bank);
+            const double issue = r.now + wait;
+            const double hit = spell ? std::max(impact,issue+arrival(*e.card,target)) : impact;
+            if (issue + .05 >= left || hit >= left-.05)
+                continue;
+            auto next = r;
+            next.wait_until(issue);
+            next.play(slot);
+            self(self,next,damage+(spell ? e.card->ranked_crown_damage : 0),paid+e.cost,
+                 hit,casts+spell,depth+1,initial);
+        }
+    };
+    std::array<bool,cr::hand_size> tried{};
+    for (const auto& a : actions) {
+        if (!usable(a))
+            continue;
+        const int slot = std::get<cr::Play>(a.action).slot;
+        if (tried[slot])
+            continue;
+        tried[slot] = true;
+        auto next = start;
+        next.play(slot);
+        const int damage = a.card->ranked_crown_damage;
+        seek(seek,next,damage,a.cost,damage ? arrival(*a.card,target) : 0.,damage > 0,1,a.action);
+    }
+    return best;
+}
+
+inline std::optional<cr::Action> choose(const Board& board, const Ledger& ledger,
+                                        const std::vector<Candidate>& actions,
+                                        const contact::History& history) {
+    if (auto route = lethal(board,ledger,actions,history))
+        return route;
+    return tiebreak(board,ledger,actions,history);
 }
 }  // namespace s1::finish

@@ -639,14 +639,14 @@ struct Piece {
     Point across{}, recoil{};
     double size = .5; // Collision radius in tiles.
     double reach(const Piece& b) const { return range + size + b.size; }
-    // A zero hit-speed multiplier pauses a running attack clock, even
-    // on a crown tower. Refreshing a stun extends only the uncovered
-    // part of the interval. A projectile already fired keeps flying.
+    // Pause the observed tower firing cycle without stopping a shot
+    // already in flight. Mobile attackers can reacquire their target:
+    // gate their next action on recovery and keep their attack phase.
     void stun_for(double at, double duration) {
         const double end = at + duration;
         const double added = std::max(0.,end - std::max(at,ready));
         ready = std::max(ready,end);
-        next = std::max(ready,next + added);
+        if (tower) next = std::max(ready,next + added);
         strikes = 0;
         run = 0.;
     }
