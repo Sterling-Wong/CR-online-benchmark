@@ -949,6 +949,15 @@ cr::Action decide(const cr::Observation& obs) {
         const auto far = contact::project(line,bare,80);
         assert(far.loss[0] > near.loss[0]);
     }
+    {
+        contact::Result hold;
+        assert(plans::detail::can_advance(hold));
+        hold.exposed = 400.;
+        assert(!plans::detail::can_advance(hold));
+        hold.exposed = 0.;
+        hold.loss[1] = 100.;
+        assert(!plans::detail::can_advance(hold));
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());

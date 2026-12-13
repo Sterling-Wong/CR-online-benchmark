@@ -363,6 +363,13 @@ private:
     }
 };
 
+// A nearly defeated attacker should not suppress the bridge endpoints
+// just as our surviving defender becomes an escort. Check the waiting
+// line before allowing these extra options into a contested position.
+inline bool can_advance(const contact::Result& r) {
+    return !r.won && !r.loss[1] && !r.exposed && !r.destroyed[1];
+}
+
 }  // namespace detail
 
 inline std::vector<Option> propose(const s1::Board& board, const std::vector<s1::Candidate>& tactical,
@@ -501,8 +508,12 @@ inline std::vector<Option> propose(const s1::Board& board, const std::vector<s1:
             return slot_of(e.option) == slot ? e.option.priority : unavailable;
         }));
     }
-    if (!block && !finish && pool.elixir >= 5. &&
-        std::ranges::none_of(board.lanes, [](const auto& lane) { return lane.threat; })) {
+    if (!block && !finish && pool.elixir >= 4. &&
+        (std::ranges::none_of(board.lanes, [](const auto& lane) { return lane.threat; }) ||
+         (field.size() <= 20 && result.size() < limit &&
+          std::ranges::any_of(field, [](const auto& u) {
+              return u.own && !u.building && u.p.y >= 9. && u.hp >= 350.;
+          }) && can_advance(contact::project(field,board.obs,48))))) {
         for (int side : {board.focus,1-board.focus})
             for (bool outer : {true,false})
                 for (int slot = 0; slot < cr::hand_size && result.size() < limit; ++slot)
