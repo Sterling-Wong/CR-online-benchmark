@@ -284,7 +284,8 @@ struct History {
                     {t.owner, {(*t.position)[0] * .001, o.own_y((*t.position)[1]) * .001}, *t.hitpoints});
         std::vector<Zone> current;
         for (const auto& e : o.entities)
-            if (e.name == "DarkPrinceHero_Mount" ||
+            if (e.name == "DarkPrinceHero_Mount" || e.name == "Tombstone" || e.name == "GoblinDrill" ||
+                e.name == "Furnace_rework" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
                                              e.name == "Rage" || e.name == "HealSpirit" ||
                                              e.name == "Earthquake" || e.name == "Tornado")))
@@ -345,7 +346,7 @@ inline double first_strike(std::string_view n) {
         return .75;
     return .5;
 }
-enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler };
+enum class Spawn { none, barbarians, spears, skeletons, golemites, pups, blobs, halves, brawler, tomb, hut, furnace, drill };
 // Speeds in tiles per second. Restrict flight tracking to ordinary
 // targeted attacks whose projectiles identify a single source type.
 struct Missile {
@@ -412,6 +413,8 @@ struct Piece {
     bool rider = false, split = false, zap = false;
     double windup = -1.;
     Spawn spawn = Spawn::none;
+    bool second = false;
+    double birth = 1e6;
     bool frost = false, ice = false, reflect = false, heals = false;
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
@@ -686,6 +689,73 @@ inline void shield(Piece& a, double health) {
     a.full += health;
 }
 
+// Spawns use the lifetime of the visible parent, not the card's last
+// play time. A dead building cancels all of its future waves.
+inline void production(Piece& unit, std::string_view name, double since, double arrival) {
+    const bool tomb = name == "Tombstone";
+    const bool drill = name == "GoblinDrill";
+    // Hut production needs a live target and its previous aim clock.
+    // Only its death spawn has a known time in this projection.
+    if (name == "GoblinHut_Rework") {
+        unit.spawn = Spawn::hut;
+        return;
+    }
+    if (!tomb && !drill && name != "Furnace_rework")
+        return;
+    if (drill) {
+        unit.damage = unit.speed = 0.;
+        unit.decay = unit.full / 10.;
+        unit.size = .5;
+    }
+    unit.spawn = tomb ? Spawn::tomb : drill ? Spawn::drill : Spawn::furnace;
+    const double start = tomb ? .75 : drill ? 2. : 1.75;
+    unit.birth = arrival + start - since;
+    while (unit.birth <= 1.e-6) {
+        unit.birth += tomb ? (unit.second ? 3.5 : .5) : drill ? 3. : 5.;
+        unit.second = !unit.second;
+    }
+}
+
+// Called only after simultaneous damage. Copy all coordinates before
+// appending a child, since expanding the field can move the parent.
+inline void produce(Field& f, Piece& parent, double until) {
+    if (f.size() >= 54)
+        return;
+    Point p = parent.p;
+    const bool own = parent.own;
+    const double forward = own ? 1. : -1.;
+    const Stats* stats;
+    double cost = .25, delay = .5;
+    switch (parent.spawn) {
+    case Spawn::tomb:
+        stats = &Skeletons.stats;
+        p.y += forward * 1.5;
+        parent.birth += parent.second ? 3.5 : .5;
+        parent.second = !parent.second;
+        break;
+    case Spawn::drill:
+        stats = &Goblins.stats;
+        p.y += forward;
+        parent.birth += 3.;
+        delay = .2;
+        cost = .6;
+        break;
+    case Spawn::furnace:
+        stats = &FireSpirits.stats;
+        p.y += forward * 1.5;
+        parent.birth += 5.;
+        cost = .65;
+        break;
+    default:
+        return;
+    }
+    const double hp = *stats->ranked_hitpoints;
+    auto child = body(stats, p, hp, hp, cost, own, false);
+    child.arrival = until;
+    child.ready = until + delay;
+    f.push_back(child);
+}
+
 // Add descendants only after simultaneous hits have resolved. They may be
 // targeted on the next step and pay their own deployment delay.
 inline void release(Field& f, const Piece dead, double now) {
@@ -732,6 +802,24 @@ inline void release(Field& f, const Piece dead, double now) {
         name = "ElixirGolem2";
         hp = 1218.;
         break;
+    case Spawn::tomb:
+        s = &Skeletons.stats;
+        count = 4;
+        spread = .52;
+        delay = .5;
+        value = .25;
+        break;
+    case Spawn::hut:
+        s = &SpearGoblins.stats;
+        count = 1;
+        value = .6;
+        break;
+    case Spawn::drill:
+        s = &Goblins.stats;
+        spread = .5;
+        delay = .5;
+        value = .6;
+        break;
     case Spawn::brawler:
         name = "GoblinBrawler";
         hp = 1791.;
@@ -745,6 +833,8 @@ inline void release(Field& f, const Piece dead, double now) {
         hp = s->ranked_hitpoints.value_or(0);
     for (int i = 0; i < count; ++i) {
         Point p = dead.p;
+        if (dead.spawn == Spawn::tomb)
+            p.y += dead.own ? 1.2 : -1.2;
         if (count > 1) {
             double angle = 6.28318530718 * i / count;
             p.x += spread * std::cos(angle);
@@ -752,7 +842,10 @@ inline void release(Field& f, const Piece dead, double now) {
         }
         auto child = body(s, p, hp, hp, value, dead.own, false);
         secondary(child, name);
-        child.arrival = now;
+        // A destroyed building loses its lock before the garrison
+        // appears. Allow existing shooters to acquire a new target.
+        child.arrival = now + (dead.spawn == Spawn::hut || dead.spawn == Spawn::tomb ||
+                               dead.spawn == Spawn::drill ? .2 : 0.);
         child.ready = now + delay;
         f.push_back(child);
     }
@@ -1055,6 +1148,16 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
         secondary(a, e.name);
+        if (e.name == "Tombstone" || e.name == "GoblinDrill" || e.name == "Furnace_rework")
+            production(a, e.name, prev.age(e, o.tick), 0.);
+        if (e.name == "GoblinHut_Rework")
+            a.spawn = Spawn::hut;
+        if (e.name == "GoblinDrill_EV1") {
+            // Resurfacing is not a new drill. Do not replay emergence hits.
+            a.damage = a.speed = 0.;
+            a.decay = a.full / 10.;
+            a.size = .5;
+        }
         if (e.name.starts_with("AngryBarbarian_EV1")) {
             a.spear = std::max(0., 5. - .05 * (o.tick - prev.last_shot(o, e, p)));
             a.windup = e.name == "AngryBarbarian_EV1_2" ? .5 : .55;
@@ -1247,10 +1350,20 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     }
     if (id == Graveyard.id)
         return grave(f, p, own, -1. - start);
-    const bool remote = id == GoblinDrill.id;
-    const Stats& stats = remote ? Goblins.stats : s;
+    if (id == GoblinDrill.id) {
+        // Underground travel has no targetable body. Use the observed
+        // building as soon as it appears, including evolved resurfacings.
+        const double hp = GoblinDrill.stats.ranked_hitpoints.value_or(2098);
+        auto a = body(&GoblinDrill.stats, p, hp, hp, cost, own, true);
+        a.arrival = start + 2.6;
+        a.ready = a.arrival + .8;
+        production(a, "GoblinDrill", 0., a.arrival);
+        f.push_back(a);
+        return;
+    }
+    const Stats& stats = s;
     const bool gang = id == GoblinGang.id, rascals = id == Rascals.id;
-    const int count = remote ? 3 : gang ? 6 : rascals ? 3 : std::clamp(stats.count.value_or(1), 1, 15);
+    const int count = gang ? 6 : rascals ? 3 : std::clamp(stats.count.value_or(1), 1, 15);
     const double hp = stats.ranked_hitpoints.value_or(400);
     for (int i = 0; i < count; ++i) {
         Point q = p;
@@ -1258,7 +1371,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
             q.y += (i / 3) * .65 * (own ? -1 : 1);
         }
-        auto a = body(&stats, q, hp, hp, cost / count, own, !remote && card.kind == Kind::building);
+        auto a = body(&stats, q, hp, hp, cost / count, own, card.kind == Kind::building);
         if (gang && i >= 3)
             a = body(&SpearGoblins.stats, q, 212., 212., cost / count, own, false);
         if (rascals && i > 0) {
@@ -1281,8 +1394,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             shield(a, 409.);
         a.arrival = start + 1.;
         a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id || id == Golem.id) ? 3. : 1.);
-        if (remote)
-            a.ready = a.arrival = start + 2.6;
+        production(a, stats.unit, 0., a.arrival);
         if (id == Miner.id)
             a.ready = a.arrival = start + 2.4;
         if (id == ZapMachine.id)
@@ -1378,6 +1490,14 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         strike(k, 491.);
                 }
             }
+            if (a.spawn == Spawn::drill && a.arrival > now + 1.e-6 &&
+                a.arrival <= until + 1.e-6 && a.hp > 0.)
+                for (int k = 0; k < int(f.size()); ++k) {
+                    const auto& u = f[k];
+                    if (u.own != a.own && !u.air && u.hp > 0. && u.arrival <= until &&
+                        a.p.gap2(u.p) <= std::pow(2. + u.size, 2))
+                        strike(k, u.tower ? 32. : 135.);
+                }
             if (a.destination >= 0 && until >= a.flight) {
                 const auto& victim = f[a.destination];
                 if (victim.hp > 0.) {
@@ -1867,6 +1987,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
             if (a.hp <= 0. && a.spawn != Spawn::none)
                 release(f, a, until);
+            else if (a.hp > 0. && until + 1.e-6 >= a.birth)
+                produce(f, a, until);
         }
         out.end = until;
         lead += fell[0] - fell[1];
