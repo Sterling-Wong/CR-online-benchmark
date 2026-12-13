@@ -1968,8 +1968,63 @@ void check_future_river_jump(const cr::Observation& obs) {
     }
 }
 
+void check_bandit_dash(const cr::Observation& obs) {
+    using namespace contact;
+    for (bool forward : {false,true}) {
+        const auto y = [&](double p) { return forward ? p : 32.-p; };
+        Piece tower{{3.75,y(23.5)},4858.,4858.,0.,true,true};
+        tower.tower = tower.vs_air = true;
+        tower.speed = tower.damage = 0.;
+        tower.size = 1.;
+        auto bandit = body(&Assassin.stats,{3.75,y(17.)},1447.,1447.,3.,false,false);
+        auto knight = body(&MegaKnight.stats,bandit.p,3000.,3000.,7.,false,false);
+        assert(bandit.bandit && bandit.jump == 0.);
+        assert(!knight.bandit && knight.jump == 5. && !knight.dash_immune(1.));
+        Field f;
+        f.push_back(tower);
+        f.push_back(bandit);
+        auto p = bandit.p;
+        int hit = -1;
+        auto short_dash = bandit;
+        short_dash.p.y = y(18.5); // 5 tiles leaves less than 3.5 between collision edges.
+        auto q = short_dash.p;
+        assert(!bandit_step(short_dash,f,0,0.,.2,q,hit));
+        auto long_dash = bandit;
+        long_dash.p.y = y(16.45);
+        q = long_dash.p;
+        assert(!bandit_step(long_dash,f,0,0.,.2,q,hit));
+        assert(bandit_step(bandit,f,0,0.,.2,p,hit));
+        assert(bandit_step(bandit,f,0,.6,.8,p,hit));
+        assert(p.y == bandit.p.y && hit < 0 && !bandit.dash_immune(.799));
+        assert(bandit_step(bandit,f,0,.8,1.,p,hit));
+        assert(std::abs(y(p.y)-19.) < 1.e-6 && hit < 0 && bandit.dash_immune(.9));
+        assert(bandit_step(bandit,f,0,1.,1.2,p,hit));
+        assert(std::abs(y(p.y)-21.) < 1.e-6 && hit < 0);
+        assert(bandit_step(bandit,f,0,1.2,1.4,p,hit));
+        assert(hit == 0 && std::abs(y(p.y)-21.25) < 1.e-6 && !bandit.bandit_dashing);
+        assert(bandit.dash_immune(1.35) && !bandit.dash_immune(1.4));
+
+        // An existing projectile reaches the Bandit during the dash; a
+        // later one arrives outside immunity. The dash deals ranked 621.
+        Piece first{{17.,y(31.)},1000.,1000.,0.,true,true};
+        first.speed = 0.;
+        first.damage = 173.;
+        first.destination = 1;
+        first.flight = 1.;
+        auto later = first;
+        later.flight = 1.8;
+        f.push_back(first);
+        f.push_back(later);
+        Trajectory trace;
+        assert(project(f,obs,11,{},&trace).loss[1] == 621.);
+        assert(trace.samples[6][0].hp == 1447.);
+        assert(trace.samples[10][0].hp == 1274.);
+    }
+}
+
 cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
+    check_bandit_dash(obs);
     check_future_river_jump(obs);
     check_royal_ghost(obs);
     check_fans(obs);

@@ -606,6 +606,9 @@ struct Piece {
     bool tower = false, king = false, air = false, vs_air = false, vs_ground = true, structures = false;
     bool approaching = false, splash = false, burst = false, miner = false;
     bool jumps_to_tower = false;
+    bool bandit = false, bandit_dashing = false;
+    double bandit_windup = -1., dash_immunity_until = 0.;
+    Point bandit_goal{};
     bool ignores_pushback = false;
     double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
@@ -648,12 +651,19 @@ struct Piece {
         const double added = std::max(0.,end - std::max(at,ready));
         ready = std::max(ready,end);
         if (tower) next = std::max(ready,next + added);
+        if (bandit_windup >= 0.)
+            bandit_windup += added;
         strikes = 0;
         run = 0.;
     }
     bool bridges_only() const { return !air && ghost == GhostForm::none && !rage_leash; }
+    bool dash_immune(double now) const {
+        return bandit_dashing || dash_immunity_until > now + 1.e-6 ||
+               (bandit_windup >= 0. && bandit_windup <= now + 1.e-6);
+    }
     bool accepts(const Piece& b, double now, bool area = false) const {
-        return own != b.own && !b.spectral && (area || !b.ghost_invisible) && b.hp > 0 &&
+        return own != b.own && !b.spectral && (area || !b.ghost_invisible) &&
+               (!beam || !b.dash_immune(now)) && b.hp > 0 &&
                now >= b.arrival && (!structures || b.building) && (b.air ? vs_air : vs_ground);
     }
 };
@@ -869,6 +879,56 @@ inline Point river_step(Point p, Point travel, double dt) {
     return offset(p,travel,std::clamp(until_bank,0.,dt));
 }
 
+// CRForge CharacterEntity.inDashRange, DashStart and RouteFollower.dashVisit.
+// Only plain Assassin uses this path. One 50 ms native visit advances up to
+// 500 units in 250-unit displacements and checks range after each.
+inline bool bandit_step(Piece& a, const Field& f, int target, double now, double until,
+                        Point& p, int& hit) {
+    const auto* b = target < 0 ? nullptr : &f[target];
+    if (!a.bandit_dashing) {
+        if (!b || !a.accepts(*b,now)) {
+            a.bandit_windup = -1.;
+            return false;
+        }
+        const double d2 = a.p.gap2(b->p);
+        if (a.bandit_windup < 0.) {
+            const double min = 3.5 + a.size + b->size, max = 6. + b->size;
+            if (now + 1.e-6 < a.next || d2 < min*min || d2 > max*max)
+                return false;
+            a.bandit_windup = now + .8;
+        }
+        a.in_range = false;
+        if (a.bandit_windup > now + 1.e-6)
+            return true;
+        const Point aim = offset(b->p,direction(b->p,a.p),std::min(std::sqrt(d2),a.size+b->size));
+        a.bandit_goal = {.5*std::floor(2.*std::clamp(aim.x,0.,17.999))+.25,
+                         .5*std::floor(2.*std::clamp(aim.y,0.,31.999))+.25};
+        a.bandit_windup = -1.;
+        a.bandit_dashing = true;
+    }
+    for (double at = now+.025; at <= until + 1.e-6; at += .025) {
+        const double remaining = std::sqrt(p.gap2(a.bandit_goal));
+        p = offset(p,direction(p,a.bandit_goal),std::min(.25,remaining));
+        const bool can_hit = b && a.accepts(*b,at);
+        const double reach = b ? a.reach(*b) : 0.;
+        if (p.gap2(a.bandit_goal) >= .25 &&
+            !(can_hit && p.gap2(b->p) <= reach*reach))
+            continue;
+        if (can_hit && p.gap2(b->p) <= (reach+.5)*(reach+.5))
+            hit = target;
+        if (water(p))
+            p.y = p.y < 16. ? 14.75 : 17.25;
+        a.bandit_dashing = false;
+        a.dash_immunity_until = at + .15;
+        if (hit >= 0) {
+            a.in_range = true;
+            a.next = at + a.period;
+        }
+        break;
+    }
+    return true;
+}
+
 inline Point turn(Point dir, int degrees) {
     constexpr double radians = 3.141592653589793 / 180.;
     const double c = std::cos(degrees * radians), s = std::sin(degrees * radians);
@@ -908,7 +968,7 @@ inline void fan_contacts(Field& f, double now, double until, const std::vector<d
             double distance = 1.e6;
             for (int k = 0; k < int(f.size()); ++k) {
                 const auto& victim = f[k];
-                if (victim.own == ray.own || victim.spectral || victim.hp <= 0. || victim.arrival > ray.next ||
+                if (victim.own == ray.own || victim.spectral || victim.hp <= 0. || victim.arrival > ray.next || victim.dash_immune(ray.next) ||
                     !overlaps(ray.origin,radius,victim))
                     continue;
                 if (ray.stops) {
@@ -1032,7 +1092,8 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.charge = 3.;
         if (velocity > 1.85 && a.charge > 0.)
             a.run = a.charge;
-        if (name.starts_with("Assassin"))
+        a.bandit = name == "Assassin";
+        if (!a.bandit && name.starts_with("Assassin"))
             a.jump = 6.;
         if (name.starts_with("MegaKnight"))
             a.jump = 5.;
@@ -2138,7 +2199,9 @@ inline int choose(Piece& a, const Field& f, double now) {
         // A walking unit can instead be pulled away by a nearer target.
         const double margin = a.speed <= 0. ? 0. : a.missile && a.in_range ? .5 : .025;
         const double d = a.p.gap2(b.p), r = a.reach(b) + margin;
-        if (a.accepts(b, now) && (a.landing >= 0. || (d <= r * r && d >= a.blind * a.blind)))
+        if (a.accepts(b, now) &&
+            (a.landing >= 0. || (d <= r*r && d >= a.blind*a.blind) ||
+             (a.bandit_windup >= 0. && d <= (7.+b.size)*(7.+b.size))))
             return a.target;
         a.landing = -1.;
     }
@@ -2177,6 +2240,7 @@ inline int choose(Piece& a, const Field& f, double now) {
 inline void retarget(Piece& a, const Field& f, int next) {
     if (next == a.target) return;
     a.launch = -1.;
+    a.bandit_windup = -1.;
     a.in_range = a.in_range && next >= 0 && !a.beam && !a.reloading &&
                  a.p.gap2(f[next].p) <= std::pow(a.reach(f[next]), 2);
     a.strikes = 0;
@@ -2405,6 +2469,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         // Only the shield-breaking hit loses its excess damage. Subsequent
         // strikes in this interval can still reach the body.
         auto strike = [&](int target, double amount) {
+            if (f[target].dash_immune(now)) return;
             if (target == skill.source && skill.kind == Power::whirl && skill.start >= 0 && age < 18)
                 amount *= .85;
             double armor = f[target].shield - damage[target];
@@ -2540,8 +2605,16 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
                 a.across = {};
             }
-            const int j = choose(a, f, now);
-            retarget(a, f, j);
+            const int j = a.bandit_dashing ? a.target : choose(a, f, now);
+            if (!a.bandit_dashing)
+                retarget(a, f, j);
+            if (a.bandit) {
+                int hit = -1;
+                if (bandit_step(a,f,j,now,until,pos[i],hit)) {
+                    if (hit >= 0) strike(hit,621.);
+                    continue;
+                }
+            }
             if (j < 0) {
                 if (a.ghost != GhostForm::none && !a.ghost_invisible)
                     a.ghost_idle += dt;
@@ -2792,7 +2865,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 double gap = 0.;
                 for (int i = 0; i < int(f.size()); ++i) {
                     const auto& a = f[i];
-                    if (a.own == cast.own || a.hp <= 0. || a.arrival > now || (connected[i] & bit))
+                    if (a.own == cast.own || a.hp <= 0. || a.arrival > now || a.dash_immune(now) ||
+                        (connected[i] & bit))
                         continue;
                     double d = a.p.gap2(cast.p);
                     if (!overlaps(cast.p,radius,a))
@@ -2816,7 +2890,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             const double distance = std::sqrt(cast.p.gap2({9., cast.own ? 3. : 29.}));
             for (int i = 0; i < int(f.size()); ++i) {
                 Piece& a = f[i];
-                if (a.own == cast.own || a.hp <= 0. || now < a.arrival || (connected[i] & bit) ||
+                if (a.own == cast.own || a.hp <= 0. || now < a.arrival || a.dash_immune(now) ||
+                    (connected[i] & bit) ||
                     (a.air && !s.targets_air.value_or(false)))
                     continue;
                 // One second of pull and one damage pulse. Towers and
@@ -2918,7 +2993,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 if (bomb.at <= now + 1.e-6 || bomb.at > until + 1.e-6) continue;
                 for (int k = 0; k < int(f.size()); ++k) {
                     auto& victim = f[k];
-                    if (victim.own == salvo.own || victim.spectral || victim.hp <= 0. ||
+                    if (victim.own == salvo.own || victim.spectral || victim.hp <= 0. || victim.dash_immune(now) ||
                         victim.arrival > bomb.at || !overlaps(bomb.p,2.,victim) ||
                         std::ranges::find(salvo.hit,k) != salvo.hit.end())
                         continue;
@@ -2960,11 +3035,11 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         // defender yields less than a running unit. No hard path blocker.
         for (int i = 0; i < int(f.size()); ++i) {
             const auto& a = f[i];
-            if (a.building || a.hp <= 0. || a.arrival > now || a.landing >= 0.)
+            if (a.building || a.hp <= 0. || a.arrival > now || a.landing >= 0. || a.bandit_dashing)
                 continue;
             for (int k = 0; k < i; ++k) {
                 const auto& b = f[k];
-                if (b.building || b.hp <= 0. || b.arrival > now || b.air != a.air || b.landing >= 0.)
+                if (b.building || b.hp <= 0. || b.arrival > now || b.air != a.air || b.landing >= 0. || b.bandit_dashing)
                     continue;
                 if (a.own != b.own || (a.in_range && b.in_range))
                     continue;
@@ -3021,6 +3096,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         }
                 }
             }
+            if (a.dash_immune(now))
+                stun[i] = cold[i] = snare[i] = 0;
             if (cold[i] == 1)
                 a.chilled = until + 2.5;
             if (cold[i] == 2) {
