@@ -93,7 +93,9 @@ struct Search {
     static constexpr int max_work = 160;
     // Keep the finite work limits as the ordinary stopping rule. Allow
     // short scheduling interruptions before abandoning an entire pass.
-    static constexpr auto search_time = std::chrono::milliseconds(12);
+    static constexpr auto search_time(std::size_t entities) {
+        return std::chrono::milliseconds(entities < 18 ? 36 : 12);
+    }
     Timer::time_point refine_until() const {
         constexpr auto extra = std::chrono::milliseconds(2);
         return std::min(stop,Timer::time_point::max()-extra) + extra;
