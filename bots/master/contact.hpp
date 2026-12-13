@@ -142,9 +142,12 @@ struct History {
                     continue;
                 const int damage = *s->ranked_damage;
                 const bool charge = e.name.starts_with("DarkPrince") || e.name == "Prince" ||
-                                    e.name == "Ram" || e.name == "Assassin" ||
-                                    e.name.starts_with("MegaKnight");
-                if (loss != damage && !(charge && loss == 2 * damage))
+                                    e.name == "Ram";
+                const bool jump = e.name == "Assassin" || e.name.starts_with("MegaKnight");
+                // ChargedDamage scales its own doubled base value; rounding
+                // can differ by one from twice the already-scaled ordinary hit.
+                if (loss != damage && !(charge && std::abs(loss-2*damage) <= 1) &&
+                    !(jump && loss == 2*damage))
                     continue;
                 Point q{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
                 double reach = s->range.value_or(1200) * .001 + radius(e.name) + extent;
@@ -476,7 +479,7 @@ struct History {
             const bool runner = e.name.starts_with("DarkPrince") || e.name == "Prince" ||
                                 e.name == "Ram" || e.name.starts_with("BattleRam");
             int still = o.tick;
-            if (e.name == "Assassin" && tick + 5 == o.tick)
+            if (e.entity_kind == "character" && tick + 5 == o.tick)
                 for (const auto& old : tracks)
                     if (old.owner == e.owner && old.id == e.entity_id && !old.projectile &&
                         old.p.gap2(p) < .0025) {
@@ -2272,6 +2275,32 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                 if (t.id != a.entity || t.projectile || (t.owner == o.owner) != a.own)
                     continue;
                 const double travel = std::sqrt(t.p.gap2(a.p));
+                if (travel < .05 && t.still_since >= 0 && a.windup > 0. &&
+                    a.range <= 1.7 && !a.bandit && !a.beam && !a.missile && !a.reloading &&
+                    a.fan == Fan::none) {
+                    // A melee unit seen stopped in range has already
+                    // spent part of its opening wind-up on this tower.
+                    const double elapsed = .05 * (o.tick - t.still_since);
+                    if (elapsed > a.windup + .25) break;
+                    int target = -1;
+                    for (int i = 0; i < int(f.size()); ++i) {
+                        const auto& b = f[i];
+                        const double reach = a.reach(b);
+                        if (!a.accepts(b,0.) || a.p.gap2(b.p) > reach*reach ||
+                            t.p.gap2(b.p) > reach*reach)
+                            continue;
+                        if (!b.tower || target >= 0) {
+                            target = -1;
+                            break;
+                        }
+                        target = i;
+                    }
+                    if (target >= 0) {
+                        a.target = target;
+                        a.in_range = true;
+                        a.next = std::max(0.,a.windup-elapsed);
+                    }
+                }
                 if (travel < .125 || travel > std::max(.5, .65 * a.speed))
                     break;
                 double score = 0.;
