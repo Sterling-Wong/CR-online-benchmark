@@ -141,6 +141,24 @@ class S1CppAnchorTests(unittest.TestCase):
                             "target_grid": [target[0], grid_y(seat, target[1])],
                         })
 
+    def test_master_reserves_a_lone_mini_pekka_until_contact_or_overflow(self):
+        for seat in (0, 1):
+            quiet = visible(seat, elixir=4.6)
+            quiet.update(tick=800, phase="normal", events=[])
+            quiet["time"].update(elapsed_ms=40000, remaining_ms=140000, elixir_multiplier=1)
+            cells = [(3, 14), (3, 10), (4, 9), (14, 14)]
+            placement(quiet, seat, 0, 26000018, 4, cells)
+            full = copy.deepcopy(quiet)
+            full["action_mask"]["reasons"]["effective_elixir"] = 9.8
+            urgent = copy.deepcopy(quiet)
+            urgent["entities"] = [unit(seat, False, 70, "HogRider", 3500, 12700, 1600)]
+            for source, expected in [(quiet, "wait"), (full, "play_card"), (urgent, "play_card")]:
+                with self.subTest(seat=seat, expected=expected):
+                    action, = self.observe("master", seat, source)
+                    self.assertEqual(action["kind"], expected)
+                    if source is urgent:
+                        self.assertLess(action["target_grid"][0], 9)
+
     def test_master_can_pull_a_balloon_with_a_ground_building(self):
         for seat in (0, 1):
             source = visible(seat, elixir=6.)

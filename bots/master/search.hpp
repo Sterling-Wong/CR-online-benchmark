@@ -75,7 +75,9 @@ struct Search {
     s1::initiative::Reply wave{standing_spell()};
     int work = 0;
     double idle = 0.;
-    bool covered = false;
+    Result waiting{};
+    double reserve = 0.;
+    bool timely_cover = false;
     static constexpr int horizon = 48;
     bool expired() const { return work >= 104 || Timer::now() >= stop; }
 
@@ -94,7 +96,7 @@ struct Search {
 
     double price(double cost) const {
         const double overflow = std::max(0., race.bank + race.clock.earn(2.) - 10.);
-        return 220. * cost - 265. * std::min(overflow, cost);
+        return 235. * cost - 265. * std::min(overflow, cost);
     }
 
     double value(const Result& r, double cost, double foe = 0.) const {
@@ -199,21 +201,35 @@ struct Search {
         e.future = .3 * race.progress(root, e.open);
         e.exchange = defend(root, line, e);
         e.score = e.exchange + e.future + intent(root, e.open);
-        // Do not pay twice for stopping the same push. A projectile
-        // with a visible aim is already part of the waiting projection.
-        if (i == 0)
-            covered = e.open.loss[1] == 0. && e.open.exposed == 0. &&
-                      std::ranges::any_of(initial.committed,[](const auto& c) { return c.own; });
-        else if (covered && !e.open.won && root.intent == Intent::guard)
-            e.score -= 150. * std::max(0., 3. - race.bank + root.cost - race.clock.earn(2.));
-        // Only demand a safety margin for a speculative attack that
-        // empties our bank. In a live exchange, pay to save the tower.
-        if (root.card && root.p.y >= 12.5 && root.intent != Intent::guard &&
-            e.open.loss[1] == 0. && !e.open.won && race.bank < 8. &&
-            ledger.estimate() > 3. && obs.remaining_ms.value_or(180000) > 15000 &&
-            board.lanes[root.p.x >= 9.].support < 1.) {
-            const double shortfall = 3. - race.bank + root.cost - race.clock.earn(2.);
-            e.score -= 200. * std::max(0., shortfall);
+        if (!i) {
+            waiting = e.open;
+            // Keep a liquid reserve against an affordable counterattack.
+            reserve = std::clamp(ledger.estimate(), 0., 3.5);
+        } else if (!e.open.won && root.card) {
+            const double liquid = race.bank + race.clock.earn(1.5);
+            const double debt = std::max(0., reserve - liquid + root.cost) -
+                                std::max(0., reserve - liquid);
+            const bool saves = e.open.loss[1] + 150. < waiting.loss[1] ||
+                               e.open.destroyed[1] < waiting.destroyed[1] ||
+                               e.open.won > waiting.won || e.open.exposed + 300. < waiting.exposed;
+            const bool covering = root.intent == Intent::guard && waiting.first[1] <= 6.;
+            const bool push = board.lanes[root.p.x >= 9.].support >= 1.;
+            const double saving = waiting.loss[1] - e.open.loss[1];
+            if (saving >= 350. || waiting.destroyed[1] > e.open.destroyed[1]) {
+                // Keep a confirmed interception when the alternative
+                // depends on an unavailable card and a perfect arrival.
+                timely_cover = true;
+                e.score += std::min(320., .30 * saving);
+            } else if (!saves && !covering)
+                e.score -= (push ? 165. : 290.) * debt;
+            if (!saves && !covering && race.bank < 8. && !push &&
+                !finish && ledger.estimate() >= 3. && obs.remaining_ms.value_or(180000) > 12000) {
+                // Price the support conceded when launching into a
+                // stocked defense without any nearby allies.
+                e.score -= 125. + 50. * root.cost;
+                if (waiting.loss[1] > 0. && root.p.y > 12.)
+                    e.score -= .45 * std::min(2000., waiting.loss[1]);
+            }
         }
         // A single-target attacker locked onto a tower can finish it
         // in the projection even if small changes to targeting give a
@@ -303,6 +319,70 @@ struct Search {
         return std::max(-4000., worst)*.4;
     }
 
+    double bank_for_defense() {
+        if (timely_cover || waiting.won > 0 || waiting.loss[1] < 300.)
+            return 0.;
+        double gain = 0.;
+        for (const auto& mask : obs.placements) {
+            if (!mask || !mask->effective_cost || *mask->effective_cost <= race.bank || expired())
+                continue;
+            const double cost = *mask->effective_cost;
+            const double delay = race.clock.ready(cost - race.bank);
+            const auto id = mask->effective_card_id.value_or(mask->visible_card_id.value_or(0));
+            const auto* card = find(id);
+            if (!card || s1::remote(id) || id == Mirror.id || id == ElixirCollector.id ||
+                delay > 2. || delay + 1.25 >= waiting.end)
+                continue;
+            const auto* variant = find_stats(id, mask->form_code.value_or(0));
+            const auto& stats = variant ? *variant : card->stats;
+            const bool building = card->kind == Kind::building;
+            const bool spell = card->kind == Kind::spell;
+            if ((!building && stats.buildings_only.value_or(false)) ||
+                (spell && expert::damage(id, stats) <= 0.))
+                continue;
+            for (const auto& lane : board.lanes) {
+                const auto* foe = lane.threat;
+                if (!foe || foe->point.y > 19. || expired() ||
+                    (foe->flying && !building && !stats.targets_air.value_or(false)))
+                    continue;
+                const double x = foe->point.x, inner = x < 9. ? 1. : -1.;
+                const double speed = foe->stats ? foe->stats->move_speed.value_or(60) / 50. : 1.2;
+                const double y = std::clamp(foe->point.y - speed * (delay + 1.), 5., 13.);
+                const bool ranged = stats.range.value_or(0) >= 3500;
+                const Point center{9. - 1.5 * inner, 10.5};
+                std::array<Point, 2> points{{{x + inner * (ranged ? 2. : .5), y - (ranged ? 3. : 1.)}, center}};
+                if (building)
+                    points[0] = {x + 2. * inner, std::clamp(y, 9., 12.)};
+                if (spell)
+                    points = {{{x, y - (expert::rolling(id) ? 3. : 0.)}, {x, foe->point.y}}};
+                for (auto q : points) {
+                    if (expired())
+                        return gain;
+                    q.x = std::floor(std::clamp(q.x, 1., 16.)) + .5;
+                    q.y = std::floor(std::clamp(q.y, 2., 14.)) + .5;
+                    if (!spell && std::ranges::any_of(initial, [&](const contact::Piece& a) {
+                            return a.building && a.p.gap2(q) < (building ? 9. : 2.25);
+                        }))
+                        continue;
+                    const Option guard{cr::wait(), card, &stats, q, cost, Intent::guard, 0.};
+                    auto try_at = [&](double at) {
+                        auto line = initial;
+                        add(line, guard, at);
+                        ++work;
+                        auto projected = contact::project(line, obs, horizon);
+                        if (projected.won < 0 || projected.loss[1] + 180. > waiting.loss[1])
+                            return 0.;
+                        return value(projected, cost) - value(waiting, 0.) - 100. * at;
+                    };
+                    const double saving = try_at(delay);
+                    if (saving > gain && !expired())
+                        gain = std::max(gain, std::min(saving, try_at(delay + .25)));
+                }
+            }
+        }
+        return gain;
+    }
+
     double continuation(const Evaluation& e, const Evaluation& next) {
         const auto& a = options[e.index];
         const auto& b = options[next.index];
@@ -325,9 +405,27 @@ struct Search {
         pair.future = a.card ? std::min(e.future, next.future) : next.future;
         const double response = defend(both, line, pair);
         const double score = response + pair.future + (a.card ? e.risk : 0.);
-        if (!a.card)
-            return .55 * std::max(0., score + next.risk + intent(b, pair.open) - e.score - 150. * delay);
-        return .35 * std::max(0., score - std::max(e.score, next.score) - 100. * delay);
+        if (!a.card) {
+            if (timely_cover && pair.open.loss[1] + 250. >= next.open.loss[1])
+                return 0.;
+            const double deferred = score + next.score - next.exchange - next.future;
+            // Waiting half a second gains information. Give it full
+            // credit only if the same action still prevents the hit.
+            const bool safe = !pair.open.won && !next.open.won &&
+                              pair.open.loss[1] <= next.open.loss[1] + 50. &&
+                              pair.open.destroyed[1] <= next.open.destroyed[1] &&
+                              race.bank + race.clock.earn(1.5) < 9.5 &&
+                              race.bank < b.cost + reserve && !finish && !screen &&
+                              board.lanes[b.p.x >= 9.].support < 1. &&
+                              obs.remaining_ms.value_or(180000) > 10000;
+            if (safe && waiting.first[1] > 6. && !waiting.won && !waiting.destroyed[1] &&
+                b.intent != Intent::guard && race.bank - b.cost < 2.)
+                return std::max(0., deferred - e.score + 50.);
+            return .55 * std::max(0., deferred - e.score - 150. * delay);
+        }
+        const double advantage = score - std::max(e.score, next.score) - 100. * delay;
+        return .35 * std::max(0., advantage - 165. * std::max(0., reserve + both.cost -
+                                                       race.bank - race.clock.earn(delay + 1.5)));
     }
 
     cr::Action select() {
@@ -372,6 +470,8 @@ struct Search {
                 lines[i].score += lines[i].risk;
             }
         }
+        auto& hold = *std::ranges::find(lines, 0, &Evaluation::index);
+        hold.follow = bank_for_defense();
         // Revisit each distinct way to start. Two nearly identical
         // placements of one card must not consume all second turns.
         std::array<bool, cr::hand_size> tried{};
