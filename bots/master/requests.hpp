@@ -5,7 +5,14 @@
 namespace strategy {
 
 enum class Task { defend, attack, cycle, counter, micro };
-struct Request { Task task; int lane; int quota; cr::Id card = 0; };
+enum class Method { any, conserve, lure, bridge, pocket, remote, siege, support, spell };
+struct Request {
+    Task task;
+    int lane;
+    int quota;
+    cr::Id card = 0;
+    Method method = Method::any;
+};
 
 inline std::vector<plans::Option> generate(const s1::Board& board, const contact::Field& field,
                                           const std::vector<s1::Candidate>& tactical,
@@ -88,6 +95,32 @@ inline std::vector<plans::Option> generate(const s1::Board& board, const contact
         const bool terrain = plans::detail::lane(a.p) == side;
         if (request.card && (!a.card || a.card->id != request.card || !terrain || a.p.y < 12.))
             return unavailable;
+        // Different ways to achieve the same objective must survive
+        // before fine-tuning a single card's deployment cell.
+        switch (request.method) {
+            case Method::lure:
+                if (!a.card || a.card->kind != Kind::building) return unavailable;
+                break;
+            case Method::bridge:
+                if (a.intent != Intent::rush) return unavailable;
+                break;
+            case Method::remote:
+                if (a.intent != Intent::remote) return unavailable;
+                break;
+            case Method::pocket:
+                if (a.intent != Intent::pocket) return unavailable;
+                break;
+            case Method::siege:
+                if (a.intent != Intent::siege) return unavailable;
+                break;
+            case Method::support:
+                if (a.intent != Intent::support) return unavailable;
+                break;
+            case Method::spell:
+                if (a.intent != Intent::spell) return unavailable;
+                break;
+            default: break;
+        }
         const double guard = entry.guard[side];
         const double local = std::clamp(a.priority, -8., 16.);
         if (!a.card)
@@ -102,6 +135,8 @@ inline std::vector<plans::Option> generate(const s1::Board& board, const contact
         if (request.task == Task::defend || (request.task == Task::micro && guard != unavailable)) {
             if (guard == unavailable)
                 return unavailable;
+            if (request.method == Method::conserve)
+                return .4 * guard - 2.5 * a.cost;
             return guard + (flank.threat ? plans::detail::stopping_power(a, *flank.threat) : 0.) -
                    .3 * a.cost + .12 * local;
         }
@@ -194,6 +229,12 @@ inline std::vector<plans::Option> generate(const s1::Board& board, const contact
         if (r.quota <= 0)
             continue;
         const auto score = [&](const Entry& e) { return evaluate(e, r); };
+        if (r.method != Method::any && r.method != Method::conserve && std::ranges::any_of(pool.entries,[&](const Entry& e) {
+                return e.selected && score(e) != unavailable;
+            })) {
+            served[i] = 1;
+            continue;
+        }
         served[i] = append(best(score), r.task == Task::defend) ||
                     std::ranges::any_of(pool.entries, [&](const Entry& e) {
                         return e.selected && score(e) != unavailable;

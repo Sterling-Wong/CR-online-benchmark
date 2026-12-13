@@ -30,12 +30,25 @@ inline Agenda allocate(const World& w, const ValueHead& v, bool finish, bool scr
     }
     if (urgent) a.tasks.push_back({Task::defend, v.flank, 7});
     if (w.board.lanes[1-v.flank].threat) a.tasks.push_back({Task::defend, 1-v.flank, 3});
+    if (w.board.lanes[v.flank].threat) {
+        if (!urgent) a.tasks.push_back({Task::defend, v.flank, 3});
+        a.tasks.push_back({Task::defend, v.flank, 1, 0, Method::conserve});
+        const auto* threat = w.board.lanes[v.flank].threat->stats;
+        if (threat && threat->buildings_only.value_or(false))
+            a.tasks.push_back({Task::defend, v.flank, 1, 0, Method::lure});
+    }
     if (cycle) a.tasks.push_back({Task::cycle, v.target, 3});
     a.tasks.push_back({backed ? Task::counter : Task::attack, v.target, urgent ? 3 : 6});
     a.tasks.push_back({Task::micro, lane, urgent ? 5 : 3});
     a.tasks.push_back({Task::attack, 1-v.target, v.risk > .5 ? 4 : 2});
     if (!urgent && !cycle) a.tasks.push_back({Task::cycle, 1-v.target, 2});
-    if (!urgent && w.board.lanes[v.flank].threat) a.tasks.push_back({Task::defend, v.flank, 3});
+    for (int side : {v.target,1-v.target}) {
+        if (plans::detail::opens(w.board,side))
+            a.tasks.push_back({Task::attack,side,1,0,Method::pocket});
+        for (auto method : {Method::bridge, Method::remote, Method::siege, Method::support})
+            a.tasks.push_back({Task::attack,side,1,0,method});
+    }
+    a.tasks.push_back({Task::attack,v.target,1,0,Method::spell});
     return a;
 }
 
@@ -103,6 +116,10 @@ struct Planner {
         const double weight = guard ? .8 - .4*v.risk : 0.;
         line.forecast = std::lerp(hold, std::min(hold,defended), weight);
         if (!root.card || baseline.won || budget <= 0) return;
+        // A cheap cycle into a push cannot also supply the blocker
+        // against a known, immediately affordable counterattack.
+        if (root.intent == Intent::cycle && w.race.threat && w.race.their_order <= 1. &&
+            w.race.bank - root.cost <= v.reserve && !lane.threat && lane.support < 1.) return;
         const double reveal = guard ? guard->delay + 1.25 : 0.;
         // The preview enters the vacated slot only after a real card play.
         // Its estimated position must be re-requested from a future mask.

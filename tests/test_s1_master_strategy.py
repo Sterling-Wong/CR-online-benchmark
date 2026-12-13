@@ -1,6 +1,7 @@
 """Verify strategic control of candidate requests, work allocation and replanning."""
 
 from pathlib import Path
+import copy
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,13 @@ cr::Action decide(const cr::Observation& o) {
     const auto idle = contact::project(w.field,o,48);
     const ValueHead v(w,idle);
     auto normal = allocate(w,v,false,false);
-    if (o.entities.empty()) {
+    if (o.hand_slots[1]) {
+        auto mix = generate(w.board,w.field,{},{{Task::attack,1,1,0,Method::remote},
+                                               {Task::attack,0,1,0,Method::bridge}},{},{},0,0);
+        assert(mix.size() >= 3 && mix[1].intent == Intent::remote && mix[1].p.x >= 9.);
+        assert(mix[2].intent == Intent::rush && mix[2].p.x < 9.);
+        assert(v.window.card == nullptr);
+    } else if (o.entities.empty()) {
         // An incomplete comparison never changes the ranking. A cheap
         // follow-up cannot redeem a line still worse than holding.
         std::vector<Line> paths(3);
@@ -54,10 +61,10 @@ cr::Action decide(const cr::Observation& o) {
         const ValueHead window(exposed,idle);
         assert(window.window.card && window.window.card->id == HogRider.id);
         auto exploit = allocate(exposed,window,false,false);
-        assert(exploit.goal == Goal::exploit && exploit.tasks.front().card == HogRider.id);
+        assert(exploit.goal == Goal::exploit && exploit.tasks.front().card == window.window.card->id);
         assert(allocate(exposed,window,false,true).goal == Goal::protect);
         auto force = generate(w.board,w.field,{},exploit.tasks,{},{},0,0);
-        assert(force.size() > 1 && force[1].card && force[1].card->id == HogRider.id && force[1].p.y >= 12.);
+        assert(force.size() > 1 && force[1].card && force[1].card->id == window.window.card->id && force[1].p.y >= 12.);
         assert(allocate(w,v,true,false).goal == Goal::close);
         auto defend = allocate(w,v,false,true);
         assert(defend.goal == Goal::protect && defend.tasks[0].task == Task::defend);
@@ -112,6 +119,8 @@ class S1MasterStrategyTests(unittest.TestCase):
             for seat in (0, 1):
                 source = anchors.visible(seat, elixir=9.)
                 anchors.placement(source, seat, 0, 26000021, 4, [(3, 14), (14, 14)])
+                mixed = copy.deepcopy(source)
+                anchors.placement(mixed, seat, 1, 28000004, 3, [(3, 25), (14, 25)])
                 attack = dict(source, entities=[anchors.unit(seat, False, 51, "HogRider", 14500, 10200, 2711)])
-                result = anchors.S1CppAnchorTests.observe(self, "strategy", seat, source, attack)
-                self.assertEqual(result, [{"kind": "wait"}] * 2)
+                result = anchors.S1CppAnchorTests.observe(self, "strategy", seat, source, mixed, attack)
+                self.assertEqual(result, [{"kind": "wait"}] * 3)
