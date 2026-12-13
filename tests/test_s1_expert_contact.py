@@ -252,12 +252,12 @@ class ExpertContactTests(unittest.TestCase):
                     else:
                         self.assertEqual(c, {"kind": "wait"})
 
-    def test_overtime_checks_whether_the_other_side_can_still_pull(self):
+    def test_overtime_checks_pulls_and_alternative_defenders_in_rotation(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}
         for seat in (0, 1):
-            for available in (True, False):
-                with self.subTest(seat=seat, cannon_ready=available):
+            for backup, available in ((False, True), (False, False), (True, True), (True, False)):
+                with self.subTest(seat=seat, backup=backup, available=available):
                     view = visible(seat, elixir=5., enemy_left_hp=500)
                     view.update(tick=4500, phase="overtime", events=[])
                     view["time"].update(elixir_multiplier=2, remaining_ms=75000, elapsed_ms=225000)
@@ -265,20 +265,29 @@ class ExpertContactTests(unittest.TestCase):
                         if tower["owner"] == seat and tower["tower_kind"] == "princess_right":
                             tower["hitpoints"] = 600
                     old = copy.deepcopy(view)
-                    old["tick"] -= 200
+                    old["tick"] -= 350 if backup else 200
                     old["action_mask"]["reasons"]["effective_elixir"] = 0.
                     cards = [27000000, 26000010, 26000030, 28000008, 28000011]
                     if not available:
                         cards = cards[1:] + cards[:1]
+                    if backup:
+                        # Skeletons are always available. If the Knight
+                        # can also return, the left runner may miss the
+                        # winning hit. Cover the right lane instead.
+                        cards = [26000010, 26000000, 28000000, 28000001,
+                                 26000021, 28000011, 28000008, 26000030]
+                        if not available:
+                            cards[1], cards[4] = cards[4], cards[1]
                     for i, card in enumerate(cards):
                         old["events"].append(dict(
                             owner=1 - seat, event_type="action_executed", card_id=card,
-                            tick=old["tick"] - 100 + i * 20, data={"native_event_id": str(i)},
+                            tick=old["tick"] - (200 if backup else 100) + i * 20, data={"native_event_id": str(i)},
                         ))
                     view["events"] = old["events"]
                     view["entities"] = [
-                        unit(seat, True, 30, "HogRider", 3500, 16000, 2400),
-                        unit(seat, False, 31, "HogRider", 14500, 14000, 2410),
+                        unit(seat, True, 30, "HogRider", 3500, 17300 if backup else 16000,
+                             800 if backup else 2400),
+                        unit(seat, False, 31, "HogRider", 14500, 13200 if backup else 14000, 2410),
                     ]
                     placement(view, seat, 0, 27000000, 3, [(10, 10), (9, 9), (12, 10)])
                     placement(view, seat, 2, 26000014, 4, [(5, 8), (3, 14), (14, 14), (12, 8)])

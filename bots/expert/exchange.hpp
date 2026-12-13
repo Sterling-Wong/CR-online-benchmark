@@ -46,8 +46,11 @@ template <class Memory> const Card* response_to(const Memory& m, bool air, bool 
             score = priority;
         }
     }
-    if (!best && m.last_seen.size() < 8 && bank >= 3.)
-        return air ? &Minions : &Knight;
+    if (!best && m.last_seen.size() < 8 && bank >= 3.) {
+        auto* proxy = air ? &Minions : &Knight;
+        if (!m.last_seen.contains(proxy->id))
+            return proxy;
+    }
     return best;
 }
 
@@ -231,8 +234,55 @@ struct Intercept {
     void add(Field& f) const { deploy(f, *card, card->stats, p, card->base_cost, false, delay); }
 };
 
+// An alternative line, never a second purchase in the same forecast.
+// Check defenders that can arrive in time, including units
+// the attacker cannot hit. Exclude cards that have not cycled back.
 template <class Memory>
-std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory& m, double refill) {
+const Card* alternative(const Memory& m, const Piece& lead, const Card* first, double bank) {
+    const Card* best = nullptr;
+    double score = 0.;
+    auto consider = [&](const Card* c) {
+        if (!c || c == first || c->base_cost > bank || c->kind == Kind::spell || c->id == GoblinDrill.id ||
+            c->id == Miner.id || c->stats.buildings_only.value_or(false) || c->id == ElixirCollector.id)
+            return;
+        const auto& s = c->stats;
+        const bool pull = lead.structures && c->kind == Kind::building;
+        const bool targets = lead.air ? s.targets_air.value_or(false) : s.targets_ground.value_or(true);
+        if (!pull && !targets)
+            return;
+        const int count = std::clamp(s.count.value_or(1), 1, 6);
+        double dps = targets ? s.ranked_damage.value_or(0) * count * 1000. /
+                                   std::max(400, s.hit_speed_ms.value_or(1400)) : 0.;
+        double hp = s.ranked_hitpoints.value_or(0) * count;
+        bool safe = s.flying.value_or(false) ? !lead.vs_air : !lead.vs_ground;
+        if (count > 1 && (lead.splash || lead.chain || lead.line)) {
+            hp /= count;
+            dps /= count;
+        }
+        double value = (pull ? 1000. : 0.) + std::min(1200., 2. * dps) - 120. * c->base_cost;
+        if (!lead.structures)
+            value += safe ? 750. : std::min(900., hp * .4);
+        else if (s.range.value_or(0) >= 3500)
+            value += 250.;
+        if (value > score) {
+            best = c;
+            score = value;
+        }
+    };
+    for (auto [id, last] : m.last_seen)
+        if (m.enemy_plays - last >= 4)
+            consider(find(id));
+    if (!best && m.last_seen.size() < 8) {
+        const auto* generic = lead.structures ? &Cannon : lead.vs_air ? &Knight : &Minions;
+        if (!m.last_seen.contains(generic->id))
+            consider(generic);
+    }
+    return best;
+}
+
+template <class Memory>
+std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory& m, double refill,
+                                   const Card* first = nullptr) {
     if (r.priority < 240.)
         return std::nullopt;
     const Piece* lead = nullptr;
@@ -258,10 +308,13 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
     const double horizon = std::min(2.75, r.end - 1.5);
     if (horizon < .25)
         return std::nullopt;
-    const auto* guard = response_to(m, lead->air, lead->structures, m.enemy_elixir + horizon * refill);
+    const double amount = m.enemy_elixir + horizon * refill;
+    const auto* guard = first ? alternative(m, *lead, first, amount)
+                              : response_to(m, lead->air, lead->structures, amount);
     if (!guard)
         return std::nullopt;
-    const double delay = std::max(.5, (guard->base_cost - m.enemy_elixir) / refill);
+    const double reaction = first && lead->arrival > 0. ? 1.25 : .5;
+    const double delay = std::max(reaction, (guard->base_cost - m.enemy_elixir) / refill);
     if (delay + 1. >= r.end)
         return std::nullopt;
     const bool left = lead->p.x < 9.;
@@ -304,19 +357,29 @@ template <class Memory>
 double contest(const cr::Observation& o, const Memory& m, const Field& line, int horizon, Cast cast,
                const Result& r) {
     const double prior = utility(r, m.enemy_elixir);
-    auto guard = intercept(line, r, m, o.elixir_multiplier.value_or(1.) / 2.8);
+    const double refill = o.elixir_multiplier.value_or(1.) / 2.8;
+    auto guard = intercept(line, r, m, refill);
     if (!guard)
         return prior;
-    auto defended = line;
-    guard->add(defended);
-    auto stopped = project(defended, o, horizon, cast);
-    const double challenge = utility(stopped, m.enemy_elixir, true) + guard->card->base_cost * 200.;
-    // An opponent can decline to pay. Compare against waiting on the
-    // very same terms, including when a previous wave threatens lethal.
-    // The forecast covers only one defender. A missed interception
-    // cannot make a speculative attack more certain than the prior.
     const double open = utility(r, m.enemy_elixir, true);
-    return std::min(prior, open + .65 * std::min(0., challenge - open));
+    // Each response starts from the same deployment. The opponent can
+    // decline an unfavorable trade. Never spend both cards together.
+    auto answer = [&](const Intercept& choice) {
+        auto defended = line;
+        choice.add(defended);
+        auto stopped = project(defended, o, horizon, cast);
+        double value = utility(stopped, m.enemy_elixir, true) + 200. * choice.card->base_cost;
+        return std::min(open, value);
+    };
+    double response = answer(*guard);
+    if (auto other = intercept(line, r, m, refill, guard->card)) {
+        const double second = answer(*other);
+        // With a complete public rotation, protect against the better
+        // reply. A partially revealed deck can use proxy cards, so
+        // neither hypothesis should decide the entire exchange.
+        response = m.last_seen.size() >= 8 ? std::min(response, second) : .5 * (response + second);
+    }
+    return std::min(prior, open + .65 * (response - open));
 }
 
 // A surviving wave may already be forcing a response. Price the marginal
