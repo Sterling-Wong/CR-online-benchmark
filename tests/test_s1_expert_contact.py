@@ -470,6 +470,30 @@ class ExpertContactTests(unittest.TestCase):
                     else:
                         self.assertEqual(play["target_grid"], [8, grid_y(seat, 7)])
 
+    def test_use_recoil_and_charge_evidence_only_for_the_same_runner(self):
+        from tests.test_s1_cpp_anchors import S1CppAnchorTests
+        self.binaries = {"expert": self.binary}
+        cells = [(x, y) for x in range(1, 10) for y in range(5, 15)]
+        for seat in (0, 1):
+            for name, hp, travel in (("ZapMachine", 2150, -625), ("DarkPrinceHero_Mount", 1300, 600)):
+                for mode in ("motion", "still", "stale", "different"):
+                    with self.subTest(seat=seat, name=name, mode=mode):
+                        view = visible(seat, elixir=5.)
+                        view.update(tick=1260, phase="normal", events=[])
+                        view["time"].update(elixir_multiplier=1, remaining_ms=117000, elapsed_ms=63000)
+                        view["entities"] = [unit(seat, False, 33, name, 3500, 11500, hp)]
+                        previous = copy.deepcopy(view)
+                        previous["tick"] -= 10 if mode == "stale" else 5
+                        previous["action_mask"]["reasons"]["effective_elixir"] = 0.
+                        prior = 11500 if mode == "still" else 11500 + travel
+                        previous["entities"] = [unit(seat, False, 34 if mode == "different" else 33,
+                                                     name, 3500, prior, hp)]
+                        for index, card, cost in ((0, 27000000, 3), (1, 26000010, 1),
+                                                  (2, 26000014, 4), (3, 28000011, 2)):
+                            placement(view, seat, index, card, cost, cells)
+                        action = S1CppAnchorTests.observe(self, "expert", seat, previous, view)[-1]
+                        self.assertEqual(action["hand_slot"], 1 if mode == "motion" else 0)
+
     def test_check_neighboring_intercepts_against_the_mask(self):
         for seat in (0, 1):
             for blocked in (False, True):

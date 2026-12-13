@@ -168,6 +168,7 @@ struct History {
         Point p;
         bool projectile = false;
         int hp = 0, shield = 0;
+        double run = 0.;
     };
     struct Zone {
         int owner;
@@ -193,6 +194,18 @@ struct History {
                 return std::sqrt(p.gap2(t.p)) * 20. / (now - tick);
         return -1.;
     }
+    double run_up(const cr::Entity& e, Point p, int now) const {
+        if (tick < 0 || now != tick + 5)
+            return 0.;
+        for (const auto& a : tracks) {
+            if (a.projectile || e.owner != a.owner || e.entity_id != a.id)
+                continue;
+            const double step = std::sqrt(p.gap2(a.p));
+            if (step >= .1 && step <= 1.)
+                return std::min(3., a.run + step);
+        }
+        return 0.;
+    }
     bool approaching(const cr::Entity& e, Point p, int now) const {
         if (e.deployment_runtime && e.deployment_runtime->remaining_native_ms.value_or(0) > 0)
             return true;
@@ -203,7 +216,66 @@ struct History {
                 return t.p.y - p.y > .12 && p.gap2(t.p) < 1.;
         return false;
     }
+    // Sparky can fire into a distraction that disappears before the
+    // next observation. Keep its reload clock even after it walks on.
+    struct Discharge {
+        int owner;
+        cr::Id id;
+        int tick;
+    };
+    std::vector<Discharge> fired;
+    int last_shot(const cr::Observation& o, const cr::Entity& e, Point p) const {
+        if (tick < 0 || o.tick != tick + 5)
+            return -100;
+        int last = -100;
+        for (const auto& shot : fired)
+            if (shot.owner == e.owner && shot.id == e.entity_id)
+                last = shot.tick;
+        if (e.name.starts_with("AngryBarbarian_EV1")) {
+            for (const auto& a : o.entities) {
+                if (a.owner != e.owner || a.name != "AngryBarbarian_EV1_RangedProjectile" || !a.position)
+                    continue;
+                Point q{(*a.position)[0] * .001, o.own_y((*a.position)[1]) * .001};
+                if (p.gap2(q) > 16.)
+                    continue;
+                // If two throwers could have released this spear, only
+                // restart the cooldown of a uniquely closer shooter.
+                bool closer = true;
+                for (const auto& b : o.entities)
+                    if (b.owner == e.owner && b.entity_id != e.entity_id && b.position &&
+                        b.name.starts_with("AngryBarbarian_EV1") && b.entity_kind == "character" &&
+                        q.gap2({(*b.position)[0] * .001, o.own_y((*b.position)[1]) * .001}) <= p.gap2(q) + .1)
+                        closer = false;
+                if (closer)
+                    return o.tick;
+            }
+            return last;
+        }
+        for (const auto& a : o.entities)
+            if (a.owner == e.owner && a.name == "ZapMachineProjectile" && a.position &&
+                p.gap2({(*a.position)[0] * .001, o.own_y((*a.position)[1]) * .001}) < 81.)
+                return o.tick;
+        for (const auto& a : tracks) {
+            if (a.projectile || a.owner != e.owner || a.id != e.entity_id)
+                continue;
+            // Recoil can straddle two samples. Do not restart the clock
+            // for its second half, or mistake a normal stride for a shot.
+            double back = (p.y - a.p.y) * (e.owner == o.owner ? -1. : 1.);
+            if (o.tick - last > 15 && back > .24 && p.gap2(a.p) < .64)
+                return o.tick;
+        }
+        return last;
+    }
     void update(const cr::Observation& o) {
+        std::vector<Discharge> current_shots;
+        for (const auto& e : o.entities)
+            if ((e.name == "ZapMachine" || e.name.starts_with("AngryBarbarian_EV1")) && e.position &&
+                e.entity_kind == "character") {
+                const int when = last_shot(o, e, {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001});
+                if (when + 100 >= o.tick)
+                    current_shots.push_back({e.owner, e.entity_id, when});
+            }
+        fired = std::move(current_shots);
         impacts = recent(o);
         towers.clear();
         for (const auto& t : o.towers)
@@ -212,23 +284,28 @@ struct History {
                     {t.owner, {(*t.position)[0] * .001, o.own_y((*t.position)[1]) * .001}, *t.hitpoints});
         std::vector<Zone> current;
         for (const auto& e : o.entities)
-            if (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
-                                            e.name == "Rage" || e.name == "HealSpirit" ||
-                                            e.name == "Earthquake" || e.name == "Tornado"))
+            if (e.name == "DarkPrinceHero_Mount" ||
+                (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
+                                             e.name == "Rage" || e.name == "HealSpirit" ||
+                                             e.name == "Earthquake" || e.name == "Tornado")))
                 current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
         zones = std::move(current);
         std::erase_if(rolls, [&](const auto& shot) {
             return o.tick - shot.tick > (shot.card->id == Log.id ? 50 : 25);
         });
         add_rolls(o, rolls);
+        std::vector<Track> next;
+        for (const auto& e : o.entities) {
+            if (!e.position || (e.entity_kind != "character" && e.entity_kind != "projectile"))
+                continue;
+            Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+            const bool runner = e.name.starts_with("DarkPrince") || e.name == "Prince" ||
+                                e.name == "Ram" || e.name.starts_with("BattleRam");
+            next.push_back({e.owner, e.entity_id, p, e.entity_kind != "character", e.hitpoints.value_or(0),
+                            e.shield.value_or(0), runner ? run_up(e, p, o.tick) : 0.});
+        }
+        tracks = std::move(next);
         tick = o.tick;
-        tracks.clear();
-        for (const auto& e : o.entities)
-            if (e.position && (e.entity_kind == "character" || e.entity_kind == "projectile"))
-                tracks.push_back({e.owner,
-                                  e.entity_id,
-                                  {(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001},
-                                  e.entity_kind != "character", e.hitpoints.value_or(0), e.shield.value_or(0)});
     }
 };
 
@@ -278,6 +355,7 @@ struct Missile {
 };
 inline constexpr Missile missiles[] = {
     {"SpearGoblin", 10., "SpearGoblinProjectile"},
+    {"ZapMachine", 28., "ZapMachineProjectile"},
     {"Archer", 12., "ArcherArrow"},
     {"Musketeer", 20., "MusketeerProjectile"},
     {"BlowdartGoblin", 16., "BlowdartGoblinProjectile"},
@@ -343,6 +421,8 @@ struct Piece {
     cr::Id entity = -1;
     bool taunted = false;
     int target = -1, strikes = 0, beam = 0;
+    double spear = -1., launch = -1.;
+    bool reloading = false;
     bool in_range = false;
     int pursuit = -1;
     double sight = 5.5;
@@ -398,6 +478,9 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.miner = name == Miner.stats.unit;
         a.rider = name == "Ram";
         a.windup = first_strike(name);
+        if (name.starts_with("AngryBarbarian_EV1"))
+            a.spear = 0.;
+        a.reloading = name == "ZapMachine";
         a.missile = missile(name);
         a.frost = name.starts_with("IceWizard");
         a.ice = name.starts_with("IceSpirits");
@@ -489,7 +572,12 @@ inline void secondary(Piece& a, std::string_view name) {
         a.range = .8;
         a.period = 1.6;
         a.damage = 286.;
-        a.charge = .25;
+        // ChargeRange uses the same hundredths of a tile as the
+        // mounted hero (250 vs 300), not the attack range's millitiles.
+        a.charge = 2.5;
+        a.sight = 7.5;
+        a.speed = 1.2;
+        a.windup = .4;
         a.worth = 1.5;
     } else if (name == "GoblinBrawler" || name.ends_with("_GoblinBrawler")) {
         a.range = .8;
@@ -867,7 +955,7 @@ inline void track_missiles(const cr::Observation& o, const History& prev, Field&
             if (a.missile != kind || a.own != (e.owner == o.owner) || a.destination >= 0)
                 continue;
             const double traveled = std::sqrt(a.p.gap2(p));
-            if (traveled > a.range + 2. || (!last && traveled > .25 * kind->speed + 1.5))
+            if (traveled > a.range + (a.reloading ? 3. : 2.) || (!last && traveled > .25 * kind->speed + 1.5))
                 continue;
             const Point start = last.value_or(a.p);
             const double length = std::sqrt(start.gap2(p));
@@ -937,7 +1025,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
             s = &DarkPrince.stats;
             cost = 2.;
         }
-        if (e.name == "AngryBarbarian_EV1_2") {
+        if (e.name.starts_with("AngryBarbarian_EV1")) {
             s = &AngryBarbarians.stats;
             cost = 3.;
         }
@@ -967,19 +1055,38 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         a.air = airborne(e.name);
         a.approaching = prev.approaching(e, p, o.tick);
         secondary(a, e.name);
-        if (e.name == "DarkPrinceHero_Walking")
+        if (e.name.starts_with("AngryBarbarian_EV1")) {
+            a.spear = std::max(0., 5. - .05 * (o.tick - prev.last_shot(o, e, p)));
+            a.windup = e.name == "AngryBarbarian_EV1_2" ? .5 : .55;
+            a.sight = 6.;
+        }
+        if (e.name == "DarkPrinceHero_Walking") {
             a.charge = 0.;
+            a.windup = .5;
+        }
+        if (a.charge > 0.) {
+            // Require a second moving interval before counting a partial
+            // run. One displacement alone can be a shove or a turn.
+            if (prev.speed(e, p, o.tick) > 1.85)
+                a.run = a.charge;
+            else
+                for (const auto& track : prev.tracks)
+                    if (!track.projectile && track.owner == e.owner && track.id == e.entity_id && track.run > 0.)
+                        a.run = std::min(a.charge, prev.run_up(e, p, o.tick));
+        }
         shield(a, e.shield.value_or(0));
         if (e.deployment_runtime)
             a.ready = e.deployment_runtime->remaining_native_ms.value_or(0) * .001;
         if (e.name == "DarkPrinceHero_Mount" && !e.hitpoints && prev.speed(e, p, o.tick) <= .01)
-            a.ready = std::max(a.ready, .85);
+            a.ready = std::max(a.ready, 1. - prev.age(e, o.tick));
         if (e.name == "MusketeerTurret" && a.hp == a.full)
             a.ready = std::max(a.ready, .65);
         // Sparky charges while moving. Range is measured to the tower edge.
         if (e.name == "ZapMachine") {
             a.windup = .5;
-            a.next = a.ready > 0. ? a.ready + 3. : 0.;
+            // Recoil is already underway in the first sampled frame.
+            const double since = (o.tick - prev.last_shot(o, e, p)) * .05 + .125;
+            a.next = a.ready > 0. ? a.ready + 3. : std::max(0., a.period - since);
         }
         f.push_back(a);
     }
@@ -1163,6 +1270,11 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             a.p = p;
             a.worth = 3.;
         }
+        if (stats.unit.starts_with("AngryBarbarian_EV1")) {
+            a.spear = 0.;
+            a.windup = i ? .5 : .55;
+            a.sight = 6.;
+        }
         if (id == DarkPrince.id || id == RoyalRecruits.id)
             shield(a, 384.);
         if (id == SkeletonWarriors.id)
@@ -1269,7 +1381,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (a.destination >= 0 && until >= a.flight) {
                 const auto& victim = f[a.destination];
                 if (victim.hp > 0.) {
-                    strike(a.destination, a.tower ? 173. : a.damage);
+                    strike(a.destination, a.tower ? 173. : a.spear >= 0. ? 351. : a.damage);
                     if (a.frost)
                         cold[a.destination] = 1;
                     if (a.splash)
@@ -1340,12 +1452,17 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         haste = true;
                         break;
                     }
+            // The thrower crosses the short-lived trail a moment
+            // after release. The effect on other allies is uncertain.
+            if (a.spear > now + 2.5 && a.spear <= now + 4.5)
+                haste = true;
             if (haste && a.next > now)
                 a.next -= dt * .3;
             if (a.chilled > now && a.next > now)
                 a.next += dt * .3;
             const int j = choose(a, f, now);
             if (j != a.target) {
+                a.launch = -1.;
                 a.in_range = false;
                 a.strikes = 0;
                 a.target = j;
@@ -1354,6 +1471,24 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 continue;
             const Piece& b = f[j];
             const double d2 = a.p.gap2(b.p), reach = a.reach(b);
+            // The two evolved barbarians each carry one ranged attack.
+            // After releasing it they close to melee while it is in flight.
+            if (a.spear >= 0. && a.spear <= now) {
+                const auto gap = std::sqrt(d2) - a.size - b.size;
+                if (gap >= 3. && gap <= 4.5) {
+                    if (a.launch < 0.)
+                        a.launch = std::max(a.next, now + .4);
+                    if (a.launch <= now + .1 + 1e-6) {
+                        a.destination = j;
+                        a.flight = now + std::sqrt(d2) / 12.;
+                        a.spear = now + 5.;
+                        a.launch = -1.;
+                        a.in_range = false;
+                    }
+                    continue;
+                }
+                a.launch = -1.;
+            }
             bool charged = a.charge > 0 && a.run >= a.charge;
             bool jump = false;
             if (d2 > reach * reach || a.landing >= 0.) {
@@ -1396,9 +1531,14 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 constexpr double beam[][3] = {{}, {57, 192, 674}, {69, 253, 1353}, {69, 327, 654}};
                 hit = beam[a.beam][std::min(2, a.strikes++ / 5)];
             }
-            if (a.missile && d2 > std::pow(dt * a.missile->speed, 2)) {
+            if (a.reloading && d2 > .01) {
+                double recoil = .7 / std::sqrt(d2);
+                pos[i].x += (a.p.x - b.p.x) * recoil;
+                pos[i].y += (a.p.y - b.p.y) * recoil;
+            }
+            if (a.missile && d2 > std::pow(dt * a.missile->speed + (a.reloading ? 1.2 : 0.), 2)) {
                 a.destination = j;
-                a.flight = now + std::sqrt(d2) / a.missile->speed;
+                a.flight = now + (std::sqrt(d2) - (a.reloading ? 1.2 : 0.)) / a.missile->speed;
                 a.next = std::max(a.flight, a.next);
                 continue;
             }
@@ -1621,6 +1761,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     (!a.tower && (id == Zap.id || id == Snowball.id || expert::rolling(id)))) {
                     if (!a.building && expert::rolling(id))
                         pos[i].y += direction * .8;
+                    if (id == Zap.id)
+                        stun[i] = 1;
                     a.ready = std::max(a.ready, until + (id == Freeze.id ? 4. : .4));
                     a.run = 0.;
                     a.strikes = 0;
@@ -1713,6 +1855,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             if (stun[i] && !a.tower) {
                 a.ready = std::max(a.ready, until + .4);
+                if (a.reloading)
+                    a.next = std::max(a.next, a.ready + 3.);
                 a.strikes = 0;
                 a.run = 0.;
             }
