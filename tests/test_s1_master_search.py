@@ -21,6 +21,131 @@ using namespace s1;
 
 void init(int) {}
 
+void check_acquisition(const cr::Observation& obs) {
+    // Early hits, exhausted defenders and a small exchange keep their
+    // original expectation. A speculative late crown has a bounded upside.
+    const auto value = plans::Search::attack_value;
+    assert(value(5000., 0., .5, 6., 2.) == 2500.);
+    assert(value(5000., 0., .5, 1., 6.) == 2500.);
+    assert(value(400., 0., .5, 6., 6.) == 200.);
+    assert(value(5000., 0., .5, 6., 6.) == 300.);
+    assert(value(200., 500., .5, 6., 6.) == 200.);
+    contact::Result cleared, exposed_tower;
+    exposed_tower.loss[1] = 500.;
+    exposed_tower.survivors[1] = 1.;
+    assert(plans::Search::defense_cost(exposed_tower) > plans::Search::defense_cost(cleared));
+    cleared.destroyed[1] = 1;
+    assert(plans::Search::defense_cost(exposed_tower) < plans::Search::defense_cost(cleared));
+    // A building outside the runner's sight must not divert it.
+    // At the edge of vision include both bodies' radii.
+    for (bool own : {false, true}) {
+        const auto p = [own](double y) { return contact::Point{3.5, own ? y : 32. - y}; };
+        contact::Field targets;
+        auto& tower = targets.emplace_back(contact::Piece{p(25.5), 4858., 4858., 0., !own, true});
+        tower.tower = true;
+        targets.push_back(contact::body(&Cannon.stats, p(19.5), 1316., 1316., 3., !own, true));
+        auto hog = contact::body(&HogRider.stats, p(6.5), 2711., 2711., 4., own, false);
+        assert(contact::choose(hog, targets, 0.) == 0);
+        hog.p = p(9.5);
+        assert(contact::choose(hog, targets, 0.) == 1);
+        hog.target = 0;
+        hog.p = p(25.5 - hog.reach(targets[0]) - .2);
+        targets[1].p = p(25.5 - hog.reach(targets[0]));
+        assert(contact::choose(hog, targets, 0.) == 1);
+        auto gun = contact::body(&Musketeer.stats, hog.p, 800., 800., 4., own, false);
+        gun.target = 0;
+        gun.p = p(25.5 - gun.reach(targets[0]) - .2);
+        targets[1].p = p(25.5 - gun.reach(targets[0]));
+        assert(contact::choose(gun, targets, 0.) == 1);
+        gun.in_range = true;
+        assert(contact::choose(gun, targets, 0.) == 0);
+        targets[0].p = p(26.);
+        assert(contact::choose(gun, targets, 0.) == 1);
+        gun.next = .25;
+        contact::retarget(gun,targets,1);
+        assert(gun.in_range && gun.next == .25 && gun.target == 1);
+        contact::retarget(gun,targets,0);
+        assert(!gun.in_range);
+        gun.in_range = gun.reloading = true;
+        contact::retarget(gun,targets,1);
+        assert(!gun.in_range);
+        contact::retarget(gun,targets,-1);
+        assert(gun.target == -1);
+        targets[0].p = p(23.5);
+        targets[1].hp = 173.;
+        auto& arrow = targets.emplace_back(contact::Piece{p(14.),1000.,1000.,0.,own,true});
+        arrow.tower = true;
+        arrow.destination = 1;
+        arrow.flight = .2;
+        assert(contact::choose(gun,targets,0.) == 0);
+        targets[1].shield = 1.;
+        assert(contact::choose(gun,targets,0.) == 1);
+        targets[1].shield = 0.;
+        arrow.flight = .65;
+        assert(contact::choose(gun,targets,0.) == 1);
+        arrow.flight = .6;
+        assert(contact::choose(gun,targets,0.) == 0);
+        gun.target = 1;
+        gun.in_range = true;
+        assert(contact::choose(gun,targets,0.) == 1);
+        arrow.in_range = true;
+        arrow.target = 1;
+        arrow.ready = 0.;
+        arrow.next = .8;
+        contact::tower_visit(arrow,targets,0.);
+        assert(arrow.kept);
+        targets[1].hp = 0.;
+        contact::tower_visit(arrow,targets,.2);
+        assert(arrow.target < 0 && arrow.ready == 0.);
+        arrow.target = 1;
+        targets[1].hp = 180.;
+        contact::tower_visit(arrow,targets,0.);
+        assert(!arrow.kept);
+        targets[1].hp = 0.;
+        contact::tower_visit(arrow,targets,.2);
+        assert(arrow.target < 0 && arrow.ready == .4);
+    }
+    // A new building can pull by geometry, but cannot explain motion
+    // that happened before its first appearance.
+    auto bridge = [&](bool visible_before, int x, int gap) {
+        auto frame = obs;
+        frame.entities.clear();
+        cr::Entity hog{};
+        hog.owner = 1 - obs.owner;
+        hog.entity_id = 27;
+        hog.entity_kind = "character";
+        hog.name = "HogRider";
+        hog.hitpoints = hog.max_hitpoints = 2711;
+        hog.position = cr::Point{2200, obs.own_y(16162)};
+        cr::Entity cannon{};
+        cannon.owner = obs.owner;
+        cannon.entity_id = 28;
+        cannon.entity_kind = "building";
+        cannon.name = "Cannon";
+        cannon.hitpoints = cannon.max_hitpoints = 1316;
+        cannon.position = cr::Point{x, obs.own_y(8500)};
+        frame.entities.push_back(hog);
+        if (visible_before)
+            frame.entities.push_back(cannon);
+        contact::History prior;
+        prior.update(frame);
+        frame.tick += gap;
+        hog.position = cr::Point{2610, obs.own_y(15482)};
+        frame.entities = {hog, cannon};
+        auto f = contact::observe(frame, prior);
+        const auto unit = std::ranges::find(f, hog.entity_id, &contact::Piece::entity);
+        assert(unit != f.end());
+        const int target = contact::choose(*unit, f, 0.);
+        assert(target >= 0);
+        return std::pair{unit->pursuit >= 0, f[target].entity == cannon.entity_id};
+    };
+    assert(bridge(false, 8500, 5) == std::make_pair(false, false));
+    assert(bridge(false, 7500, 5) == std::make_pair(false, true));
+    assert(bridge(true, 8500, 5) == std::make_pair(true, true));
+    assert(bridge(true, 8500, 10) == std::make_pair(false, false));
+
+}
+
 void check_exchange(const cr::Observation& obs) {
     std::array<int,6> keys{1,4,3,2,5,6};
     const auto evens = [](int a, int b) { return a%2 < b%2; };
@@ -630,6 +755,7 @@ void check_responses(const cr::Observation& obs) {
 }
 
 cr::Action decide(const cr::Observation& obs) {
+    check_acquisition(obs);
     check_exchange(obs);
     check_responses(obs);
     return cr::wait();
@@ -647,128 +773,6 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
-    // Early hits, exhausted defenders and a small exchange keep their
-    // original expectation. A speculative late crown has a bounded upside.
-    const auto value = plans::Search::attack_value;
-    assert(value(5000., 0., .5, 6., 2.) == 2500.);
-    assert(value(5000., 0., .5, 1., 6.) == 2500.);
-    assert(value(400., 0., .5, 6., 6.) == 200.);
-    assert(value(5000., 0., .5, 6., 6.) == 300.);
-    assert(value(200., 500., .5, 6., 6.) == 200.);
-    contact::Result cleared, exposed_tower;
-    exposed_tower.loss[1] = 500.;
-    exposed_tower.survivors[1] = 1.;
-    assert(plans::Search::defense_cost(exposed_tower) > plans::Search::defense_cost(cleared));
-    cleared.destroyed[1] = 1;
-    assert(plans::Search::defense_cost(exposed_tower) < plans::Search::defense_cost(cleared));
-    // A building outside the runner's sight must not divert it.
-    // At the edge of vision include both bodies' radii.
-    for (bool own : {false, true}) {
-        const auto p = [own](double y) { return contact::Point{3.5, own ? y : 32. - y}; };
-        contact::Field targets;
-        auto& tower = targets.emplace_back(contact::Piece{p(25.5), 4858., 4858., 0., !own, true});
-        tower.tower = true;
-        targets.push_back(contact::body(&Cannon.stats, p(19.5), 1316., 1316., 3., !own, true));
-        auto hog = contact::body(&HogRider.stats, p(6.5), 2711., 2711., 4., own, false);
-        assert(contact::choose(hog, targets, 0.) == 0);
-        hog.p = p(9.5);
-        assert(contact::choose(hog, targets, 0.) == 1);
-        hog.target = 0;
-        hog.p = p(25.5 - hog.reach(targets[0]) - .2);
-        targets[1].p = p(25.5 - hog.reach(targets[0]));
-        assert(contact::choose(hog, targets, 0.) == 1);
-        auto gun = contact::body(&Musketeer.stats, hog.p, 800., 800., 4., own, false);
-        gun.target = 0;
-        gun.p = p(25.5 - gun.reach(targets[0]) - .2);
-        targets[1].p = p(25.5 - gun.reach(targets[0]));
-        assert(contact::choose(gun, targets, 0.) == 1);
-        gun.in_range = true;
-        assert(contact::choose(gun, targets, 0.) == 0);
-        targets[0].p = p(26.);
-        assert(contact::choose(gun, targets, 0.) == 1);
-        gun.next = .25;
-        contact::retarget(gun,targets,1);
-        assert(gun.in_range && gun.next == .25 && gun.target == 1);
-        contact::retarget(gun,targets,0);
-        assert(!gun.in_range);
-        gun.in_range = gun.reloading = true;
-        contact::retarget(gun,targets,1);
-        assert(!gun.in_range);
-        contact::retarget(gun,targets,-1);
-        assert(gun.target == -1);
-        targets[0].p = p(23.5);
-        targets[1].hp = 173.;
-        auto& arrow = targets.emplace_back(contact::Piece{p(14.),1000.,1000.,0.,own,true});
-        arrow.tower = true;
-        arrow.destination = 1;
-        arrow.flight = .2;
-        assert(contact::choose(gun,targets,0.) == 0);
-        targets[1].shield = 1.;
-        assert(contact::choose(gun,targets,0.) == 1);
-        targets[1].shield = 0.;
-        arrow.flight = .65;
-        assert(contact::choose(gun,targets,0.) == 1);
-        arrow.flight = .6;
-        assert(contact::choose(gun,targets,0.) == 0);
-        gun.target = 1;
-        gun.in_range = true;
-        assert(contact::choose(gun,targets,0.) == 1);
-        arrow.in_range = true;
-        arrow.target = 1;
-        arrow.ready = 0.;
-        arrow.next = .8;
-        contact::tower_visit(arrow,targets,0.);
-        assert(arrow.kept);
-        targets[1].hp = 0.;
-        contact::tower_visit(arrow,targets,.2);
-        assert(arrow.target < 0 && arrow.ready == 0.);
-        arrow.target = 1;
-        targets[1].hp = 180.;
-        contact::tower_visit(arrow,targets,0.);
-        assert(!arrow.kept);
-        targets[1].hp = 0.;
-        contact::tower_visit(arrow,targets,.2);
-        assert(arrow.target < 0 && arrow.ready == .4);
-    }
-    // A new building can pull by geometry, but cannot explain motion
-    // that happened before its first appearance.
-    auto bridge = [&](bool visible_before, int x, int gap) {
-        auto frame = obs;
-        frame.entities.clear();
-        cr::Entity hog{};
-        hog.owner = 1 - obs.owner;
-        hog.entity_id = 27;
-        hog.entity_kind = "character";
-        hog.name = "HogRider";
-        hog.hitpoints = hog.max_hitpoints = 2711;
-        hog.position = cr::Point{2200, obs.own_y(16162)};
-        cr::Entity cannon{};
-        cannon.owner = obs.owner;
-        cannon.entity_id = 28;
-        cannon.entity_kind = "building";
-        cannon.name = "Cannon";
-        cannon.hitpoints = cannon.max_hitpoints = 1316;
-        cannon.position = cr::Point{x, obs.own_y(8500)};
-        frame.entities.push_back(hog);
-        if (visible_before)
-            frame.entities.push_back(cannon);
-        contact::History prior;
-        prior.update(frame);
-        frame.tick += gap;
-        hog.position = cr::Point{2610, obs.own_y(15482)};
-        frame.entities = {hog, cannon};
-        auto f = contact::observe(frame, prior);
-        const auto unit = std::ranges::find(f, hog.entity_id, &contact::Piece::entity);
-        assert(unit != f.end());
-        const int target = contact::choose(*unit, f, 0.);
-        assert(target >= 0);
-        return std::pair{unit->pursuit >= 0, f[target].entity == cannon.entity_id};
-    };
-    assert(bridge(false, 8500, 5) == std::make_pair(false, false));
-    assert(bridge(false, 7500, 5) == std::make_pair(false, true));
-    assert(bridge(true, 8500, 5) == std::make_pair(true, true));
-    assert(bridge(true, 8500, 10) == std::make_pair(false, false));
-
     // Check both the hand and the issue time before crediting a response.
     Ledger enemy;
     enemy.seen[Cannon.id] = 1;
@@ -1075,114 +1079,6 @@ cr::Action decide(const cr::Observation& obs) {
     bare.events.clear();
     bare.placements = {};
     bare.hand_slots = {};
-    {
-        auto chase = bare;
-        chase.phase = "normal";
-        chase.remaining_ms = 18000;
-        chase.elapsed_ms = 162000;
-        chase.effective_elixir = 6.;
-        for (auto& player : chase.players) {
-            player.crowns = 0;
-            if (player.owner == chase.owner)
-                player.hand = {Fireball.id,Zap.id,Knight.id,Cannon.id};
-        }
-        for (auto& t : chase.towers)
-            if (t.owner != chase.owner && t.position && (*t.position)[0] == 3500) {
-                t.active = true;
-                t.hitpoints = 320;
-            }
-        const std::vector<Candidate> casts{
-            {cr::play(0,3,chase.own_row(25)),&Fireball,&Fireball.stats,{3.5,25.5},0.,4.,1012.},
-            {cr::play(1,3,chase.own_row(25)),&Zap,&Zap.stats,{3.5,25.5},0.,2.,306.}
-        };
-        auto attempt = [&] { return finish::choose(Board(chase),{},casts,{}); };
-        const auto play = attempt();
-        assert(play && std::get<cr::Play>(*play).slot == 0);
-        chase.remaining_ms = 30000;
-        assert(!attempt());
-        for (auto& player : chase.players)
-            if (player.owner != chase.owner) player.crowns = 1;
-        assert(attempt());
-        chase.remaining_ms = 1500;
-        assert(!attempt());
-    }
-    {
-        auto clock = bare;
-        clock.phase = "overtime";
-        clock.elapsed_ms = 280000;
-        clock.remaining_ms = 20000;
-        clock.effective_elixir = 9.;
-        for (auto& player : clock.players)
-            if (player.owner == clock.owner) {
-                player.hand = {Fireball.id,Knight.id,Cannon.id,Skeletons.id};
-                player.next_card = Zap.id;
-            }
-        for (auto& tower : clock.towers)
-            if (tower.position && (*tower.position)[0] == 3500)
-                tower.hitpoints = tower.owner == clock.owner ? 900 : 1200;
-        Ledger rival;
-        const auto cast = cr::play(0,3,clock.own_row(25));
-        const std::vector<Candidate> spells{
-            {cast,&Fireball,&Fireball.stats,{3.5,25.5},10.,4.,1100.}
-        };
-        auto attempt = [&] {
-            clock.elapsed_ms = 300000 - *clock.remaining_ms;
-            clock.tick = *clock.elapsed_ms / 50;
-            return finish::choose(Board(clock),rival,spells,{});
-        };
-        const auto gain = attempt();
-        assert(gain && plans::same(*gain,cast));
-        clock.effective_elixir = 6.5;
-        assert(!attempt());  // The first cast would spend the reserve.
-        clock.effective_elixir = 9.;
-        for (auto& player : clock.players)
-            if (player.owner == clock.owner) player.next_card = Log.id;
-        assert(attempt());  // The verified draw of Log is enough too.
-        for (auto& player : clock.players)
-            if (player.owner == clock.owner) player.next_card = Archer.id;
-        assert(!attempt());  // An unknown future spell cannot cover the gap.
-        for (auto& player : clock.players)
-            if (player.owner == clock.owner) player.next_card = Zap.id;
-        rival.seen[Fireball.id] = 1;
-        rival.plays = 5;
-        assert(!attempt());  // The opposing spell can restore their lead.
-        rival = {};
-        clock.remaining_ms = 1000;
-        assert(!attempt());  // The spell arrives after time expires.
-        clock.remaining_ms = 38000;
-        assert(!attempt());  // Keep the defensive options earlier in overtime.
-        clock.remaining_ms = 29000;
-        for (auto& player : clock.players)
-            if (player.owner == clock.owner) player.next_card = Archer.id;
-        for (auto& tower : clock.towers)
-            if (tower.owner != clock.owner && tower.position && (*tower.position)[0] == 3500)
-                tower.hitpoints = 1508.;
-        assert(!attempt());  // The other spell is not confirmed.
-        rival.recent = {Archer.id,IceSpirits.id,Goblins.id,MiniPekka.id};
-        assert(attempt());   // Three casts of 253 overcome 608 missing health.
-        assert(rival.full_cycle(clock.own_player()));
-        auto repeat = clock.own_player();
-        repeat.hand[1] = rival.recent.back();
-        assert(!rival.full_cycle(repeat));
-        repeat.hand[1] = Mirror.id;
-        assert(!rival.full_cycle(repeat));
-        --rival.recent[0];
-        assert(!attempt());  // An unverified rotation cannot promise the return.
-
-        // A 35 HP lead holds without a reply, but not against Earthquake.
-        clock.remaining_ms = 6000;
-        for (auto& tower : clock.towers)
-            if (tower.position && (*tower.position)[0] == 3500)
-                tower.hitpoints = tower.owner == clock.owner ? 2665 : 2630;
-        rival = {};
-        rival.seen[Earthquake.id] = 1;
-        rival.lower = rival.upper = 3.;
-        rival.plays = 4;
-        assert(!attempt());
-        rival.plays = 5;
-        const auto protect = attempt();
-        assert(protect && plans::same(*protect,cast));
-    }
     const Board exposed(bare);
     const auto field = contact::observe(bare, {});
     // A long-range attacker can threaten from the river despite
@@ -1732,6 +1628,23 @@ void check_contacts(const cr::Observation& obs) {
         approach.rewards.front().time = 4.;
         const auto too_late = intercept(wave, approach, opponent, .3);
         assert(too_late && too_late->delay == initial->delay);
+        for (bool own : {false,true}) {
+            Field row;
+            deploy(row,RoyalRecruits,RoyalRecruits.stats,{8.5,12.5},7.,own,0.);
+            assert(row.size() == 6 && row.front().p.x == 1.5 && row.back().p.x == 15.5);
+            assert(row.front().p.y == (own ? 12.75 : 12.25));
+            assert(row.back().ready == 2.5);
+            row.clear();
+            deploy(row,RoyalHogs,RoyalHogs.stats,{9.5,13.5},5.,own,0.);
+            assert(row.size() == 4 && row.front().p.x == 11.25 && row.back().p.x == 7.75);
+            row.clear();
+            deploy(row,Wallbreakers,Wallbreakers.stats,{3.5,14.5},2.,own,0.);
+            assert(row.size() == 2 && row.front().p.x == 4.25 && row.back().p.x == 2.75);
+            assert(row.back().ready == 2.1);
+            row.clear();
+            deploy(row,SkeletonDragons,SkeletonDragons.stats,{.5,6.5},4.,own,0.);
+            assert(row.front().p.x == 2. && row.back().p.x == .25);
+        }
         Field siege;
         deploy(siege,Xbow,Xbow.stats,{2.5,12.5},6.,true,0.);
         approach.end = 9.6;
@@ -2578,14 +2491,137 @@ cr::Action decide(const cr::Observation& obs) {
 
 
 QUEUE_PROBE = r'''
-#include "exchange.hpp"
+#include "search.hpp"
 #include <cassert>
 
-using namespace cr::cards;
+using namespace s1;
 
 void init(int) {}
 
+void check_spell_deadlines(const cr::Observation& obs) {
+    auto bare = obs;
+    for (auto& t : bare.towers)
+        if (t.owner == obs.owner && t.tower_kind == "princess_left")
+            t.hitpoints = 220;
+    for (auto& player : bare.players)
+        if (player.owner == obs.owner)
+            player.next_card = Log.id;
+    bare.entities.clear();
+    bare.events.clear();
+    bare.placements = {};
+    bare.hand_slots = {};
+    {
+        auto chase = bare;
+        chase.phase = "normal";
+        chase.remaining_ms = 18000;
+        chase.elapsed_ms = 162000;
+        chase.effective_elixir = 6.;
+        for (auto& player : chase.players) {
+            player.crowns = 0;
+            if (player.owner == chase.owner)
+                player.hand = {Fireball.id,Zap.id,Knight.id,Cannon.id};
+        }
+        for (auto& t : chase.towers)
+            if (t.owner != chase.owner && t.position && (*t.position)[0] == 3500) {
+                t.active = true;
+                t.hitpoints = 320;
+            }
+        const std::vector<Candidate> casts{
+            {cr::play(0,3,chase.own_row(25)),&Fireball,&Fireball.stats,{3.5,25.5},0.,4.,1012.},
+            {cr::play(1,3,chase.own_row(25)),&Zap,&Zap.stats,{3.5,25.5},0.,2.,306.}
+        };
+        auto attempt = [&] { return finish::choose(Board(chase),{},casts,{}); };
+        const auto play = attempt();
+        assert(play && std::get<cr::Play>(*play).slot == 0);
+        chase.remaining_ms = 30000;
+        assert(!attempt());
+        for (auto& player : chase.players)
+            if (player.owner != chase.owner) player.crowns = 1;
+        assert(attempt());
+        chase.remaining_ms = 1500;
+        assert(!attempt());
+    }
+    {
+        auto clock = bare;
+        clock.phase = "overtime";
+        clock.elapsed_ms = 280000;
+        clock.remaining_ms = 20000;
+        clock.effective_elixir = 9.;
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) {
+                player.hand = {Fireball.id,Knight.id,Cannon.id,Skeletons.id};
+                player.next_card = Zap.id;
+            }
+        for (auto& tower : clock.towers)
+            if (tower.position && (*tower.position)[0] == 3500)
+                tower.hitpoints = tower.owner == clock.owner ? 900 : 1200;
+        Ledger rival;
+        const auto cast = cr::play(0,3,clock.own_row(25));
+        const std::vector<Candidate> spells{
+            {cast,&Fireball,&Fireball.stats,{3.5,25.5},10.,4.,1100.}
+        };
+        auto attempt = [&] {
+            clock.elapsed_ms = 300000 - *clock.remaining_ms;
+            clock.tick = *clock.elapsed_ms / 50;
+            return finish::choose(Board(clock),rival,spells,{});
+        };
+        const auto gain = attempt();
+        assert(gain && plans::same(*gain,cast));
+        clock.effective_elixir = 6.5;
+        assert(!attempt());  // The first cast would spend the reserve.
+        clock.effective_elixir = 9.;
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Log.id;
+        assert(attempt());  // The verified draw of Log is enough too.
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Archer.id;
+        assert(!attempt());  // An unknown future spell cannot cover the gap.
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Zap.id;
+        rival.seen[Fireball.id] = 1;
+        rival.plays = 5;
+        assert(!attempt());  // The opposing spell can restore their lead.
+        rival = {};
+        clock.remaining_ms = 1000;
+        assert(!attempt());  // The spell arrives after time expires.
+        clock.remaining_ms = 38000;
+        assert(!attempt());  // Keep the defensive options earlier in overtime.
+        clock.remaining_ms = 29000;
+        for (auto& player : clock.players)
+            if (player.owner == clock.owner) player.next_card = Archer.id;
+        for (auto& tower : clock.towers)
+            if (tower.owner != clock.owner && tower.position && (*tower.position)[0] == 3500)
+                tower.hitpoints = 1508.;
+        assert(!attempt());  // The other spell is not confirmed.
+        rival.recent = {Archer.id,IceSpirits.id,Goblins.id,MiniPekka.id};
+        assert(attempt());   // Three casts of 253 overcome 608 missing health.
+        assert(rival.full_cycle(clock.own_player()));
+        auto repeat = clock.own_player();
+        repeat.hand[1] = rival.recent.back();
+        assert(!rival.full_cycle(repeat));
+        repeat.hand[1] = Mirror.id;
+        assert(!rival.full_cycle(repeat));
+        --rival.recent[0];
+        assert(!attempt());  // An unverified rotation cannot promise the return.
+
+        // A 35 HP lead holds without a reply, but not against Earthquake.
+        clock.remaining_ms = 6000;
+        for (auto& tower : clock.towers)
+            if (tower.position && (*tower.position)[0] == 3500)
+                tower.hitpoints = tower.owner == clock.owner ? 2665 : 2630;
+        rival = {};
+        rival.seen[Earthquake.id] = 1;
+        rival.lower = rival.upper = 3.;
+        rival.plays = 4;
+        assert(!attempt());
+        rival.plays = 5;
+        const auto protect = attempt();
+        assert(protect && plans::same(*protect,cast));
+    }
+}
+
 cr::Action decide(const cr::Observation& obs) {
+    check_spell_deadlines(obs);
     {
         auto queued = obs;
         queued.entities.clear();

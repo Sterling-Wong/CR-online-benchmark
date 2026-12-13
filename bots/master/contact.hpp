@@ -2523,10 +2523,27 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     const double hp = stats.ranked_hitpoints.value_or(400);
     for (int i = 0; i < count; ++i) {
         Point q = p;
-        if (count > 1) {
+        // CardPlacement, Formation.offset and InitialDelay @ 81c05ce.
+        // The first member of a pair is on the inside. Wide rows
+        // start at the outside edge, with recruits staggered in depth.
+        const double inner = p.x < 9. ? 1. : -1.;
+        double stagger = 0.;
+        if (id == RoyalHogs.id || id == RoyalRecruits.id) {
+            const double width = id == RoyalHogs.id ? 3.5 : 14.;
+            q.x += inner * width * (double(i)/(count-1) - .5);
+            if (id == RoyalRecruits.id)
+                q.y += (i % 2 ? -.25 : .25) * (own ? 1. : -1.);
+            stagger = .1 * i;
+        } else if (count == 2) {
+            const double radius = id == SkeletonDragons.id ? 1.5 : id == Wallbreakers.id ? .75 :
+                                  id == AngryBarbarians.id ? .7 : .5;
+            q.x += inner * (i ? -radius : radius);
+            stagger = .1 * i;
+        } else if (count > 1) {
             q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
             q.y += (i / 3) * .65 * (own ? -1 : 1);
         }
+        q.x = std::clamp(q.x,.25,17.75);
         auto a = body(&stats, q, hp, hp, cost / count, own, card.kind == Kind::building);
         if (army) a.commander = commander;
         if (gang && i >= 3)
@@ -2550,7 +2567,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             shield(a, 384.);
         if (id == SkeletonWarriors.id)
             shield(a, 409.);
-        a.arrival = start + 1.;
+        a.arrival = start + 1. + stagger;
         if (a.building) spawner(a,stats.unit,0.);
         if (a.healer)
             f.healing.push_back({a.p, a.arrival, own, 80, int(f.size())});
