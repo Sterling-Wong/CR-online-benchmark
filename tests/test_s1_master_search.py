@@ -740,6 +740,14 @@ cr::Action decide(const cr::Observation& obs) {
     const beam::Reply left{&HogRider, {3.5, 17.5}}, right{&HogRider, {14.5, 17.5}};
     const auto keep = beam::response_to(board, nullptr, left);
     assert(keep && keep->card->id == Knight.id && lane(keep->point) == 0);
+    assert(!beam::response_to(board,nullptr,left,10.,keep->card));
+    assert(!beam::response_to(board,&first,left,10.,find(Valkyrie.id)));
+    auto two = obs;
+    two.hand_slots[1] = true;
+    two.placements[1] = two.placements[0];
+    two.placements[1]->visible_card_id = two.placements[1]->effective_card_id = Cannon.id;
+    const auto alternate = beam::response_to(Board(two),nullptr,left,10.,keep->card);
+    assert(alternate && alternate->card->id == Cannon.id);
     const auto respond = beam::response_to(board, &first, right);
     assert(respond && respond->card->id == Valkyrie.id && lane(respond->point) == 1);
     const beam::Reply air{&Balloon, right.point};

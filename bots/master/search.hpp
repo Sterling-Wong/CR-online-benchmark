@@ -469,21 +469,30 @@ struct Search {
         const s1::Candidate first{root.action, root.card, root.stats, {root.p.x, root.p.y}, 0., root.cost};
         const s1::beam::Reply rush{incoming.card, {incoming.p.x, incoming.p.y}};
         const double reveal = lead + 1.25;
-        const auto reply = s1::beam::response_to(board, root.card ? &first : nullptr, rush,
-                                                  race.bank - root.cost + race.clock.earn(reveal+1.));
-        if (!reply)
-            return -1.e9;
-        const double when = std::max(reveal, race.clock.ready(root.cost + reply->cost - race.bank));
-        auto covered = line;
-        const Point p{reply->point.x, reply->point.y};
-        if (reply->card->kind == Kind::spell)
-            covered.committed.push_back({reply->card, p, when, true});
-        else
-            contact::deploy(covered,*reply->card,*reply->stats, p, reply->cost, true, when);
-        ++work;
-        const auto saved = contact::project(covered, obs, horizon);
-        lost &= saved.won < 0;
-        return value(saved, root.cost+reply->cost, incoming.cost);
+        const double budget = race.bank - root.cost + race.clock.earn(reveal+1.);
+        double best = -1.e9;
+        const Card* previous = nullptr;
+        // DPS per elixir ranks candidates, but a building can pull a
+        // runner that would simply run past a cheap melee defender.
+        for (int trial = 0; trial < 2; ++trial) {
+            const auto reply = s1::beam::response_to(board,root.card ? &first : nullptr,rush,budget,previous);
+            if (!reply) break;
+            const double when = std::max(reveal,race.clock.ready(root.cost+reply->cost-race.bank));
+            auto covered = line;
+            const Point p{reply->point.x,reply->point.y};
+            if (reply->card->kind == Kind::spell)
+                covered.committed.push_back({reply->card,p,when,true});
+            else
+                contact::deploy(covered,*reply->card,*reply->stats,p,reply->cost,true,when);
+            ++work;
+            const auto saved = contact::project(covered,obs,horizon);
+            lost &= saved.won < 0;
+            best = std::max(best,value(saved,root.cost+reply->cost,incoming.cost));
+            if (saved.won > 0 || (!saved.won && !saved.destroyed[1] && saved.loss[1] < 300.) || expired())
+                break;
+            previous = reply->card;
+        }
+        return best;
     }
 
     double counter(Evaluation& e) {
