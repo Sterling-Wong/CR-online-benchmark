@@ -762,6 +762,14 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
+    auto capacity = test;
+    capacity.work = 104;
+    assert(!capacity.expired());
+    capacity.work = plans::Search::max_work;
+    assert(capacity.expired());
+    capacity.work = 0;
+    capacity.stop = plans::Timer::now();
+    assert(capacity.expired());
     auto idle = test.evaluate(0);
     assert(test.counter(idle) < -1600. && idle.losing_race);
 

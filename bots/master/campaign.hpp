@@ -616,7 +616,7 @@ struct Campaign {
             }
             mission = {};
         }
-        if (race.bank < 2. || micro.expired())
+        if (race.bank < 2. || Timer::now() >= micro.stop)
             return best.index;
         const auto cards = hand();
         int continuing = regroup(bids, cards);

@@ -88,7 +88,10 @@ struct Search {
     double reserve = 0.;
     bool timely_cover = false;
     static constexpr int horizon = 48;
-    bool expired() const { return work >= 104 || Timer::now() >= stop; }
+    // Cover a full first pass plus both lanes of the race and the
+    // remaining hand. A slow board still respects the clock.
+    static constexpr int max_work = 160;
+    bool expired() const { return work >= max_work || Timer::now() >= stop; }
 
     void add(Field& line, const Option& a, double delay = 0.) const {
         if (a.card) {
