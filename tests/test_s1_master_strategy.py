@@ -25,6 +25,18 @@ cr::Action decide(const cr::Observation& o) {
     const ValueHead v(w,idle);
     auto normal = allocate(w,v,false,false);
     if (o.entities.empty()) {
+        // An incomplete comparison never changes the ranking. A cheap
+        // follow-up cannot redeem a line still worse than holding.
+        std::vector<Line> paths(3);
+        for (int i=0; i<3; ++i) paths[i].local.index = i;
+        paths[0].forecast = 400.;
+        paths[1].forecast = -300.;
+        paths[1].extra = 200.;
+        compare(paths,3);
+        assert(paths[1].worth == 0.);
+        paths[2].forecast = 700.;
+        compare(paths,3);
+        assert(paths[1].worth < 0. && paths[2].worth > 0. && paths[0].worth == 0.);
         // No short-list from the legacy tactics module. Different requests
         // must still produce different first moves from the legal mask.
         auto first = [&](int lane) {

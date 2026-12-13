@@ -43,7 +43,29 @@ struct Line {
     plans::Evaluation local;
     double worth;
     Contingency next{};
+    std::optional<double> forecast{};
+    double extra = 0.;
 };
+
+// Do not award a continuation merely for improving on a weak first
+// move. Compare complete lines to holding at the same clock, or keep the
+// short evaluation for everyone if a forecast was interrupted.
+inline void compare(std::vector<Line>& lines, int count) {
+    const Line* wait = nullptr;
+    for (int i=0; i<count; ++i) {
+        if (!lines[i].forecast) return;
+        if (!lines[i].local.index) wait = &lines[i];
+    }
+    if (!wait) return;
+    for (int i=0; i<count; ++i) {
+        auto& line = lines[i];
+        if (!line.local.index || line.local.losing_race || line.local.open.won || wait->local.open.won)
+            continue;
+        const double short_edge = line.local.exchange - wait->local.exchange;
+        const double long_edge = *line.forecast + line.extra - *wait->forecast;
+        line.worth += std::clamp(.48*(long_edge-short_edge),-950.,950.);
+    }
+}
 
 struct Planner {
     const World& w;
@@ -56,7 +78,10 @@ struct Planner {
     // same opposition. The second order is shared until a reply is public.
     void extend(Line& line, plans::Search& micro, const ValueHead& v, int& budget) const {
         const auto& root = micro.options[line.local.index];
-        if (!root.card || line.local.open.won || line.local.losing_race || budget <= 0) return;
+        if (line.local.open.won || line.local.losing_race) {
+            line.forecast = line.local.exchange;
+            return;
+        }
         const int side = root.p.x >= 9.;
         const auto& lane = w.board.lanes[side];
         contact::Field start = w.field;
@@ -64,7 +89,7 @@ struct Planner {
         const int steps = 65;
         const auto baseline = contact::project(start,o,steps);
         ++micro.work;
-        if (baseline.won || micro.expired()) return;
+        if (micro.expired()) return;
         const auto guard = contact::intercept(start,baseline,micro.model,s1::beam::regen(w.board));
         const double hold = v.future(baseline,root.cost,0.);
         double defended = hold;
@@ -76,6 +101,8 @@ struct Planner {
             defended = v.future(stopped,root.cost,guard->card->base_cost);
         }
         const double weight = guard ? .8 - .4*v.risk : 0.;
+        line.forecast = std::lerp(hold, std::min(hold,defended), weight);
+        if (!root.card || baseline.won || budget <= 0) return;
         const double reveal = guard ? guard->delay + 1.25 : 0.;
         // The preview enters the vacated slot only after a real card play.
         // Its estimated position must be re-requested from a future mask.
@@ -165,7 +192,7 @@ struct Planner {
                          o.tick + int(std::ceil(20.*reveal)),w.enemy.plays};
             common = conditional;
         }
-        line.worth += std::min(680., .32 * common);
+        line.extra = std::min(1800., common);
     }
 
     double strategic(const plans::Evaluation& e, const Option& a, const ValueHead& v,
@@ -265,16 +292,26 @@ struct Planner {
             std::vector<double> danger;
             for (int i=0; i<count && !micro.expired(); ++i)
                 danger.push_back(micro.counter(lines[i].local));
-            if (int(danger.size()) == count)
+            if (int(danger.size()) == count) {
                 for (int i=0; i<count; ++i) lines[i].worth += (1.25-.5*v.risk)*danger[i];
+            } else {
+                for (int i=0; i<count; ++i) lines[i].local.losing_race = false;
+            }
         }
         if (!micro.expired()) {
             auto& hold = *std::ranges::find_if(lines,[](const Line& l){return !l.local.index;});
             hold.worth += micro.bank_for_defense();
         }
         int budget = agenda.pairs;
-        for (int i=0; i<count && budget>0 && !micro.expired(); ++i)
-            extend(lines[i],micro,v,budget);
+        int left = count-1;
+        for (int i=0; i<count && !micro.expired(); ++i) {
+            int quota = lines[i].local.index ? std::min(3,(budget+left-1)/left) : 0;
+            if (lines[i].local.index) --left;
+            int available = quota;
+            extend(lines[i],micro,v,available);
+            budget -= quota-available;
+        }
+        compare(lines,count);
         const auto& winner = *std::max_element(lines.begin(),lines.begin()+count,
             [](const Line& a,const Line& b){return a.worth<b.worth;});
         const auto& selected = options[winner.local.index];
