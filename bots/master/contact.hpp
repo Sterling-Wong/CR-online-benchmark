@@ -2424,6 +2424,15 @@ struct Result {
     double king_cover = 0.;
     double early[2]{};
     double early_material = 0.;
+    double early_floor[2]{1e4,1e4};
+
+    // In sudden death, cap the discount for a possible later defense
+    // at the damage it could prevent on the race to the next crown.
+    double delayed(int side) const {
+        const double late = loss[side] - early[side];
+        if (early_floor[side] == 1e4) return late;
+        return std::min(late,std::max(0.,early_floor[side]-nearest[side]));
+    }
     struct Reward { double time, amount; bool own; };
     std::vector<Reward> rewards;
 
@@ -3388,6 +3397,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         // A defender may save the tower now and die much later across
         // the river. Its presence on the next turn is still valuable.
         if (step == 19) {
+            // Once a princess falls there is no competing princess
+            // lane, and attacks through the open pocket threaten king.
+            if (sudden && !o.players[0].crowns && !o.players[1].crowns)
+                for (const auto& t : f)
+                    if (t.tower && t.hp > 0.)
+                        out.early_floor[t.own] = std::min(out.early_floor[t.own],t.hp);
             for (const auto& u : f)
                 if (!u.tower && u.hp > 0. && u.arrival <= until)
                     out.early_material += (u.own ? 1. : -1.) * u.retained() * (u.building ? .42 : 1.);

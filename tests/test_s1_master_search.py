@@ -519,11 +519,6 @@ void check_exchange(const cr::Observation& obs) {
         for (auto& player : hand.players)
             if (player.owner == hand.owner) player.hand.push_back(Golem.id);
         assert(plans::Search::split_push(hand,position));
-        hand.effective_elixir = 5.;
-        hand.elapsed_ms = 30000;
-        assert(!plans::Search::split_push(hand,position));
-        hand.elapsed_ms = 245000;
-        assert(plans::Search::split_push(hand,position));
         auto march = position;
         march[0].spawn = contact::Spawn::halves;
         assert(plans::Search::split_push(obs,march));
@@ -538,6 +533,19 @@ void check_exchange(const cr::Observation& obs) {
         result.early_material = 3.;
         const auto score = [&](const contact::Result& r, double rate) { return plans::Search::exchange_timing(r,rate,3.,3.); };
         const auto funded = plans::Search::next_defense;
+        for (int side : {0,1}) {
+            contact::Result lane;
+            lane.end = 9.6;
+            lane.loss[side] = 1300.;
+            lane.early[side] = 300.;
+            assert(lane.delayed(side) == 1000.);
+            lane.early_floor[side] = lane.nearest[side] = 750.;
+            assert(lane.delayed(side) == 0.);
+            assert(funded(lane,side,0.) == 0. && score(lane,3.) == 0.);
+            lane.nearest[side] = 600.;
+            assert(lane.delayed(side) == 150.);
+            assert(funded(lane,side,0.) == 150.);
+        }
         assert(funded(result,0,3.) == 0.);
         assert(funded(result,0,1.) > funded(result,0,2.));
         assert(funded(result,1,1.) == 0.);

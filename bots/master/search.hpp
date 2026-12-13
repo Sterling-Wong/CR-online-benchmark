@@ -179,7 +179,7 @@ struct Search {
     // its forecast orders and cannot buy another three-elixir answer.
     static double next_defense(const Result& r, int side, double remaining) {
         const double shortfall = std::clamp(1.-remaining/3.,0.,1.);
-        return shortfall * (r.loss[side]-r.early[side]);
+        return shortfall * r.delayed(side);
     }
 
     static double exchange_timing(const Result& r, double income,
@@ -187,7 +187,7 @@ struct Search {
         if (r.won || r.destroyed[0] || r.destroyed[1] || r.end < 6.)
             return 0.;
         const double material = r.survivors[1] - r.survivors[0];
-        const double late = r.loss[0] - r.early[0] - (r.loss[1] - r.early[1]);
+        const double late = r.delayed(0) - r.delayed(1);
         const double change = 175. * (r.early_material-material) - late +
                               next_defense(r,0,theirs) - next_defense(r,1,ours);
         return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.);
@@ -197,13 +197,8 @@ struct Search {
     // when the four-second snapshot is taken. Compare every line on
     // the full exchange while it is available or marching.
     static bool split_push(const cr::Observation& view, const Field& field) {
-        // A tank we cannot buy before the checkpoint does not
-        // change the immediate choice between defense and cycling.
-        const double by_contact = view.effective_elixir.value_or(0.) +
-            Timeline{.001 * view.elapsed_ms.value_or(view.tick * 50)}.earn(4.);
         for (auto id : view.own_player().hand)
-            if ((id == Golem.id && by_contact >= Golem.base_cost) ||
-                (id == ElixirGolem.id && by_contact >= ElixirGolem.base_cost)) return true;
+            if (id == Golem.id || id == ElixirGolem.id) return true;
         for (const auto& u : field)
             if (u.own && u.hp > 0. && (u.spawn == contact::Spawn::golemites ||
                 u.spawn == contact::Spawn::halves || u.spawn == contact::Spawn::blobs))
