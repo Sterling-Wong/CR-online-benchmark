@@ -26,7 +26,7 @@ struct Campaign {
     const s1::Ledger& ledger = micro.ledger;
     int lead = 0;
     int work = 0;
-    const double left = obs.remaining_ms.value_or(180000) * .001;
+    const double left = micro.planning_time();
 
     Campaign(Search& m, Mission& state) : micro(m), mission(state) {
         for (auto& p : obs.players)

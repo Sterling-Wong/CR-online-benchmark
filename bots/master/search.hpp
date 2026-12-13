@@ -127,6 +127,14 @@ struct Search {
         return lead;
     }();
 
+    // The regulation bell does not end a tied game. Keep a reserve
+    // for the first overtime exchange. The combat projection still
+    // adjudicates each crown against the real regulation clock.
+    double planning_time() const {
+        const double left = .001 * obs.remaining_ms.value_or(180000);
+        return left + (obs.phase == "normal" && !crown_lead ? 120. : 0.);
+    }
+
     // A small extra hit can leave an otherwise defensible tower in
     // range of one known spell. Check only the open line: a hypothetical
     // reply may already have consumed that spell or its elixir.
@@ -134,7 +142,7 @@ struct Search {
         if (r.won || r.destroyed[1] || r.nearest[1] > Rocket.ranked_crown_damage ||
             r.low[1] <= r.nearest[1])
             return 0.;
-        const double left = obs.remaining_ms.value_or(180000) * .001;
+        const double left = planning_time();
         for (const auto& [id,last] : ledger.seen) {
             const auto* c = find(id);
             if (!c || ledger.plays-last < 4 || c->ranked_crown_damage < r.nearest[1] ||
@@ -372,7 +380,7 @@ struct Search {
         if (!r.won && a.p.y >= 12.5 && a.card->kind == Kind::troop &&
             a.intent != Intent::guard && a.intent != Intent::pocket &&
             board.lanes[a.p.x >= 9.].support < 1. && ledger.estimate() >= 3. &&
-            obs.remaining_ms.value_or(180000) > 15'000)
+            planning_time() > 15.)
             extra -= 450. * std::max(0., 2.5 - race.bank + a.cost - race.clock.earn(1.5));
         if (threat && threat->stats && a.intent == Intent::guard) {
             // The short horizon misses the second and third shot from a
@@ -464,7 +472,7 @@ struct Search {
             } else if (!saves && !covering)
                 e.score -= std::max((push ? 165. : 290.) * debt, funding(root));
             if (!saves && !covering && race.bank < 8. && !push &&
-                !finish && ledger.estimate() >= 3. && obs.remaining_ms.value_or(180000) > 12000) {
+                !finish && ledger.estimate() >= 3. && planning_time() > 12.) {
                 // Price the support conceded when launching into a
                 // stocked defense without any nearby allies.
                 e.score -= 125. + 50. * root.cost;
@@ -745,7 +753,7 @@ struct Search {
                               race.bank + race.clock.earn(1.5) < 9.5 &&
                               race.bank < b.cost + reserve && !finish && !screen &&
                               board.lanes[b.p.x >= 9.].support < 1. &&
-                              obs.remaining_ms.value_or(180000) > 10000;
+                              planning_time() > 10.;
             if (safe && waiting.first[1] > 6. && !waiting.won && !waiting.destroyed[1] &&
                 b.intent != Intent::guard && race.bank - b.cost < 2.)
                 return std::max(0., deferred - e.score + 50.);
@@ -926,7 +934,7 @@ struct Search {
     static constexpr int finalists = 7;
     void look_ahead(std::vector<Evaluation>& lines, int count) const {
         if (finish || screen || waiting.won || waiting.first[1] < 4. ||
-            initial.size() > 20 || obs.remaining_ms.value_or(180000) < 16000 ||
+            initial.size() > 20 || planning_time() < 16. ||
             Timer::now() >= stop)
             return;
         auto probe = *this;

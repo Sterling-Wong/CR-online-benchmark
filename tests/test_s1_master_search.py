@@ -981,6 +981,19 @@ cr::Action decide(const cr::Observation& obs) {
         enemy.seen[Fireball.id] = 1;
         enemy.plays = 4;
         plans::Search guard{board,duel,enemy,field,pass,plans::Timer::now(),{},{}};
+        assert(guard.planning_time() == 55.);
+        duel.phase = "normal";
+        duel.remaining_ms = 5000;
+        const int previous = guard.crown_lead;
+        guard.crown_lead = 0;
+        assert(guard.planning_time() == 125.);
+        for (const int lead : {-1,1}) {
+            guard.crown_lead = lead;
+            assert(guard.planning_time() == 5.);
+        }
+        guard.crown_lead = previous;
+        duel.phase = "overtime";
+        duel.remaining_ms = 55000;
         contact::Result leak;
         leak.low[1] = Fireball.ranked_crown_damage + 350.;
         leak.nearest[1] = Fireball.ranked_crown_damage;
