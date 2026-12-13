@@ -77,6 +77,34 @@ cr::Action decide(const cr::Observation& obs) {
         f = contact::observe(o, prev);
         assert(f[0].first_release < 0.); // A gap reverts to the observation-only estimate.
     }
+    {
+        contact::Trajectory trace;
+        contact::Field line;
+        line.push_back(contact::body(&Knight.stats,{4.,21.},1000.,1000.,3.,false,false));
+        line.push_back(contact::body(&Knight.stats,{4.,22.},1000.,1000.,3.,true,false));
+        trace.record(line,6,1.2);
+        line[0].p.y = 20.;
+        trace.record(line,7,1.4);
+        assert(trace.at(1.25).size() == 1 && trace.at(1.4)[0].p.y == 21.);
+        assert(trace.at(1.401)[0].p.y == 20.);
+        auto view = obs;
+        auto& mask = *view.placements[0];
+        mask.visible_card_id = mask.effective_card_id = Fireball.id;
+        mask.effective_cost = 4.;
+        const s1::Board home(view);
+        plans::detail::Pool pool(home);
+        std::optional<contact::Trajectory> path{std::in_place};
+        for (auto& frame : path->samples)
+            frame.push_back({{6.,11.},800.,3.,false,false,false});
+        assert(pool.aim(0,{},path) < 0);
+        for (auto& frame : path->samples)
+            frame.push_back({{7.,12.},450.,2.,false,false,false});
+        const int pick = pool.aim(0,{},path);
+        assert(pick >= 0 && pool.entries[pick].option.p.gap2({6.5,11.5}) < .01);
+        for (auto& frame : path->samples)
+            frame.push_back({{6.5,12.},7000.,0.,false,true,true});
+        assert(pool.aim(0,{},path) < 0);
+    }
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;

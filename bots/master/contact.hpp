@@ -1475,9 +1475,31 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     }
 }
 
+// A cast is aimed before the order is executed. Record the positions
+// at the start of each potential impact interval on the no-order line.
+struct Trajectory {
+    struct Target {
+        Point p;
+        double hp, worth;
+        bool air, tower, king;
+    };
+    std::array<std::vector<Target>, 26> samples;
+    void record(const Field& field, int step, double now) {
+        if (step < 5 || step >= int(samples.size())) return;
+        auto& points = samples[step];
+        for (const auto& a : field)
+            if (!a.own && a.hp > 0. && a.arrival <= now)
+                points.push_back({a.p, a.hp, a.worth, a.air, a.tower, a.king && !a.damage});
+    }
+
+    const auto& at(double when) const {
+        return samples[std::clamp(int(std::ceil(5. * when - 1.e-6)) - 1, 5, 25)];
+    }
+};
+
 // Damage and movement use the same pre-step snapshot. Time is quantized
 // only when an event is applied, never added to every attack interval.
-inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}) {
+inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}, Trajectory* trace = nullptr) {
     constexpr double dt = .2;
     Result out;
     if (cast.card)
@@ -1531,6 +1553,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         const double now = step * dt, until = now + dt;
         if (f.activation.source >= 0)
             deliver(f, step);
+        if (trace) trace->record(f,step,now);
         if (f.size() > damage.size()) {
             damage.resize(f.size());
             connected.resize(f.size());

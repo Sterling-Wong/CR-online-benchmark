@@ -206,6 +206,54 @@ public:
         return index;
     }
 
+    // Find a legal burst that catches moving defenders and a tower
+    // together. This only proposes a cell. The full exchange forecast
+    // still prices the elixir, travel, shield breaks and counterplay.
+    int aim(int slot, const contact::Field& field, std::optional<contact::Trajectory>& trace) {
+        using namespace cr::cards;
+        if (legal[slot].empty()) return -1;
+        const auto& card = *cards[slot];
+        const auto id = card.id;
+        if (id != Fireball.id && id != Rocket.id && id != Snowball.id && id != Zap.id &&
+            id != Arrows.id && id != Lightning.id && id != Freeze.id) return -1;
+        if (!trace) contact::project(field,o,26,{},&trace.emplace());
+        const auto& stats = *variants[slot];
+        const auto radius = .001 * stats.spell_radius.value_or(2000);
+        const double damage = expert::damage(id,stats);
+        double best = 0.;
+        cr::Cell target{};
+        for (auto cell : legal[slot]) {
+            const contact::Point p{cell[0]+.5, o.own_row(cell[1])+.5};
+            const double distance = std::sqrt(p.gap2({9.,3.}));
+            const double impact = id == Zap.id || id == Freeze.id ? 1.25 : id == Lightning.id ? 2.1 :
+                id == Arrows.id ? 1.25 + distance/22. :
+                1. + distance/(id == Fireball.id ? 12. : id == Rocket.id ? 7. : 16.);
+            double score = 0.;
+            int bodies = 0, hits = 0;
+            for (const auto& a : trace->at(impact)) {
+                if (a.air && !stats.targets_air.value_or(false)) continue;
+                const double reach = radius + (a.tower ? .65 : 0.);
+                const double d = p.gap2(a.p);
+                if (d > reach*reach) continue;
+                if (a.king) { score = -1.; break; }
+                ++hits;
+                const double margin = 1. - .18 * d / (reach*reach);
+                if (a.tower) {
+                    score += margin * card.ranked_crown_damage;
+                } else {
+                    ++bodies;
+                    score += margin * (std::min(a.hp,damage) + 120.*a.worth *
+                        std::min(1.,damage/a.hp));
+                }
+            }
+            if (bodies && hits >= 2 && score > best) {
+                best = score;
+                target = cell;
+            }
+        }
+        return best > 0. ? add_play(slot,target,0.) : -1;
+    }
+
     void complete(int slot) {
         using namespace cr::cards;
         const auto* card = cards[slot];
@@ -356,6 +404,13 @@ inline std::vector<Option> propose(const s1::Board& board, const std::vector<s1:
             if (const auto* play = std::get_if<cr::Play>(&*order))
                 append(pool.add_play(play->slot,play->cell,0.));
     append(baseline);
+    if (field.size() <= 30 && std::ranges::any_of(field, [](const auto& a) {
+            return !a.own && !a.tower && a.hp > 0.;
+        })) {
+        std::optional<contact::Trajectory> trace;
+        for (int slot = 0; slot < cr::hand_size; ++slot)
+            append(pool.aim(slot,field,trace));
+    }
     for (int side : {board.focus, 1 - board.focus}) {
         // Choose a strong and a cheap answer before filling from general
         // priority. Prefer two distinct cards when both can help this lane.
