@@ -43,6 +43,40 @@ cr::Action decide(const cr::Observation& obs) {
     assert(plans::Search::cheaper_cover(cheap,costly,kite,direct));
     kite.exposed = 100.;
     assert(!plans::Search::cheaper_cover(cheap,costly,kite,direct));
+    // Measure a new tower lock from a known idle frame. Missing
+    // observations cannot establish where the attack cycle began.
+    {
+        auto o = obs;
+        o.entities.clear();
+        std::erase_if(o.towers, [&](const auto& t) { return t.owner != o.owner || t.tower_kind != "princess_left"; });
+        assert(o.towers.size() == 1);
+        contact::History prev;
+        prev.update(o);
+        o.tick += 5;
+        cr::Entity enemy{};
+        enemy.entity_id = 88;
+        enemy.entity_kind = "character";
+        enemy.name = "Knight";
+        enemy.owner = 1 - o.owner;
+        enemy.position = cr::Point{3500, o.own_y(14500)};
+        enemy.hitpoints = 100;
+        enemy.max_hitpoints = 2822;
+        o.entities = {enemy};
+        auto f = contact::observe(o, prev);
+        assert(f.size() == 2);
+        f[1].damage = f[1].speed = 0.;
+        assert(std::abs(f[0].first_release - .675) < 1e-6);
+        assert(contact::project(f, o, 5).survivors[0] > 0.);
+        assert(contact::project(f, o, 9).survivors[0] == 0.);
+
+        prev.update(o);
+        o.tick += 5;
+        f = contact::observe(o, prev);
+        assert(std::abs(f[0].first_release - .425) < 1e-6);
+        o.tick += 20;
+        f = contact::observe(o, prev);
+        assert(f[0].first_release < 0.); // A gap reverts to the observation-only estimate.
+    }
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;

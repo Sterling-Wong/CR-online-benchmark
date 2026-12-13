@@ -65,9 +65,18 @@ struct History {
         int owner;
         Point p;
         int hp;
+        int idle_tick;
     };
     std::vector<Health> towers;
     std::vector<Hit> impacts;
+
+    int tower_idle_tick(int owner, Point p, int now) const {
+        if (tick + 5 == now)
+            for (const auto& t : towers)
+                if (t.owner == owner && t.p.gap2(p) < .01)
+                    return t.idle_tick;
+        return -1;
+    }
 
     // Accept an attack clock only if a single visible body could have
     // dealt that amount from that position. Mixed hits are ambiguous.
@@ -278,11 +287,30 @@ struct History {
             }
         fired = std::move(current_shots);
         impacts = recent(o);
-        towers.clear();
-        for (const auto& t : o.towers)
-            if (t.position && t.hitpoints)
-                towers.push_back(
-                    {t.owner, {(*t.position)[0] * .001, o.own_y((*t.position)[1]) * .001}, *t.hitpoints});
+        std::vector<Health> current_towers;
+        current_towers.reserve(o.towers.size());
+        for (const auto& t : o.towers) {
+            if (!t.position || !t.hitpoints)
+                continue;
+            const Point p{(*t.position)[0] * .001, o.own_y((*t.position)[1]) * .001};
+            int idle = -1;
+            if (t.active.value_or(false) && *t.hitpoints > 0 && t.tower_kind != "king") {
+                idle = tower_idle_tick(t.owner, p, o.tick);
+                const bool occupied = std::ranges::any_of(o.entities, [&](const auto& unit) {
+                    if (unit.owner == t.owner || !unit.position ||
+                        (unit.entity_kind != "character" && unit.entity_kind != "building") ||
+                        unit.hitpoints.value_or(unit.max_hitpoints.value_or(0)) <= 0)
+                        return false;
+                    const Point q{(*unit.position)[0] * .001, o.own_y((*unit.position)[1]) * .001};
+                    const double reach = 8.5 + radius(unit.name);
+                    return p.gap2(q) <= reach * reach;
+                });
+                if (!occupied)
+                    idle = o.tick;
+            }
+            current_towers.push_back({t.owner, p, *t.hitpoints, idle});
+        }
+        towers = std::move(current_towers);
         std::vector<Zone> current;
         for (const auto& e : o.entities)
             if (e.name == "DarkPrinceHero_Mount" ||
@@ -414,7 +442,7 @@ struct Piece {
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
     double lost_shield = 0., shield = 0., decay = 0., passenger_ready = .6, slowed = 0.;
     bool rider = false, split = false, zap = false;
-    double windup = -1.;
+    double windup = -1., first_release = -1.;
     Spawn spawn = Spawn::none;
     double birth = 1e6;
     bool frost = false, ice = false, reflect = false, heals = false;
@@ -1108,6 +1136,18 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         a.speed = 0.;
         a.range = a.king ? 7. : 7.5;
         a.period = a.king ? 1. : .8;
+        if (!a.king) {
+            // CRForge AttackTimerAdvance.java @ 81c05ce30c02180c3a03234ce6f77a3ea40e15cd.
+            // The 16.635.8 PrincessTower row has 800 ms HitSpeed and no LoadTime.
+            const int idle = prev.tower_idle_tick(t.owner, p, o.tick);
+            if (idle >= 0) {
+                const double age = .05 * (o.tick - idle) - .125;
+                if (age <= a.period)
+                    a.first_release = a.period - age;
+                if (idle == prev.tick)
+                    a.windup = a.period;
+            }
+        }
         bool awake = !a.king || a.hp < a.full;
         for (const auto& player : o.players)
             awake |= player.owner != t.owner && player.crowns > 0;
@@ -1478,7 +1518,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         tower.target = target;
         tower.in_range = true;
         double flight = std::sqrt(tower.p.gap2(f[target].p)) / (tower.king ? 20. : 12.);
-        tower.next = .5 * std::max(0., tower.period - flight);
+        tower.next = tower.first_release >= 0. ? tower.first_release
+                                               : .5 * std::max(0., tower.period - flight);
     }
     // A skill can add one body at delivery, before combat on that step.
     const auto capacity = f.size() + (f.activation.source >= 0 ? 1 : 0);
