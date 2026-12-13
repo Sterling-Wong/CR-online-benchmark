@@ -865,7 +865,8 @@ inline std::vector<Candidate> candidates(const Board& board, const Ledger& ledge
             }
         }
     }
-    std::ranges::stable_sort(actions, std::greater{}, &Candidate::score);
+    combat::rank_small(actions.begin(),actions.end(),
+                       [](const auto& a, const auto& b) { return a.score > b.score; });
     return actions;
 }
 }  // namespace s1

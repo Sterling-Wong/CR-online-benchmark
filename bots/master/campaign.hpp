@@ -657,9 +657,11 @@ struct Campaign {
                         plans.push_back(*script);
         if (plans.empty() || Timer::now() >= micro.stop)
             return best.index;
-        std::ranges::stable_sort(plans, {}, [&](const auto& p) {
+        auto timing = [&](const Script& p) {
             return 2. * (p.lane != board.focus) + p.first.time + .15 * p.second.time;
-        });
+        };
+        combat::rank_small(plans.begin(),plans.end(),
+                           [&](const auto& a, const auto& b) { return timing(a) < timing(b); });
         const auto& local = micro.options[best.index];
         const auto idle = test({}, {}, 75);
         const auto reference = local.card ? test(order(local), {}, 75) : idle;

@@ -7,6 +7,24 @@
 #include <map>
 #include <vector>
 namespace combat {
+// Stable insertion sort for the small action lists and projectile
+// salvos. Keep ties in their original order without a merge buffer.
+template<class Iterator, class Before>
+inline void rank_small(Iterator begin, Iterator end, Before before) {
+    if (begin == end) return;
+    for (auto it = begin + 1; it != end; ++it) {
+        if (!before(*it,*(it-1))) continue;
+        auto value = std::move(*it);
+        auto pos = it;
+        do {
+            *pos = std::move(*(pos-1));
+            --pos;
+        } while (pos != begin && before(value,*(pos-1)));
+        *pos = std::move(value);
+    }
+}
+
+
 using cr::cards::Stats;
 
 // 16.635.8 character data. EntityDeaths.java @ 81c05ce30c02180c3a03234ce6f77a3ea40e15cd

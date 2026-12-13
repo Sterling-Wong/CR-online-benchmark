@@ -22,6 +22,11 @@ using namespace s1;
 void init(int) {}
 
 void check_exchange(const cr::Observation& obs) {
+    std::array<int,6> keys{1,4,3,2,5,6};
+    const auto evens = [](int a, int b) { return a%2 < b%2; };
+    combat::rank_small(keys.begin(),keys.begin(),evens);
+    combat::rank_small(keys.begin(),keys.end(),evens);
+    assert((keys == std::array<int,6>{4,2,6,1,3,5}));
     const auto spend = plans::Search::spend;
     assert(spend(3.,8.,2./2.8) == 705.);
     assert(spend(3.,8.,4./2.8) == 352.5);
@@ -1541,9 +1546,95 @@ void check_fans(const cr::Observation& obs) {
     assert(who != snapshot.end() && std::abs(who->next-2.625) < 1.e-6);
 }
 
+void check_cannon_barrage(const cr::Observation& obs) {
+    using namespace contact;
+    const auto* evolved = find_stats(Cannon.id,1);
+    assert(evolved && evolved->unit == "Cannon_EV1");
+    for (bool own : {false,true}) {
+        Field normal, deployed;
+        deploy(normal,Cannon,Cannon.stats,{3.5,11.},3.,own,0.);
+        deploy(deployed,Cannon,*evolved,{14.5,11.},3.,own,0.);
+        assert(normal.barrages.empty() && deployed.barrages.size() == 1);
+        const auto& bombs = deployed.barrages.front().bombs;
+        assert(bombs.size() == 9);
+        assert(bombs[0].p.x == 1.5 && bombs[0].p.y == (own ? 12.5 : 9.5));
+        assert(bombs[6].p.x == 9. && bombs[6].p.y == (own ? 19.5 : 2.5));
+        assert(std::abs(bombs[6].at-2.1) < 1.e-6 && std::abs(bombs[0].at-2.3) < 1.e-6);
+
+        Field volley;
+        cannon_barrage(volley,11.,own,1.);
+        // The target square is covered by the first two near-row bombs.
+        Piece tower{{4.,own ? 12.5 : 9.5},4858.,4858.,0.,!own,true};
+        tower.tower = true;
+        tower.damage = tower.speed = 0.;
+        tower.size = 1.;
+        volley.push_back(tower);
+        assert(project(volley,obs,10).loss[!own] == 0.);
+        assert(project(volley,obs,12).loss[!own] == 85.);
+        volley[0].p.y += 3.;
+        assert(project(volley,obs,12).loss[!own] == 0.);
+        volley[0].p.y -= 3.;
+        volley[0].own = own;
+        assert(project(volley,obs,12).loss[own] == 0.);
+    }
+
+    Field sky;
+    cannon_barrage(sky,11.,true,1.);
+    sky.push_back(body(&Balloon.stats,{9.,19.8},2000.,2000.,5.,false,false));
+    sky.back().damage = sky.back().speed = 0.;
+    Trajectory trace;
+    project(sky,obs,16,{},&trace);
+    assert(trace.samples[15].size() == 1);
+    assert(trace.samples[15][0].hp == 1583.);
+    assert(std::abs(trace.samples[15][0].p.y-20.8) < 1.e-6);
+    sky[0] = body(&Giant.stats,{9.,19.8},2000.,2000.,5.,false,false);
+    sky[0].damage = sky[0].speed = 0.;
+    trace = {};
+    project(sky,obs,16,{},&trace);
+    assert(trace.samples[15][0].hp == 1583. && std::abs(trace.samples[15][0].p.y-19.8) < 1.e-6);
+
+    auto observed = obs;
+    cr::Entity bomb{};
+    bomb.entity_id = 201;
+    bomb.owner = obs.owner;
+    bomb.name = "Cannon_EV1_barrage_projectile";
+    bomb.entity_kind = "projectile";
+    bomb.position = cr::Point{6500,obs.own_y(10500)};
+    bomb.visible_aim = bomb.position;
+    auto marker = bomb;
+    marker.entity_id = 202;
+    marker.name = "Cannon_EV1_barrage_visualizer_fast";
+    marker.entity_kind = "area";
+    auto slow = bomb;
+    slow.entity_id = 203;
+    slow.position = cr::Point{1500,obs.own_y(10500)};
+    slow.visible_aim = slow.position;
+    cr::Entity enemy{};
+    enemy.entity_id = 204;
+    enemy.owner = 1-obs.owner;
+    enemy.name = "Giant";
+    enemy.entity_kind = "character";
+    enemy.position = cr::Point{4000,obs.own_y(10500)};
+    enemy.hitpoints = enemy.max_hitpoints = 2000;
+    observed.entities = {bomb,marker,slow,enemy};
+    History history;
+    auto view = observe(observed,history);
+    assert(view.barrages.size() == 1 && view.barrages[0].bombs.size() == 2 && view.committed.empty());
+    history.update(observed);
+    observed.tick += 5;
+    view = observe(observed,history);
+    assert(std::abs(view.barrages[0].bombs[0].at-.725) < 1.e-6);
+    observed.entities = {slow,enemy};
+    view = observe(observed,history);
+    assert(view.barrages.size() == 1 && view.barrages[0].bombs.size() == 1);
+    assert(view.barrages[0].hit.size() == 1);
+    assert(view[view.barrages[0].hit.front()].entity == enemy.entity_id);
+}
+
 cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
     check_fans(obs);
+    check_cannon_barrage(obs);
     return cr::wait();
 }
 '''

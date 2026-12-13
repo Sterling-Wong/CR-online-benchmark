@@ -1084,7 +1084,7 @@ struct Search {
             if (!i) idle = lines.back().score;
         }
         const auto order = [](const auto& a, const auto& b) { return a.score>b.score; };
-        std::ranges::stable_sort(lines, order);
+        combat::rank_small(lines.begin(),lines.end(),order);
         const int shortlist = std::min(finalists, int(lines.size()));
         // Keep the best of each playable slot among the finalists
         // before considering near duplicates of the leading deployment.
@@ -1101,7 +1101,7 @@ struct Search {
         const auto wait = std::ranges::find(lines, 0, &Evaluation::index);
         if (wait >= lines.begin()+shortlist)
             std::iter_swap(wait, lines.begin()+shortlist-1);
-        std::stable_sort(lines.begin(), lines.begin()+shortlist, order);
+        combat::rank_small(lines.begin(),lines.begin()+shortlist,order);
         if (race.threat && race.their_order <= 2.5) {
             // Apply this comparison only when every finalist has a result.
             bool complete = true;
@@ -1153,7 +1153,7 @@ struct Search {
         for (int i = 0; i < shortlist; ++i)
             lines[i].score += std::max(lines[i].draw,lines[i].follow);
         look_ahead(lines,shortlist);
-        std::stable_sort(lines.begin(), lines.begin()+shortlist, order);
+        combat::rank_small(lines.begin(),lines.begin()+shortlist,order);
         return lines;
     }
 };

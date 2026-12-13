@@ -75,6 +75,23 @@ inline bool king_triggered(const cr::Observation& o, const cr::Tower& t) {
            });
 }
 
+// The locked character rows whose troops ignore movement from area impacts.
+inline bool ignores_area_pushback(std::string_view name) {
+    constexpr std::string_view units[] = {
+        "Bowler", "BowlerHero", "DarkPrince", "DarkPrinceHero", "DarkPrinceHero_Walking", "ElectroGiant",
+        "ElectroGiant_EV1", "ElixirGolem1", "Giant", "GiantBuffer", "GiantHero",
+        "GiantSkeleton", "Giant_EV1", "GoblinGiant", "GoblinGiant_EV1", "GoblinMachine",
+        "Golem", "LavaHound", "MegaKnight", "MegaKnight_EV1", "MightyMiner",
+        "MinionGiant", "MovingCannon", "Pekka", "Pekka_EV1", "Prince",
+        "RoyalGiant", "RoyalGiant_EV1", "SkeletonKing", "ZapMachine", "goblinstein",
+    };
+    return std::ranges::find(units,name) != std::end(units);
+}
+
+inline bool cannon_marker(std::string_view name) {
+    return name.starts_with("Cannon_EV1_barrage_visualizer_");
+}
+
 struct History {
     struct Hit {
         int owner, tick;
@@ -205,6 +222,7 @@ struct History {
         int owner;
         cr::Id id;
         int first;
+        std::optional<Point> cannon_bomb{};
     };
     std::vector<Zone> zones;
     int first_seen(const cr::Entity& e, int now) const {
@@ -420,8 +438,12 @@ struct History {
             if (king.tower_kind == "king" && king_since[king.owner] < 0 && king_triggered(o,king))
                 king_since[king.owner] = o.tick;
         std::vector<Zone> current;
-        for (const auto& e : o.entities)
-            if (e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1" ||
+        for (const auto& e : o.entities) {
+            if (e.name == "Cannon_EV1_barrage_projectile" && e.position) {
+                const auto& p = *e.position;
+                current.push_back({e.owner,e.entity_id,first_seen(e,o.tick),
+                                   Point{p[0]*.001,o.own_y(p[1])*.001}});
+            } else if (cannon_marker(e.name) || e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1" ||
                 e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
                 e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
@@ -431,6 +453,7 @@ struct History {
                                              e.name == "FirecrackerFireworksBig_EV1" || e.name == "FirecrackerFireworksSmall_EV1" ||
                                              e.name == "Earthquake" || e.name == "Tornado")))
                 current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
+        }
         zones = std::move(current);
         std::erase_if(rolls, [&](const auto& shot) {
             return o.tick - shot.tick > (shot.card->id == Log.id ? 50 : 25);
@@ -577,6 +600,7 @@ struct Piece {
     bool own, building;
     bool tower = false, king = false, air = false, vs_air = false, vs_ground = true, structures = false;
     bool approaching = false, splash = false, burst = false, miner = false;
+    bool ignores_pushback = false;
     double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
     double lost_shield = 0., shield = 0., decay = 0., passenger_ready = .6, slowed = 0.;
@@ -693,7 +717,15 @@ struct Field : std::vector<Piece> {
         bool own, evolved;
     };
     struct Firework { Point p; double at, radius, lifetime; bool own; };
+    struct Barrage {
+        struct Bomb { Point p; double at; };
+        double cannon_y;
+        bool own;
+        std::vector<Bomb> bombs{};
+        std::vector<int> hit{};
+    };
     std::vector<Blast> blasts;
+    std::vector<Barrage> barrages;
     std::vector<Ray> rays;
     std::vector<Rocket> rockets;
     std::vector<Firework> fireworks;
@@ -715,6 +747,75 @@ inline Point direction(Point from, Point to) {
 
 inline Point offset(Point p, Point dir, double distance) {
     return {p.x + dir.x * distance, p.y + dir.y * distance};
+}
+
+// CannonBarrageRun and the 16.635.8 barrage action rows. The x columns are
+// absolute, and both rows are in front of the cannon for either seat.
+struct BarrageCell { double x, forward, fuse; };
+inline constexpr BarrageCell barrage_cells[] = {
+    {1.5,1.5,1.3}, {6.5,1.5,1.1}, {11.5,1.5,1.1}, {16.5,1.5,1.3},
+    {1.,8.5,1.3}, {5.,8.5,1.2}, {9.,8.5,1.1}, {13.,8.5,1.2}, {17.,8.5,1.3},
+};
+
+inline void cannon_barrage(Field& f, double cannon_y, bool own, double start) {
+    auto& salvo = f.barrages.emplace_back(Field::Barrage{cannon_y,own});
+    for (const auto& cell : barrage_cells) {
+        const double y = cannon_y + (own ? cell.forward : -cell.forward);
+        if (y >= 0. && y <= 32.)
+            salvo.bombs.push_back({{cell.x,y},start+cell.fuse});
+    }
+}
+
+inline void observe_barrages(Field& f, const cr::Observation& o, const History& prev) {
+    for (const auto& e : o.entities) {
+        if (!e.position) continue;
+        const bool projectile = e.entity_kind == "projectile" && e.name == "Cannon_EV1_barrage_projectile";
+        if (!projectile && (e.entity_kind != "area" || !cannon_marker(e.name))) continue;
+        const auto [x,y] = *e.position;
+        const Point p{x*.001,o.own_y(y)*.001};
+        const auto cell = std::ranges::find_if(barrage_cells,[&](const auto& a) { return std::abs(a.x-p.x) < .01; });
+        if (cell == std::end(barrage_cells)) continue;
+        const bool own = e.owner == o.owner;
+        const double cannon_y = p.y + (own ? -cell->forward : cell->forward);
+        auto salvo = std::ranges::find_if(f.barrages,[&](const auto& a) {
+            return a.own == own && std::abs(a.cannon_y-cannon_y) < .01;
+        });
+        if (salvo == f.barrages.end()) {
+            f.barrages.push_back({cannon_y,own});
+            salvo = std::prev(f.barrages.end());
+        }
+        const double at = std::max(.05,cell->fuse-prev.age(e,o.tick)-.125);
+        auto bomb = std::ranges::find_if(salvo->bombs,[&](const auto& a) { return a.p.gap2(p) < .001; });
+        if (bomb == salvo->bombs.end())
+            salvo->bombs.push_back({p,at});
+        else
+            bomb->at = std::min(bomb->at,at);
+    }
+    if (prev.tick < 0 || prev.tick+5 != o.tick) return;
+    for (auto& salvo : f.barrages)
+        for (const auto& old : prev.zones) {
+            if (!old.cannon_bomb || (old.owner == o.owner) != salvo.own) continue;
+            const auto p = *old.cannon_bomb;
+            const auto cell = std::ranges::find_if(barrage_cells,[&](const auto& a) { return std::abs(a.x-p.x) < .01; });
+            if (cell == std::end(barrage_cells) ||
+                std::abs(p.y-salvo.cannon_y-(salvo.own ? cell->forward : -cell->forward)) >= .01 ||
+                std::ranges::any_of(salvo.bombs,[&](const auto& a) { return a.p.gap2(p) < .001; }))
+                continue;
+            for (int k = 0; k < int(f.size()); ++k) {
+                const auto& victim = f[k];
+                if (victim.own == salvo.own || victim.spectral) continue;
+                const auto track = std::ranges::find_if(prev.tracks,[&](const auto& a) {
+                    return !a.projectile && a.id == victim.entity && a.owner != old.owner;
+                });
+                auto at_impact = victim;
+                if (track != prev.tracks.end())
+                    at_impact.p = track->p;
+                else if (!victim.tower && std::ranges::find(prev.visible_targets,victim.entity) == prev.visible_targets.end())
+                    continue;
+                if (overlaps(p,2.,at_impact))
+                    salvo.hit.push_back(k);
+            }
+        }
 }
 
 inline Point turn(Point dir, int degrees) {
@@ -818,6 +919,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         const auto name = s->unit;
         a.size = radius(name);
         a.sight = sight_range(name);
+        a.ignores_pushback = ignores_area_pushback(name);
         a.period = std::max(.25, s->hit_speed_ms.value_or(1200) * .001);
         a.damage = s->ranked_damage.value_or(0);
         a.range = s->range.value_or(1250) * .001;
@@ -926,6 +1028,7 @@ inline void secondary(Piece& a, std::string_view name) {
     if (!name.empty()) {
         a.size = radius(name);
         a.sight = sight_range(name);
+        a.ignores_pushback = ignores_area_pushback(name);
     }
     if (name.starts_with("Golemite")) {
         a.blast = 159.;
@@ -1451,6 +1554,13 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             // The observed destination is optional. Do not extrapolate a
             // tower hit from direction alone, especially for short shots.
             Point q{(*e.visible_aim)[0] * .001, o.own_y((*e.visible_aim)[1]) * .001};
+            // Barrage bombs fall vertically. Some public vocabularies expose the
+            // shared FireballSpell display name; the matching marker owns that clock.
+            if (e.name == "FireballSpell" && p.gap2(q) < .001 &&
+                std::ranges::any_of(o.entities,[&](const auto& marker) {
+                    return marker.owner == e.owner && cannon_marker(marker.name) && marker.position == e.position;
+                }))
+                continue;
             const auto* card = e.name == "FireballSpell" ? &Fireball :
                                e.name == "SnowballSpell" ? &Snowball : &Rocket;
             double speed = card == &Fireball ? 12. : card == &Snowball ? 16. : 7.;
@@ -1862,6 +1972,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
     }
     arrivals(o, prev, f);
+    observe_barrages(f,o,prev);
     for (const auto& e : o.entities) {
         if (!e.position) continue;
         const bool own = e.owner == o.owner;
@@ -2004,6 +2115,8 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
         return;
     }
     const Stats& stats = s;
+    if (id == Cannon.id && s.unit == "Cannon_EV1")
+        cannon_barrage(f,p.y,own,start+1.);
     const bool army = s.unit == "SkeletonArmy_EV1_Soldier";
     const int commander = int(f.size());
     if (army) {
@@ -2140,6 +2253,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                                                : .5 * std::max(0., tower.period - flight);
     }
     // A skill can add one body at delivery, before combat on that step.
+    for (auto& salvo : f.barrages)
+        combat::rank_small(salvo.bombs.begin(),salvo.bombs.end(),
+                           [](const auto& a, const auto& b) { return a.at < b.at; });
     const auto capacity = f.size() + (f.activation.source >= 0 ? 1 : 0);
     std::vector<double> damage(capacity);
     std::vector<Point> pos(capacity);
@@ -2620,6 +2736,34 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     strike(k,area.damage);
             }
         }
+        // The one-hit buff lives for 400 ms and is refreshed by bombs of the
+        // same Cannon cast. Its three fuses differ by only 200 ms.
+        for (auto& salvo : f.barrages) {
+            for (const auto& bomb : salvo.bombs) {
+                if (bomb.at <= now + 1.e-6 || bomb.at > until + 1.e-6) continue;
+                for (int k = 0; k < int(f.size()); ++k) {
+                    auto& victim = f[k];
+                    if (victim.own == salvo.own || victim.spectral || victim.hp <= 0. ||
+                        victim.arrival > bomb.at || !overlaps(bomb.p,2.,victim) ||
+                        std::ranges::find(salvo.hit,k) != salvo.hit.end())
+                        continue;
+                    salvo.hit.push_back(k);
+                    strike(k,victim.tower ? 85. : 417.);
+                    if (!victim.building && !victim.ignores_pushback && damage[k] < victim.hp &&
+                        !victim.recoil.x && !victim.recoil.y) {
+                        const auto away = direction(bomb.p,victim.p);
+                        pos[k] = offset(victim.p,away,.75);
+                        victim.recoil = offset({},away,.25);
+                        victim.run = 0.;
+                        victim.in_range = false;
+                    }
+                }
+            }
+        }
+        if (!f.barrages.empty())
+            std::erase_if(f.barrages,[&](const auto& salvo) {
+                return salvo.bombs.empty() || salvo.bombs.back().at <= until + 1.e-6;
+            });
         // Resolve a death explosion before the surviving bodies advance.
         for (size_t index = 0; index < f.size(); ++index) {
             const auto& a = f[index];
