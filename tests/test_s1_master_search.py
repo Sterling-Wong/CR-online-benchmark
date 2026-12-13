@@ -662,6 +662,18 @@ void check_responses(const cr::Observation& obs) {
         plans::Mission plan;
         plans::Campaign chase(drive,plan);
         assert(chase.chase(bids,0) == 1);
+        auto hit = bids[1];
+        hit.open.first[0] = 7.;
+        hit.open.nearest[0] = drive.waiting.nearest[0]-400.;
+        assert(chase.recovery_window(hit));
+        hit.losing_race = true;
+        assert(!chase.recovery_window(hit));
+        hit.losing_race = false;
+        hit.open.loss[1] = drive.waiting.loss[1]+1.;
+        assert(!chase.recovery_window(hit));
+        hit.open.loss[1] = drive.waiting.loss[1];
+        hit.open.first[0] = 18.;
+        assert(!chase.recovery_window(hit));
         chase.lead = 0;
         assert(chase.chase(bids,0) == 0);
         chase.lead = -1;

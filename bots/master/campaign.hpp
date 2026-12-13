@@ -834,6 +834,17 @@ struct Campaign {
         return next.index;
     }
 
+    // A quiet lane is a chance to recover a crown before regulation
+    // ends. Do not save for a later counterpush if the selected line
+    // puts a substantial hit on the closest tower without a new leak.
+    bool recovery_window(const Evaluation& bid) const {
+        const auto& r = bid.open;
+        return lead == -1 && obs.phase == "normal" && left <= 35. &&
+               !bid.losing_race && r.won >= 0 && !r.destroyed[1] &&
+               r.loss[1] <= micro.waiting.loss[1] && r.first[0] <= left &&
+               r.nearest[0] + 350. <= micro.waiting.nearest[0];
+    }
+
     // On a quiet board prefer taking the first exchange under our own
     // towers. Release the initiative as soon as waiting would leak, the
     // opponent spends, or surviving defenders reach the bridge.
@@ -948,7 +959,7 @@ struct Campaign {
             }
         }
         auto choice = std::ranges::find(bids, selected, &Evaluation::index);
-        if (choice != bids.end() && (invite(*choice) || rebuild(*choice))) {
+        if (choice != bids.end() && !recovery_window(*choice) && (invite(*choice) || rebuild(*choice))) {
             mission = {};
             // A combined push can fail the reserve check even when
             // the best independent play still funds a full response.
