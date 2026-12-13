@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from referee.protocol import PROTOCOL, SeatProtocol, validate_action
-from tests.test_s1_cpp_anchors import DOCKER, ROOT, grid_y, placement, unit, visible
+from tests.test_s1_cpp_anchors import DOCKER, ROOT, grid_y, placement, point, unit, visible
 from workspace.sdk.cr_benchmark import encode_message
 
 
@@ -37,6 +37,66 @@ class ExpertContactTests(unittest.TestCase):
                                    capture_output=True, check=True, timeout=6)
         _, response = map(json.loads, execution.stdout.splitlines())
         return validate_action(response["action"], obs)
+
+    def test_simultaneous_attacks_protect_the_crown_at_risk(self):
+        # A single cheap distraction can go to either lane. The right
+        # attacker threatens more damage, the left can take a crown.
+        for seat in (0, 1):
+            for hp in (1000, 4858):
+                with self.subTest(seat=seat, hp=hp):
+                    frame = visible(seat, elixir=4.)
+                    frame.update(tick=3370, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=2, remaining_ms=11500, elapsed_ms=168500)
+                    for tower in frame["towers"]:
+                        if tower["owner"] == seat and tower["tower_kind"] == "princess_left":
+                            tower["hitpoints"] = hp
+                    frame["entities"] = [unit(seat, False, 30, "Knight", 3500, 8900, 1100),
+                                         unit(seat, False, 31, "Pekka", 14500, 12200, 2650)]
+                    placement(frame, seat, 0, 26000010, 1, [(x, y) for x in (3, 14) for y in (8, 10, 12)])
+                    play = self.observe(seat, frame)
+                    self.assertEqual(play["target_grid"][0], 3 if hp == 1000 else 14)
+
+    def test_committed_spells_prevent_duplicate_interception(self):
+        cells = [(x, y) for x in range(18) for y in range(15)]
+        for seat in (0, 1):
+            for name in ("Poison", "Earthquake", "Tornado", "FireballSpell"):
+                for covered in (False, True):
+                    with self.subTest(seat=seat, effect=name, covered=covered):
+                        frame = visible(seat, elixir=4.)
+                        frame.update(tick=1705, phase="normal", events=[])
+                        frame["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                        if name == "FireballSpell":
+                            runner = unit(seat, False, 30, "HogRider", 3500, 12100, 1050)
+                            spell = unit(seat, True, 32, name, 7062, 5290, None)
+                            spell["entity_kind"] = "projectile"
+                            if covered:
+                                spell["visible_aim"] = point(seat, 3500, 9500)
+                        else:
+                            runner = unit(seat, False, 30, "HogRider", 3500, 13700, 650)
+                            spell = unit(seat, True, 32, name, 3500 if covered else 14500, 9500, None)
+                            spell["entity_kind"] = "area"
+                        frame["entities"] = [runner, spell]
+                        placement(frame, seat, 1, 26000000, 3, cells)
+                        play = self.observe(seat, frame)
+                        if covered:
+                            self.assertEqual(play, {"kind": "wait"})
+                        else:
+                            self.assertEqual(play["hand_slot"], 1)
+
+    def test_lightning_prices_the_surviving_support_troop(self):
+        for seat in (0, 1):
+            for support in (False, True):
+                with self.subTest(seat=seat, support=support):
+                    frame = visible(seat, elixir=6.)
+                    frame.update(tick=1705, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                    frame["entities"] = [unit(seat, False, 30, "HogRider", 3500, 12500, 900)]
+                    if support:
+                        frame["entities"].append(unit(seat, False, 31, "Musketeer", 4500, 13700, 1000))
+                    placement(frame, seat, 0, 28000007, 6, [(x, y) for x in range(18) for y in range(32)])
+                    placement(frame, seat, 1, 26000010, 1, [(x, y) for x in range(18) for y in range(15)])
+                    play = self.observe(seat, frame)
+                    self.assertEqual(play.get("hand_slot") == 0, support)
 
     def test_unit_damage_changes_reload_estimates_in_both_seats(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests

@@ -213,7 +213,8 @@ struct History {
         std::vector<Zone> current;
         for (const auto& e : o.entities)
             if (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
-                                            e.name == "Rage" || e.name == "HealSpirit"))
+                                            e.name == "Rage" || e.name == "HealSpirit" ||
+                                            e.name == "Earthquake" || e.name == "Tornado"))
                 current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
         zones = std::move(current);
         std::erase_if(rolls, [&](const auto& shot) {
@@ -727,8 +728,24 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             f.committed.push_back({&Rage, p, -1.75 - prev.age(e, o.tick), own});
             continue;
         }
-        if (e.entity_kind == "area" && e.name == "Poison") {
-            f.committed.push_back({&Poison, p, -1.5 - prev.age(e, o.tick), own});
+        if (e.entity_kind == "area" &&
+            (e.name == "Poison" || e.name == "Earthquake" || e.name == "Tornado")) {
+            const auto* card = e.name == "Poison" ? &Poison : e.name == "Earthquake" ? &Earthquake : &Tornado;
+            f.committed.push_back({card, p, -1.25 - prev.age(e, o.tick), own});
+            continue;
+        }
+        if (e.entity_kind == "projectile" && e.visible_aim &&
+            (e.name == "FireballSpell" || e.name == "SnowballSpell" || e.name == "RocketSpell")) {
+            // The observed destination is optional. Do not extrapolate a
+            // tower hit from direction alone, especially for short shots.
+            Point q{(*e.visible_aim)[0] * .001, o.own_y((*e.visible_aim)[1]) * .001};
+            const auto* card = e.name == "FireballSpell" ? &Fireball :
+                               e.name == "SnowballSpell" ? &Snowball : &Rocket;
+            double speed = card == &Fireball ? 12. : card == &Snowball ? 16. : 7.;
+            Point start{9., own ? 3. : 29.};
+            if (q.x >= 0. && q.x <= 18. && q.y >= 0. && q.y <= 32. &&
+                std::sqrt(p.gap2(start)) + std::sqrt(p.gap2(q)) < std::sqrt(q.gap2(start)) + .25)
+                f.committed.push_back({card, q, -1. - std::sqrt(p.gap2(start)) / speed, own});
             continue;
         }
         if (e.name == "Graveyard_rework" && e.entity_kind == "area") {
@@ -953,7 +970,7 @@ struct Result {
     int destroyed[2]{};
     double low[2]{1e4, 1e4}, nearest[2]{1e4, 1e4};
     int won = 0;
-    double end = 0.;
+    double end = 0., crown_swing = 0.;
     double early[2]{};
 };
 
@@ -1031,6 +1048,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     int lead = 0;
     for (const auto& p : o.players)
         lead += p.owner == o.owner ? p.crowns : -p.crowns;
+    const int initial_lead = lead;
     for (const auto& a : f)
         if (a.tower)
             out.low[a.own] = std::min(out.low[a.own], a.hp);
@@ -1317,7 +1335,39 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 continue;
             }
             const double radius = .001 * s.spell_radius.value_or(2000);
-            const double distance = std::sqrt(cast.p.gap2({9, 3}));
+            if (id == Lightning.id) {
+                // Each bolt reacquires after movement, shield breaks and
+                // casualties. A target can only receive one bolt per cast.
+                double elapsed = until - cast.start;
+                int bolt = int(std::floor((elapsed - 1.6 + 1e-6) * 2.));
+                if (bolt < 0 || bolt >= 3 || now - cast.start + 1e-6 >= 1.6 + .5 * bolt)
+                    continue;
+                int pick = -1;
+                double gap = 0.;
+                for (int i = 0; i < int(f.size()); ++i) {
+                    const auto& a = f[i];
+                    if (a.own == cast.own || a.hp <= 0. || a.arrival > now || (connected[i] & bit))
+                        continue;
+                    double d = a.p.gap2(cast.p);
+                    if (d > std::pow(radius + (a.tower ? .65 : 0.), 2))
+                        continue;
+                    if (pick < 0 || a.hp > f[pick].hp || (a.hp == f[pick].hp && d < gap)) {
+                        pick = i;
+                        gap = d;
+                    }
+                }
+                if (pick >= 0) {
+                    auto& a = f[pick];
+                    double amount = a.tower ? Lightning.ranked_crown_damage : expert::damage(id, s);
+                    if (a.tower)
+                        a.spell_damage += amount;
+                    connected[pick] |= bit;
+                    strike(pick, amount);
+                    stun[pick] = 1;
+                }
+                continue;
+            }
+            const double distance = std::sqrt(cast.p.gap2({9., cast.own ? 3. : 29.}));
             for (int i = 0; i < int(f.size()); ++i) {
                 Piece& a = f[i];
                 if (a.own == cast.own || a.hp <= 0. || now < a.arrival || (connected[i] & bit) ||
@@ -1338,7 +1388,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         pos[i].x += scale * (cast.p.x - a.p.x);
                         pos[i].y += scale * (cast.p.y - a.p.y);
                     }
-                    if (time >= 1.5 && now - cast.start < 1.5) {
+                    if (time + 1e-6 >= 1.75 && now - cast.start + 1e-6 < 1.75) {
                         if (a.tower)
                             a.spell_damage += 40.;
                         strike(i, a.tower ? 40. : 134.);
@@ -1346,10 +1396,17 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     continue;
                 }
                 double at = cast.start + 1.25;
-                if (id == Fireball.id || id == Rocket.id || id == Snowball.id || id == Arrows.id)
+                if (id == Fireball.id || id == Rocket.id || id == Snowball.id)
                     at = cast.start + 1. + distance / (id == Rocket.id ? 7. : id == Fireball.id ? 12. : 16.);
-                const int waves = id == Poison.id ? 8 : id == Earthquake.id ? 3 : 1;
-                if (waves > 1) {
+                const int waves = id == Poison.id ? 8 : (id == Earthquake.id || id == Arrows.id) ? 3 : 1;
+                if (id == Arrows.id) {
+                    // Three salvos, separated by about a quarter second.
+                    const double first = cast.start + 1. + distance / 22.;
+                    int pulse = int(std::floor(4. * (until - first + 1e-6)));
+                    if (pulse < 0 || pulse >= waves)
+                        continue;
+                    at = first + .25 * pulse;
+                } else if (waves > 1) {
                     // Pulse times belong to the area, not the body. A late
                     // arrival sees only the remaining pulses.
                     const double first = cast.start + (id == Poison.id ? 2.5 : 2.);
@@ -1378,9 +1435,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     connected[i] |= bit;
                 if (a.tower)
                     a.spell_damage += double(cast.card->ranked_crown_damage) / waves;
-                strike(i, (a.tower ? cast.card->ranked_crown_damage
-                                   : expert::damage(id, s) * (a.building && id == Earthquake.id ? 3.5 : 1.)) /
-                              waves);
+                double hit = expert::damage(id, s) / waves;
+                if (id == Poison.id)
+                    hit = 147.;
+                if (id == Earthquake.id)
+                    hit = a.building ? 455. : 130.;
+                strike(i, a.tower ? double(cast.card->ranked_crown_damage) / waves : hit);
                 if (id == Freeze.id ||
                     (!a.tower && (id == Zap.id || id == Snowball.id || expert::rolling(id)))) {
                     if (!a.building && expert::rolling(id))
@@ -1477,6 +1537,15 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             sudden = true;
         }
+    }
+    // Reaching a lead and extending an existing one do not have
+    // the same deadline. Only pay the premium for crossing the tie.
+    // As the regulation clock runs out a partial hit on another tower
+    // is less and less likely to compensate for losing that lead.
+    if (!out.won && lead != initial_lead && o.phase == "normal") {
+        double turns = std::max(0., left - out.end) / 12.;
+        double stake = 4858. / (1. + turns);
+        out.crown_swing = stake * (std::clamp(lead, -1, 1) - std::clamp(initial_lead, -1, 1));
     }
     for (auto& a : f) {
         if (a.tower) {

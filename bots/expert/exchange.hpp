@@ -132,7 +132,7 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
                 }
                 continue;
             }
-            if (expert::damage(id, *s) <= 0. || id == Lightning.id)
+            if (expert::damage(id, *s) <= 0.)
                 continue;
             for (const auto& t : f) {
                 if (!t.tower || !t.own)
@@ -348,7 +348,7 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
     // The response branch already accounts for interception. Do not
     // charge a second full discount for the same possible intervention.
     double confidence = challenged ? 1. : std::clamp(1. - enemy_budget * .065, .42, 1.);
-    return focus + crowns + r.progress[0] - (1. - confidence) * (r.loss[0] - r.early[0]) - r.progress[1] +
+    return focus + crowns + r.crown_swing + r.progress[0] - (1. - confidence) * (r.loss[0] - r.early[0]) - r.progress[1] +
            .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]);
 }
@@ -500,7 +500,7 @@ bool bank_for_answer(const cr::Observation& o, const Field& f, const Result& idl
         const auto* variant = find_stats(id, p->form_code.value_or(0));
         const auto& s = variant ? *variant : c->stats;
         bool building = c->kind == Kind::building, spell = c->kind == Kind::spell;
-        if (spell && (expert::damage(id, s) <= 0. || id == Lightning.id))
+        if (spell && expert::damage(id, s) <= 0.)
             continue;
         if (!building && s.buildings_only.value_or(false))
             continue;
@@ -622,7 +622,8 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
         if (!p || !o.hand_slots[i] || p->effective_cost.value_or(0.) > elixir)
             continue;
         auto* c = find(p->effective_card_id.value_or(p->visible_card_id.value_or(0)));
-        if (c && (c->kind != Kind::spell || c->id == Tornado.id || c->id == Rage.id || c->id == BarbLog.id))
+        if (c && (c->kind != Kind::spell || c->id == Tornado.id || c->id == Rage.id ||
+                  c->id == Lightning.id || c->id == BarbLog.id))
             alternatives = true;
     }
     if (!alternatives && o.ability_sources.empty())
