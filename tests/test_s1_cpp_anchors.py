@@ -159,6 +159,26 @@ class S1CppAnchorTests(unittest.TestCase):
                     if source is urgent:
                         self.assertLess(action["target_grid"][0], 9)
 
+    def test_master_reserves_a_blocker_for_the_other_bridge(self):
+        for seat in (0, 1):
+            source = visible(seat, elixir=3.02)
+            source.update(phase="normal", tick=225, events=[])
+            source["time"].update(remaining_ms=168750, elapsed_ms=11250, elixir_multiplier=1)
+            source["players"][seat].update(hand=[26000004, 26000046, 28000017, 28000007],
+                                           next_card=26000062)
+            source["entities"] = [unit(seat, True, 10, "Ghost", 3500, 21500, 1350),
+                                  unit(seat, True, 11, "WitchMother", 3500, 18300, 830)]
+            placement(source, seat, 1, 26000046, 3, [(x, y) for x in range(18) for y in range(15)])
+            # The proposed attack empties the bank. The slow threat is
+            # still across the river, outside the short tower forecast.
+            advance = copy.deepcopy(source)
+            advance["entities"].append(unit(seat, False, 12, "Pekka", 14680, 19500, 6008))
+            with self.subTest(seat=seat):
+                attack, = self.observe("master", seat, source)
+                self.assertEqual(attack["hand_slot"], 1)
+                self.assertLess(attack["target_grid"][0], 9)
+                self.assertEqual(self.observe("master", seat, advance), [{"kind": "wait"}])
+
     def test_master_can_pull_a_balloon_with_a_ground_building(self):
         for seat in (0, 1):
             source = visible(seat, elixir=6.)
