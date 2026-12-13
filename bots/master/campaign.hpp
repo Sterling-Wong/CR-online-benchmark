@@ -795,6 +795,26 @@ struct Campaign {
         return next.index;
     }
 
+    // On a quiet board prefer taking the first exchange under our own
+    // towers. Release the initiative as soon as waiting would leak, the
+    // opponent spends, or surviving defenders reach the bridge.
+    bool invite(const Evaluation& bid) const {
+        const auto& a = micro.options[bid.index];
+        if (!a.card || micro.finish || micro.screen || bid.open.won || micro.waiting.won ||
+            micro.waiting.loss[1] || micro.waiting.exposed || left <= 20. ||
+            race.bank + race.clock.earn(1.25) >= 10. || ledger.upper < 4. ||
+            race.bank >= ledger.upper + 2.)
+            return false;
+        for (const auto& u : micro.initial) {
+            if (u.tower || u.hp <= 0.) continue;
+            if (!u.own && (!u.building || u.p.y <= 20.)) return false;
+            if (u.own && !u.building && u.p.y >= 9. && u.hp >= 350.) return false;
+        }
+        if (a.card->kind == Kind::spell && !s1::remote(a.card->id)) return false;
+        if (runner(*a.card) && race.threat && funded(a,hand())) return false;
+        return true;
+    }
+
     // Wait for the ability to answer the next attack. A payment on an
     // empty lane is different from joining a surviving push or forcing
     // an immediate defense. Only count durable allies that can engage.
@@ -830,7 +850,7 @@ struct Campaign {
         const auto primary = choose(bids);
         const auto selected = secure(bids,primary);
         const auto choice = std::ranges::find(bids, selected, &Evaluation::index);
-        if (choice != bids.end() && rebuild(*choice)) {
+        if (choice != bids.end() && (invite(*choice) || rebuild(*choice))) {
             mission = {};
             return cr::wait();
         }

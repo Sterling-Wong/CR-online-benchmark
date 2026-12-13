@@ -311,6 +311,11 @@ cr::Action decide(const cr::Observation& obs) {
     spend.index = 0;
     tempo.race.bank = 4.;
     assert(rebuild.rebuild(spend));
+    tempo.race.bank = 6.;
+    assert(rebuild.invite(spend));
+    tempo.race.bank = 9.8;
+    assert(!rebuild.invite(spend));
+    tempo.race.bank = 4.;
     tempo.waiting.loss[1] = 500.;
     assert(!rebuild.rebuild(spend));
     tempo.waiting.loss[1] = 0.;
