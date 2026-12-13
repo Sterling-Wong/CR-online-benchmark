@@ -30,6 +30,19 @@ cr::Action decide(const cr::Observation& obs) {
     assert(value(400., 0., .5, 6., 6.) == 200.);
     assert(value(5000., 0., .5, 6., 6.) == 300.);
     assert(value(200., 500., .5, 6., 6.) == 200.);
+    // A building outside the runner's sight must not divert it.
+    // At the edge of vision include both bodies' radii.
+    for (bool own : {false, true}) {
+        const auto p = [own](double y) { return contact::Point{3.5, own ? y : 32. - y}; };
+        contact::Field targets;
+        auto& tower = targets.emplace_back(contact::Piece{p(25.5), 4858., 4858., 0., !own, true});
+        tower.tower = true;
+        targets.push_back(contact::body(&Cannon.stats, p(19.5), 1316., 1316., 3., !own, true));
+        auto hog = contact::body(&HogRider.stats, p(6.5), 2711., 2711., 4., own, false);
+        assert(contact::choose(hog, targets, 0.) == 0);
+        hog.p = p(9.5);
+        assert(contact::choose(hog, targets, 0.) == 1);
+    }
     // A new building can pull by geometry, but cannot explain motion
     // that happened before its first appearance.
     auto bridge = [&](bool visible_before, int x, int gap) {

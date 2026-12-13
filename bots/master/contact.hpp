@@ -1332,8 +1332,11 @@ inline int choose(Piece& a, const Field& f, double now) {
         if (!a.accepts(b, now))
             continue;
         double d = a.p.gap2(b.p), r = a.reach(b);
-        const double sight = a.sight;
-        if ((d > r * r && (!a.speed || (!b.building && d > sight * sight))) || d < a.blind * a.blind)
+        // Only crown towers are fallback targets beyond sight. Local
+        // target selection includes both collision radii (CRForge
+        // CandidateSelector.java @ 81c05ce30c02180c3a03234ce6f77a3ea40e15cd).
+        const double sight = a.sight + a.size + b.size;
+        if ((d > r * r && (!a.speed || (!b.tower && d > sight * sight))) || d < a.blind * a.blind)
             continue;
         if (!a.air && (a.p.y - 16.) * (b.p.y - 16.) < 0 && (a.p.x - 9.) * (b.p.x - 9.) < 0)
             d += 18.;
