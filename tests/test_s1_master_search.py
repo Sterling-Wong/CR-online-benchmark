@@ -434,6 +434,19 @@ void check_exchange(const cr::Observation& obs) {
         position.push_back(lone);
         const auto early = contact::project(position,obs,20);
         assert(early.early_material == 3.);
+        auto hand = obs;
+        for (auto& player : hand.players)
+            player.hand = {Knight.id};
+        assert(!plans::Search::split_push(hand,position));
+        for (auto& player : hand.players)
+            if (player.owner == hand.owner) player.hand.push_back(Golem.id);
+        assert(plans::Search::split_push(hand,position));
+        auto march = position;
+        march[0].spawn = contact::Spawn::halves;
+        assert(plans::Search::split_push(obs,march));
+        march[0].own = false;
+        for (auto& player : hand.players) player.hand = {Knight.id};
+        assert(!plans::Search::split_push(hand,march));
         position[0].own = false;
         assert(contact::project(position,obs,20).early_material == -3.);
         contact::Result result;
@@ -457,14 +470,6 @@ void check_exchange(const cr::Observation& obs) {
         result.survivors[1] = 3.;
         assert(score(result,3.) == 0.);
         result.loss[1] = 1500.;
-        const auto blend = [&](double bank) {
-            return contact::utility(result,3.,true) + plans::Search::exchange_timing(result,3.,bank,3.);
-        };
-        const double empty = blend(0.);
-        assert(empty < blend(1.5) && blend(1.5) < blend(3.));
-        result.early[1] = result.loss[1];
-        assert(std::abs(empty-blend(0.)) < .001);
-        assert(blend(0.) == blend(3.));
         result.destroyed[1] = 1;
         assert(score(result,3.) == 0.);
     }
@@ -598,17 +603,6 @@ void check_responses(const cr::Observation& obs) {
         assert(fork.flank_loss(keep,1)+350. < fork.flank_loss(spent,1));
         fork.race.bank = 3.;
         assert(fork.flank_loss(keep,1) >= 350.);
-        const beam::Reply hog{&HogRider,{14.5,17.5}};
-        const auto pull = beam::response_to(lane,nullptr,hog,4.);
-        assert(pull && pull->card->id == Cannon.id);
-        assert(!beam::response_to(lane,nullptr,hog,4.,pull->card));
-        defense.effective_cost = 4.;
-        defense.visible_card_id = defense.effective_card_id = MiniPekka.id;
-        view.placements[1] = defense;
-        view.hand_slots[1] = true;
-        assert(!beam::response_to(lane,nullptr,hog,3.,pull->card));
-        const auto backup = beam::response_to(lane,nullptr,hog,4.,pull->card);
-        assert(backup && backup->card->id == MiniPekka.id);
     }
 }
 

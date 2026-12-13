@@ -190,14 +190,25 @@ struct Search {
             return 0.;
         const double material = r.survivors[1] - r.survivors[0];
         const double late = r.loss[0] - r.early[0] - (r.loss[1] - r.early[1]);
-        const double uncovered = next_defense(r,1,ours);
         const double change = 175. * (r.early_material-material) - late +
-                              next_defense(r,0,theirs) - uncovered;
-        // Utility also discounts late incoming hits for a possible
-        // deployment. Do not keep that credit if we cannot buy it.
-        return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.)
-               - contact::delayed_cover_credit * uncovered;
+                              next_defense(r,0,theirs) - next_defense(r,1,ours);
+        return std::clamp(income/10.,.12,.40) * std::clamp(change,-2400.,2400.);
     }
+
+    // A ground tank that splits at the bridge may still be walking
+    // when the four-second snapshot is taken. Compare every line on
+    // the full exchange while it is available or marching.
+    static bool split_push(const cr::Observation& view, const Field& field) {
+        for (auto id : view.own_player().hand)
+            if (id == Golem.id || id == ElixirGolem.id) return true;
+        for (const auto& u : field)
+            if (u.own && u.hp > 0. && (u.spawn == contact::Spawn::golemites ||
+                u.spawn == contact::Spawn::halves || u.spawn == contact::Spawn::blobs))
+                return true;
+        return false;
+    }
+
+    bool short_exchange = obs.pending_actions.empty() && !split_push(obs,initial);
 
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
@@ -213,7 +224,7 @@ struct Search {
         double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
         // A queued pair compares two issue times for the same card. A
         // fixed checkpoint can straddle their arrivals and bias that race.
-        if (obs.pending_actions.empty()) {
+        if (short_exchange) {
             const double refill = race.clock.earn(4.);
             const double ours = race.bank + refill - cost + r.elixir_earned(true,4.);
             const double theirs = ledger.estimate() + refill - foe + r.elixir_earned(false,4.);
@@ -605,31 +616,23 @@ struct Search {
         const s1::Candidate first{root.action, root.card, root.stats, {root.p.x, root.p.y}, 0., root.cost};
         const s1::beam::Reply rush{incoming.card, {incoming.p.x, incoming.p.y}};
         const double reveal = lead + 1.25;
-        const double budget = race.bank - root.cost + race.clock.earn(reveal+1.);
-        // DPS per elixir can put a fragile swarm ahead of a pull.
-        // If it still concedes a large hit, try one independent answer
-        // before vetoing the first move. Each line pays just one guard.
-        const Card* tried = nullptr;
-        double best = -1.e9;
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            const auto reply = s1::beam::response_to(board,root.card ? &first : nullptr,rush,budget,tried);
-            if (!reply) break;
-            const double when = std::max(reveal,race.clock.ready(root.cost+reply->cost-race.bank));
-            auto covered = line;
-            const Point p{reply->point.x,reply->point.y};
-            if (reply->card->kind == Kind::spell)
-                covered.cast(reply->card,reply->stats,p,when);
-            else
-                contact::deploy(covered,*reply->card,*reply->stats,p,reply->cost,true,when);
-            ++work;
-            const auto saved = contact::project(covered,obs,horizon);
-            if (damage) *damage = std::min(*damage,breach_loss(saved));
-            lost &= saved.won < 0;
-            best = std::max(best,value(saved,root.cost+reply->cost,incoming.cost));
-            if ((saved.won >= 0 && saved.loss[1] < 400.) || expired()) break;
-            tried = reply->card;
-        }
-        return best;
+        const auto reply = s1::beam::response_to(board, root.card ? &first : nullptr, rush,
+                                                  race.bank - root.cost + race.clock.earn(reveal+1.));
+        if (!reply)
+            return -1.e9;
+        const double when = std::max(reveal, race.clock.ready(root.cost + reply->cost - race.bank));
+        auto covered = line;
+        const Point p{reply->point.x, reply->point.y};
+        if (reply->card->kind == Kind::spell)
+            covered.cast(reply->card,reply->stats,p,when);
+        else
+            contact::deploy(covered,*reply->card,*reply->stats, p, reply->cost, true, when);
+        ++work;
+        const auto saved = contact::project(covered, obs, horizon);
+        if (damage)
+            *damage = std::min(*damage,breach_loss(saved));
+        lost &= saved.won < 0;
+        return value(saved, root.cost+reply->cost, incoming.cost);
     }
 
     Point launch(const Card& card, int side) const {

@@ -366,8 +366,6 @@ std::optional<Intercept> intercept(const Field& f, const Result& r, const Memory
 
 // A win that depends on several uninterrupted seconds is still a race.
 // Price non-decisive damage by how close it gets us to the next crown.
-inline constexpr double delayed_cover_credit = .22;
-
 inline double utility(const Result& r, double enemy_budget, bool challenged = false) {
     if (r.won) {
         const double time = std::max(0., r.end - 2.);
@@ -384,7 +382,7 @@ inline double utility(const Result& r, double enemy_budget, bool challenged = fa
     // A later deployment can still interrupt the remaining attacks.
     return focus + crowns + r.crown_swing + r.king_cover - .55 * r.exposed + r.progress[0] - r.progress[1] -
            (1. - confidence) * (r.loss[0] - r.early[0]) +
-           delayed_cover_credit * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
+           .22 * (r.loss[1] - r.early[1]) + 175. * (r.survivors[1] - r.survivors[0]) +
            60. * (r.pressure[1] - r.pressure[0]) +
            185. * (r.elixir_earned(true) - r.elixir_earned(false));
 }
