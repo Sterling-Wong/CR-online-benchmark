@@ -103,17 +103,9 @@ struct Search {
         }
     }
 
-    // Elixir that will be replenished before the next exchange is
-    // cheaper to commit. Apply the same rate to both players, and to
-    // retained troops and death rewards, without discounting tower HP.
-    static double scarcity(const Timeline& clock) {
-        return 1. / std::sqrt(clock.earn(2.8));
-    }
-    double rate_value = scarcity(race.clock);
-
     double price(double cost) const {
         const double overflow = std::max(0., race.bank + race.clock.earn(2.) - 10.);
-        return rate_value * (235. * cost - 265. * std::min(overflow, cost));
+        return 235. * cost - 265. * std::min(overflow, cost);
     }
 
     // A crown advantage is secure only while our weakest remaining
@@ -134,8 +126,7 @@ struct Search {
 
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
-        const double payment = rate_value * 200. * foe - price(cost);
-        if (r.won || finish) return utility + payment;
+        if (r.won || finish) return utility + 200. * foe - price(cost);
         // When the next crown decides the game, only the damage that
         // advances the closest tower counts in full. Recompute the
         // minimum after each forecast so switching lanes can still pay.
@@ -144,8 +135,7 @@ struct Search {
         };
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
-        double result = utility + focus * (race_gain(0) - race_gain(1)) + payment
-                      + (rate_value - 1.) * contact::material(r);
+        double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
         if (obs.phase == "normal" && crown_lead) {
             const int next = crown_lead + r.destroyed[0] - r.destroyed[1];
             const double gain = lead_value(next,r.live[1],r.live[0])
@@ -597,12 +587,20 @@ struct Search {
         std::optional<double> blocked;
         for (int slot = -1; slot < cr::hand_size; ++slot) {
             if (slot == detail::slot_of(a) || expired()) continue;
-            const Card* spell = slot < 0 ? race.preview : find(obs.own_player().hand[slot]);
+            const Card* spell = race.preview;
+            double fee_after_draw = spell ? spell->base_cost : 0.;
+            if (slot >= 0) {
+                const auto& mask = obs.placements[slot];
+                if (!mask || mask->visible_card_id == Mirror.id) continue;
+                spell = find(mask->effective_card_id.value_or(mask->visible_card_id.value_or(0)));
+                if (!spell) continue;
+                fee_after_draw = mask->effective_cost.value_or(spell->base_cost);
+            }
             if (!spell || spell->kind != Kind::spell || s1::remote(spell->id) ||
                 (!spell->ranked_crown_damage && spell->id != Freeze.id) ||
                 (guard->card->stats.flying.value_or(false) && !spell->stats.targets_air.value_or(false)))
                 continue;
-            const double cost = a.cost + spell->base_cost;
+            const double cost = a.cost + fee_after_draw;
             const double at = std::max({1.25,guard->delay+1.25,race.clock.ready(cost-race.bank)});
             if (at > 4.5 || at+1.25 >= e.open.end ||
                 race.bank + race.clock.earn(at+1.5) < cost + std::min(2.,reserve))
@@ -716,11 +714,7 @@ struct Search {
     // For a committed attack compare the same purchase at nearby cells.
     // Let the same opponent answer each deployment. A baited tower can
     // cover more distant landing cells, particularly behind the target.
-    struct Landing {
-        cr::Action action;
-        double gain = 0.;
-    };
-    Landing approach(const Evaluation& chosen) const {
+    cr::Action approach(const Evaluation& chosen) const {
         const auto& root = options[chosen.index];
         const int slot = detail::slot_of(root);
         if (slot < 0 || finish || screen || chosen.losing_race || chosen.open.won < 0 ||
@@ -729,15 +723,15 @@ struct Search {
             (root.intent != Intent::remote && root.intent != Intent::rush &&
              root.intent != Intent::pocket && root.intent != Intent::siege &&
              root.intent != Intent::support))
-            return {root.action};
+            return root.action;
         const int side = detail::lane(root.p);
         const bool direct = s1::remote(root.card->id);
         const bool locked = direct && tanking(initial,side);
-        if (root.card->id == Graveyard.id && !locked) return {root.action};
+        if (root.card->id == Graveyard.id && !locked) return root.action;
         auto probe = *this;
         probe.stop += std::chrono::milliseconds(2);
         probe.work = 0;
-        if (probe.expired()) return {root.action};
+        if (probe.expired()) return root.action;
         auto score = [&](const Option& a, const Field& line, const Result& r) {
             Evaluation e;
             e.open = r;
@@ -747,8 +741,7 @@ struct Search {
         };
         auto base = initial;
         add(base,root);
-        const double original = score(root,base,chosen.open);
-        double best = original + 180.;
+        double best = score(root,base,chosen.open) + 180.;
         cr::Action action = root.action;
         constexpr std::array<cr::Cell,16> moves{{{1,0},{-1,0},{0,1},{0,-1},
             {1,1},{-1,1},{1,-1},{-1,-1},{2,0},{-2,0},{0,-2},{0,2},
@@ -774,12 +767,12 @@ struct Search {
                 action = trial.action;
             }
         }
-        return {action,same(action,root.action) ? 0. : best-original};
+        return action;
     }
 
     cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
         const auto& root = options[chosen.index];
-        if (waiting.loss[1] < 250.) return approach(chosen).action;
+        if (waiting.loss[1] < 250.) return approach(chosen);
         if (finish || screen || chosen.open.won > 0 ||
             chosen.losing_race || initial.size() > 30 || root.intent == Intent::ability ||
             (root.card && (s1::remote(root.card->id) || root.p.y > 16.)))
@@ -898,7 +891,7 @@ struct Search {
                     lines[i].follow = std::max(lines[i].follow, continuation(lines[i], lines[j]));
         }
         if (!finish && !screen && !waiting.won && waiting.loss[1] < 250. &&
-            !waiting.exposed && obs.own_player().hand.size() == cr::hand_size) {
+            !waiting.exposed) {
             auto replies = *this;
             replies.work = 0;
             for (int i = 0; i < shortlist && replies.work < 16 && !replies.expired(); ++i)

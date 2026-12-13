@@ -845,38 +845,6 @@ struct Campaign {
         return ledger.estimate() >= 3. && (!runner(*a.card) || liquid < 2.75);
     }
 
-    // A coarse landing can lose to waiting before its adjacent cells
-    // are ever tested. Preserve saving plans and imminent defense. Do
-    // not inherit a projected second purchase at a different location.
-    static double launch_value(const Evaluation& bid, double gain) {
-        return bid.score - bid.follow + gain;
-    }
-
-    cr::Action challenge_wait(const std::vector<Evaluation>& bids, double wait_score) const {
-        if (mission.phase != Phase::free || micro.finish || micro.screen ||
-            micro.waiting.won || micro.waiting.loss[1] || micro.waiting.exposed ||
-            (race.bank < 7. && ledger.estimate() >= 3.) || race.bank < 3. ||
-            (race.threat && race.their_order <= 2.5))
-            return cr::wait();
-        double best = wait_score + 250.;
-        cr::Action action = cr::wait();
-        int checked = 0;
-        for (const auto& bid : bids) {
-            if (++checked > 7) break;
-            const auto& a = micro.options[bid.index];
-            if (!a.card || a.p.y < 12. || invite(bid) || rebuild(bid) ||
-                bid.score < wait_score - 1200. || bid.losing_race)
-                continue;
-            const auto landing = micro.approach(bid);
-            const auto value = launch_value(bid,landing.gain);
-            if (landing.gain > 0. && value > best) {
-                best = value;
-                action = landing.action;
-            }
-        }
-        return action;
-    }
-
     cr::Action decide() {
         auto bids = micro.analyze();
         const auto primary = choose(bids);
@@ -886,8 +854,6 @@ struct Campaign {
             mission = {};
             return cr::wait();
         }
-        if (!selected && !primary && choice != bids.end())
-            return challenge_wait(bids,choice->score);
         const auto& original = micro.options[selected].action;
         const auto action = choice == bids.end() ? original : micro.refine(*choice, bids);
         if (selected != primary || !same(original,action))

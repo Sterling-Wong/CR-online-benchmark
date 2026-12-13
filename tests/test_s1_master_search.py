@@ -22,36 +22,6 @@ using namespace s1;
 void init(int) {}
 
 cr::Action decide(const cr::Observation& obs) {
-    // A different landing may invalidate the original follow-up.
-    plans::Evaluation coarse{};
-    coarse.score = 1100.;
-    coarse.follow = 750.;
-    assert(plans::Campaign::launch_value(coarse,300.) == 650.);
-    for (bool own : {false,true}) {
-        contact::Field recruits, army, goblins;
-        contact::deploy(recruits,RoyalRecruits,RoyalRecruits.stats,{9.,10.},7.,own,0.);
-        assert(recruits.size() == 6);
-        assert(std::abs(recruits[0].p.x - recruits[5].p.x) == 14.);
-        assert(recruits[0].p.y + recruits[1].p.y == 20.);
-        assert(recruits[0].ready == 2. && recruits[5].ready == 2.5);
-        contact::deploy(army,SkeletonArmy,SkeletonArmy.stats,{9.,10.},3.,own,0.);
-        assert(army.size() == 15 && army[14].ready == 2.);
-        assert(army[2].p.gap2({9.,10.}) > 6.);
-        contact::deploy(goblins,Goblins,Goblins.stats,{9.,10.},2.,own,.25);
-        assert(std::abs(goblins[3].ready - 2.85) < 1.e-6);
-        contact::Field gang;
-        contact::deploy(gang,GoblinGang,GoblinGang.stats,{9.,10.},3.,own,0.);
-        assert(gang.size() == 6);
-        for (int i=0; i<3; ++i) assert((gang[i].p.y > gang[i+3].p.y) == own);
-    }
-    const auto scarcity = plans::Search::scarcity;
-    assert(scarcity({0.}) == 1.);
-    assert(scarcity({119.}) < 1. && scarcity({119.}) > scarcity({120.}));
-    assert(scarcity({120.}) > scarcity({240.}) && scarcity({240.}) > .5);
-    contact::Result assets{};
-    assets.survivors[0] = 2.;
-    assets.rewards.push_back({1.,2.,true});
-    assert(contact::material(assets) == 20.);
     const auto recovered = plans::Search::recovered;
     assert(recovered(2000.,1200.,1250.) == 0.);
     assert(recovered(2000.,1200.,1700.) == 175.);

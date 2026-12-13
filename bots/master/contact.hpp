@@ -1575,39 +1575,6 @@ struct Result {
     }
 };
 
-// CardPlacement and Formation at 81c05ce, 16.635.8 SummonRadius,
-// SummonWidth and SummonDeployDelay. Mirror the formation into our
-// coordinates. Snapping around occupied cells remains approximate.
-inline Point formation(cr::Id id, Point p, int count, int i, bool own) {
-    if (count == 1) return p;
-    const double direction = own ? 1. : -1.;
-    if (id == RoyalRecruits.id || id == RoyalHogs.id) {
-        const bool wide = id == RoyalRecruits.id;
-        p.x += direction * (wide ? 14. : 3.5) * (.5 - double(i)/(count-1));
-        if (wide) p.y += direction * (i%2 ? -.25 : .25);
-    } else {
-        const double radius =
-            id == SkeletonDragons.id ? 1.5 :
-            id == GoblinGang.id || id == MiniSparkys.id ? 1. :
-            id == SpearGoblins.id || id == SkeletonWarriors.id ? .8 :
-            id == Bats.id || id == Wallbreakers.id ? .75 :
-            id == Barbarians.id || id == Goblins.id || id == AngryBarbarians.id ? .7 :
-            id == MinionHorde.id ? .6 : .5;
-        // The two interleaved groups in a gang use the primary count.
-        const int primary = id == GoblinGang.id ? 3 : count;
-        constexpr double degree = 3.141592653589793 / 180.;
-        const int shift = count == 2 ? 90 : count == 4 ? 45 :
-                          count == 3 || count == 5 ? 180 : 0;
-        double theta = degree * (shift + 360*i/count + (id == Bats.id ? 45 : 0));
-        double distance = count < 3 ? radius : radius * .577 / std::sin(degree * (90/primary));
-        if (count >= 8) distance *= (3*i%7)/6.;
-        if (id == GoblinGang.id) theta = degree * (240 - 60*i);
-        p.x -= distance * std::sin(theta);
-        p.y -= direction * distance * std::cos(theta);
-    }
-    return {std::clamp(p.x,.25,17.75),std::clamp(p.y,.25,31.75)};
-}
-
 inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double cost, bool own, double start) {
     const auto id = card.id;
     if (id == GoblinBarrel.id) {
@@ -1638,7 +1605,11 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
     const int count = gang ? 6 : rascals ? 3 : std::clamp(stats.count.value_or(1), 1, 15);
     const double hp = stats.ranked_hitpoints.value_or(400);
     for (int i = 0; i < count; ++i) {
-        Point q = rascals ? p : formation(id,p,count,i,own);
+        Point q = p;
+        if (count > 1) {
+            q.x += (i % 3 - std::min(2, count - 1) * .5) * .75;
+            q.y += (i / 3) * .65 * (own ? -1 : 1);
+        }
         auto a = body(&stats, q, hp, hp, cost / count, own, card.kind == Kind::building);
         if (gang && i >= 3)
             a = body(&SpearGoblins.stats, q, 212., 212., cost / count, own, false);
@@ -1660,11 +1631,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             shield(a, 384.);
         if (id == SkeletonWarriors.id)
             shield(a, 409.);
-        // A waiting unit is visible but cannot engage until its own
-        // deployment interval has elapsed.
-        const double stagger = id == Goblins.id ? .2 :
-            id == Skeletons.id || id == SkeletonArmy.id || rascals ? 0. : .1;
-        a.arrival = start + 1. + i*stagger;
+        a.arrival = start + 1.;
         if (a.healer)
             f.healing.push_back({a.p, a.arrival, own, 80, int(f.size())});
         a.ready = a.arrival + ((id == Xbow.id || id == Mortar.id) ? 3.5 : id == Golem.id ? 3. : 1.);
