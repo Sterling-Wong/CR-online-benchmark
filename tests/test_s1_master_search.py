@@ -958,6 +958,21 @@ cr::Action decide(const cr::Observation& obs) {
         hold.loss[1] = 100.;
         assert(!plans::detail::can_advance(hold));
     }
+    {
+        Ledger spells;
+        spells.seen[Earthquake.id] = 1;
+        spells.plays = 4;
+        plans::Search push{exposed,bare,spells,field,pass,plans::Timer::now(),{},{}};
+        const plans::Option pull{cr::wait(),&Cannon,&Cannon.stats,{6.5,9.5},3.,plans::Intent::guard,0.};
+        assert(!push.disruption(pull).card);
+        spells.plays++;
+        const auto answer = push.disruption(pull);
+        assert(answer.card && answer.card->id == Earthquake.id && answer.delay >= 1.25);
+        assert(answer.at.gap2(pull.p) <= 9.);
+        spells.upper = spells.lower = 0.;
+        push.race.clock.elapsed = 20.;
+        assert(!push.disruption(pull).card);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());

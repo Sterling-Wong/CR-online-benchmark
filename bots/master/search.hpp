@@ -218,6 +218,38 @@ struct Search {
         return s1::initiative::Reply{c,p,when};
     }
 
+    // The attacker can remove a newly revealed blocker instead of
+    // buying another troop. Only test a known spell in rotation and
+    // allow the full order delay before paying for it.
+    s1::initiative::Reply disruption(const Option& a) const {
+        s1::initiative::Reply best;
+        if (!a.card || a.card->kind == Kind::spell || a.p.y > 15.5 ||
+            a.stats->buildings_only.value_or(false) || s1::remote(a.card->id)) return best;
+        const auto* tower = board.lanes[detail::lane(a.p)].own;
+        if (!tower || !tower->position) return best;
+        const auto t = s1::position(obs,*tower->position);
+        const bool building = a.card->kind == Kind::building;
+        for (const auto& [id,last] : ledger.seen) {
+            const auto* c = find(id);
+            if (!c || c->kind != Kind::spell || ledger.plays-last < 4 || s1::remote(id) ||
+                expert::rolling(id) || (a.stats->flying.value_or(false) && !c->stats.targets_air.value_or(false)))
+                continue;
+            const double at = std::max(1.25,race.clock.ready(c->base_cost-ledger.estimate()));
+            if (at > 2.75) continue;
+            const double hit = s1::unit_damage(*c,s1::spell_damage(*c,c->stats),building);
+            const double share = hit/std::max(1,a.stats->ranked_hitpoints.value_or(1000));
+            if (share < .55) continue;
+            const double radius = c->stats.spell_radius.value_or(2000)*.001;
+            const Point mid{std::floor(.5*(a.p.x+t.x))+.5,std::floor(.5*(a.p.y+t.y))+.5};
+            const bool both = mid.gap2(a.p)<=radius*radius && mid.gap2({t.x,t.y})<=(radius+.8)*(radius+.8);
+            const double score = (std::min(1.,share)*a.cost + (both ? c->ranked_crown_damage/220. : 0.))
+                               / (c->base_cost+at);
+            if (score > best.priority)
+                best = {c,both ? mid : a.p,at,score};
+        }
+        return best;
+    }
+
     // Waiting and committing face the same price of breaking through
     // a single defender, an alternative guard, or a funded second card.
     double defend(const Option& a, const Field& line, Evaluation& e) {
@@ -295,6 +327,13 @@ struct Search {
                 const double repeat = test(*block);
                 if (repeat < defended)
                     defended = .5 * (defended + repeat);
+            }
+        }
+        if (waiting.loss[1] >= r.loss[1]+300. && !expired()) {
+            const auto spell = disruption(a);
+            if (spell.card) {
+                const double price = test(spell);
+                defended = std::min(defended,price);
             }
         }
         // Recent reaction speed controls the discount on an open line.
@@ -860,7 +899,18 @@ struct Search {
             add(line,a,.25);
             const auto late = contact::project(line,obs,horizon);
             const double now = defense_cost(r);
-            return price(a.cost) + now - backline(a,r) + .4 * std::max(0.,defense_cost(late) - now);
+            double risk = .4 * std::max(0.,defense_cost(late) - now);
+            if (waiting.loss[1] >= r.loss[1]+300. && Timer::now() < until) {
+                const auto spell = disruption(a);
+                if (spell.card) {
+                    auto hit = initial;
+                    add(hit,a);
+                    spell.add(hit);
+                    const double loss = defense_cost(contact::project(hit,obs,horizon));
+                    risk = std::max(risk,.6*(loss-now-200.*spell.card->base_cost));
+                }
+            }
+            return price(a.cost) + now - backline(a,r) + risk;
         };
         if (Timer::now() >= until) return root.action;
         double best = cost(root,chosen.open) - 160.;
