@@ -105,6 +105,11 @@ cr::Action decide(const cr::Observation& obs) {
             frame.push_back({{6.5,12.},7000.,0.,false,true,true});
         assert(pool.aim(0,{},path) < 0);
     }
+    const auto lead_value = plans::Search::lead_value;
+    assert(lead_value(0,3000.,3000.) == 0.);
+    assert(lead_value(1,2000.,4000.) == -lead_value(-1,4000.,2000.));
+    assert(lead_value(1,2000.,4000.) > lead_value(1,200.,4000.));
+    assert(lead_value(0,3800.,200.) < lead_value(1,200.,3000.));
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;

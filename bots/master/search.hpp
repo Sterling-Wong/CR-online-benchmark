@@ -108,6 +108,22 @@ struct Search {
         return 235. * cost - 265. * std::min(overflow, cost);
     }
 
+    // A crown advantage is secure only while our weakest remaining
+    // tower can withstand chip damage. A tower trade reopens the race
+    // on the live towers. A fallen tower must not stay the objective.
+    static double lead_value(int lead, double own, double their) {
+        if (lead > 0) return 2100. + .45 * std::min(own,4000.);
+        if (lead < 0) return -2100. - .45 * std::min(their,4000.);
+        return .45 * std::clamp(own-their,-3500.,3500.);
+    }
+
+    int crown_lead = [&] {
+        int lead = 0;
+        for (const auto& p : obs.players)
+            lead += p.owner == obs.owner ? p.crowns : -p.crowns;
+        return lead;
+    }();
+
     double value(const Result& r, double cost, double foe = 0.) const {
         const double utility = contact::utility(r, ledger.estimate(), true);
         if (r.won || finish) return utility + 200. * foe - price(cost);
@@ -119,7 +135,16 @@ struct Search {
         };
         const double focus = obs.phase == "overtime" ? .85 :
             .55 * std::clamp((75000 - obs.remaining_ms.value_or(180000)) / 60000., 0., 1.);
-        return utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
+        double result = utility + focus * (race_gain(0) - race_gain(1)) + 200. * foe - price(cost);
+        if (obs.phase == "normal" && crown_lead) {
+            const int next = crown_lead + r.destroyed[0] - r.destroyed[1];
+            const double gain = lead_value(next,r.live[1],r.live[0])
+                              - lead_value(crown_lead,r.low[1],r.low[0]);
+            // Replace part of the static crown bonus. Keep the existing
+            // clock premium for a crown just before regulation ends.
+            result += gain - 1100. * (next - crown_lead);
+        }
+        return result;
     }
 
     // When both first responses have been seen, check if the second
