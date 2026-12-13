@@ -35,6 +35,17 @@ inline bool remote(cr::Id id) {
 }
 inline bool siege(cr::Id id) { return id == Mortar.id || id == Xbow.id; }
 
+// Forecast a future draw from our own revealed cycle counter. A
+// known form never makes the preview available as a first play.
+inline const Stats* draw_stats(const cr::Player& player, const Card* next) {
+    if (!next) return nullptr;
+    for (const auto& e : player.evolutions)
+        if (e.card_id == next->id && e.ready.value_or(false))
+            if (const auto* evolved = find_stats(next->id,1))
+                return evolved;
+    return &next->stats;
+}
+
 // Only completed, publicly visible exchanges contribute to the prior.
 // Repeated pushes in one lane must not count a single defense twice.
 struct Reactions {

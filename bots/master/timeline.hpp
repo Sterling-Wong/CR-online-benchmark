@@ -44,6 +44,10 @@ struct Race {
     double their_order = 100.;
     const Card* preview = nullptr;
 
+    const Stats* preview_stats() const {
+        return s1::draw_stats(obs.own_player(),preview);
+    }
+
     // Expensive bridge attacks can still land within the short
     // forecast. Test travel after deployment, before sampling cover.
     static bool can_reach(const Card& c, double issue) {

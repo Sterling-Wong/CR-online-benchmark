@@ -753,7 +753,7 @@ struct Search {
         const double delay = std::max(1.25,race.clock.ready(root.cost+card->base_cost-race.bank));
         if (delay > 2.5 || delay + 1.5 >= e.open.end)
             return 0.;
-        const double saving = delayed_cover(root,e.open,card,card->stats,card->base_cost,delay);
+        const double saving = delayed_cover(root,e.open,card,*race.preview_stats(),card->base_cost,delay);
         return .65 * std::min(saving,3000.);
     }
 
@@ -835,8 +835,9 @@ struct Search {
             }
             aim = {std::floor(aim.x)+.5,std::floor(aim.y)+.5};
             auto after = f;
-            const int form = slot >= 0 ? obs.placements[slot]->form_code.value_or(0) : 0;
-            after.cast(spell,find_stats(spell->id,form),aim,at);
+            const auto* stats = slot >= 0 ? find_stats(spell->id,obs.placements[slot]->form_code.value_or(0))
+                                         : race.preview_stats();
+            after.cast(spell,stats,aim,at);
             ++work;
             const auto r = contact::project(after,obs,horizon);
             if (r.won < 0 || r.loss[1] > e.open.loss[1]) continue;
@@ -878,7 +879,7 @@ struct Search {
                 const auto p = s1::position(obs,*tower->position);
                 aim = {p.x,p.y};
             }
-            const Option attack{cr::wait(),next,&next->stats,aim,fee,
+            const Option attack{cr::wait(),next,race.preview_stats(),aim,fee,
                                 direct ? Intent::remote : Intent::rush,0.};
             auto line = initial;
             add(line,a);

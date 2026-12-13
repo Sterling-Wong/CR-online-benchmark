@@ -1333,6 +1333,25 @@ cr::Action decide(const cr::Observation& obs) {
     history.seen[Knight.id] = 1;
     history.seen[Cannon.id] = 2;
     history.plays = 5;
+    {
+        auto next = obs;
+        for (auto& player : next.players) {
+            player.next_card = GoblinBarrel.id;
+            cr::Evolution evo{};
+            evo.card_id = GoblinBarrel.id;
+            evo.ready = player.owner != next.owner;
+            player.evolutions = {evo};
+        }
+        const auto* plain = find_stats(GoblinBarrel.id,0);
+        const auto* evolved = find_stats(GoblinBarrel.id,1);
+        assert(evolved && plain && evolved != plain);
+        assert(plans::Race(next,history).preview_stats() == plain);
+        for (auto& player : next.players)
+            if (player.owner == next.owner) player.evolutions[0].ready = true;
+        assert(plans::Race(next,history).preview_stats() == evolved);
+        for (auto& player : next.players) player.next_card.reset();
+        assert(!plans::Race(next,history).preview_stats());
+    }
     const plans::Race start{obs, history};
     const auto known = Rotation::theirs(start);
     assert(known.contains(backup) && !known.contains(pull_card));

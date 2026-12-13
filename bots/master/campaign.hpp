@@ -166,7 +166,7 @@ struct Campaign {
         }
         const auto* c = race.preview;
         if (c && c->id != Mirror.id)
-            result[4] = {c, &c->stats, double(c->base_cost), -1};
+            result[4] = {c, race.preview_stats(), double(c->base_cost), -1};
         return result;
     }
 
