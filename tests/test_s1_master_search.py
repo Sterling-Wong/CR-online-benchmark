@@ -1167,6 +1167,21 @@ cr::Action decide(const cr::Observation& obs) {
         duel.remaining_ms = 7000;
         assert(guard.exposed_finish(leak) == 0.);
     }
+    {
+        Ledger known;
+        known.seen[Arrows.id] = 1;
+        known.plays = 4;
+        plans::Search watch{exposed,bare,known,field,pass,plans::Timer::time_point::max(),{},{}};
+        const plans::Option screen{cr::wait(),&Skeletons,&Skeletons.stats,
+                                   {3.5,9.5},1.,plans::Intent::guard,0.};
+        assert(!watch.removal(screen).card);
+        ++known.plays;
+        const auto hit = watch.removal(screen);
+        assert(hit.card == find(Arrows.id) && hit.at.y == 9.5 && hit.delay == 1.25);
+        assert(!watch.removal({cr::wait(),&Knight,&Knight.stats,{3.5,9.5},3.,plans::Intent::guard,0.}).card);
+        known.lower = known.upper = 0.;
+        assert(!watch.removal(screen).card);
+    }
     auto capacity = test;
     assert(capacity.refine_until() == plans::Timer::time_point::max());
     const auto started = plans::Timer::now();
