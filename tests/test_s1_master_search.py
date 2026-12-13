@@ -664,6 +664,18 @@ cr::Action decide(const cr::Observation& obs) {
     bare.hand_slots = {};
     const Board exposed(bare);
     const auto field = contact::observe(bare, {});
+    // A long-range attacker can threaten from the river despite
+    // its high price. Neither an uncycled card nor a slow tank can.
+    Ledger heavy;
+    heavy.plays = 5;
+    heavy.seen[RoyalGiant.id] = 2;
+    assert(!plans::Race(bare,heavy).threat);
+    heavy.plays = 6;
+    assert(plans::Race(bare,heavy).threat == find(RoyalGiant.id));
+    heavy.lower = heavy.upper = 0.;
+    assert(!plans::Race(bare,heavy).threat);
+    assert(!plans::Race::can_reach(Golem,0.));
+    assert(plans::Race::can_reach(GoblinGiant,0.));
     Ledger runner;
     runner.plays = 5;
     runner.seen[HogRider.id] = 1;

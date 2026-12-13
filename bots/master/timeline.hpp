@@ -44,14 +44,26 @@ struct Race {
     double their_order = 100.;
     const Card* preview = nullptr;
 
+    // Expensive bridge attacks can still land within the short
+    // forecast. Test travel after deployment, before sampling cover.
+    static bool can_reach(const Card& c, double issue) {
+        if (c.base_cost <= 5) return true;
+        const auto& s = c.stats;
+        const double speed = .02 * s.move_speed.value_or(0);
+        const double gap = 11. - 1. - contact::radius(s.unit) - .001*s.range.value_or(0);
+        return speed > 0. && issue + 2. + std::max(0.,gap)/speed <= 9.6;
+    }
+
     Race(const cr::Observation& o, const s1::Ledger& m) : obs(o), ledger(m),
         clock{.001 * o.elapsed_ms.value_or(o.tick * 50)}, bank(o.effective_elixir.value_or(0.)),
         preview(find(o.own_player().next_card.value_or(0))) {
         for (auto [id, at] : m.seen) {
             const auto* c = find(id);
-            if (!c || !runner(*c) || c->base_cost > 5 || m.plays - at < 4)
+            if (!c || !runner(*c) || m.plays - at < 4)
                 continue;
             double time = clock.ready(c->base_cost - m.upper);
+            if (!can_reach(*c,time))
+                continue;
             if (!threat || time < their_order || (time == their_order && c->base_cost > threat->base_cost)) {
                 threat = c;
                 their_order = time;
