@@ -595,52 +595,6 @@ struct Campaign {
         return result;
     }
 
-    // Slow building seekers can still be walking when the short
-    // forecast ends. Compare a bridge start, the local choice and
-    // passing through the same 16 seconds, including the first defense.
-    static bool slow_entry(const Option& a) {
-        return a.card && a.card->kind == Kind::troop && a.cost >= 4. &&
-               a.stats->buildings_only.value_or(false) && a.stats->move_speed.value_or(90) <= 60 &&
-               a.p.y >= 13. && a.p.y <= 15.5 && !s1::remote(a.card->id);
-    }
-
-    int press(const std::vector<Evaluation>& bids) {
-        if (micro.waiting.loss[1] || micro.waiting.exposed || left <= 16. ||
-            race.bank < 6. || micro.initial.size() > 18 || lead > 0) return -1;
-        const auto& local = micro.options[bids.front().index];
-        if (slow_entry(local)) return -1;
-        std::optional<Estimate> hold, base;
-        int winner = -1;
-        double edge = 250.;
-        std::array<std::array<bool,2>,cr::hand_size> tried{};
-        for (const auto& bid : bids) {
-            if (work >= 18 || Timer::now() >= micro.stop) break;
-            const auto& a = micro.options[bid.index];
-            const int slot = detail::slot_of(a);
-            const int lane = detail::lane(a.p);
-            if (slot < 0 || !slow_entry(a) || tried[slot][lane] || bid.losing_race ||
-                bid.open.loss[1] || bid.open.exposed || bid.open.won < 0 ||
-                race.bank - a.cost + race.clock.earn(1.5) < std::min(3.,ledger.estimate()))
-                continue;
-            tried[slot][lane] = true;
-            if (!hold) {
-                hold = test({}, {}, 80);
-                if (hold->fatal || hold->loss >= 300.) return -1;
-                base = local.card ? test(order(local), {}, 80) : *hold;
-            }
-            const auto buy = test(order(a), {}, 80);
-            if (Timer::now() >= micro.stop || buy.fatal || buy.loss > hold->loss + 100. ||
-                buy.open.loss[0] < hold->open.loss[0]+650. ||
-                buy.floor_damage < hold->floor_damage + 250.) continue;
-            const double gain = buy.contested - std::max(base->contested,hold->contested);
-            if (gain > edge) {
-                winner = bid.index;
-                edge = gain;
-            }
-        }
-        return winner;
-    }
-
     int choose(const std::vector<Evaluation>& bids) {
         const int branch = exchange(bids,stage());
         if (branch >= 0) {
@@ -665,9 +619,6 @@ struct Campaign {
         if (race.bank < 2. || Timer::now() >= micro.stop)
             return best.index;
         const auto cards = hand();
-        if (const int attack = press(bids); attack >= 0)
-            return attack;
-        work = 0;
         int continuing = regroup(bids, cards);
         if (continuing >= 0)
             return continuing;

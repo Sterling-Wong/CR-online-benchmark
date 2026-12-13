@@ -58,6 +58,11 @@ cr::Action decide(const cr::Observation& obs) {
     vulnerable.loss[0] = 1600.;
     vulnerable.early[0] = 400.;
     vulnerable.first[0] = 5.;
+    const auto guard_chance = plans::Search::opening_guard;
+    assert(guard_chance(.2, 0., 1.5) == .2);
+    assert(guard_chance(.2, 4., 5.) == .2);
+    assert(guard_chance(.2, 0., 5.) == .65);
+    assert(guard_chance(.5, 1., 4.) > .5 && guard_chance(.5, 1., 4.) < .65);
     const auto risk = plans::Search::open_risk;
     assert(risk(vulnerable,5.,0.) == 120.);
     vulnerable.priority = 1400.;
@@ -898,81 +903,6 @@ cr::Action decide(const cr::Observation& obs) {
         {cr::wait(), nullptr, nullptr, {}, 0., plans::Intent::wait, 0.}
     };
     plans::Search test{exposed, bare, runner, field, pass, plans::Timer::time_point::max(), {}, {}};
-    {
-        auto home = obs;
-        home.phase = "normal";
-        const Board state(home);
-        Ledger cash;
-        cash.upper = cash.lower = 2.;
-        plans::Search branch{state,home,cash,field,pass,plans::Timer::now(),{},{}};
-        branch.race.bank = 7.;
-        branch.crown_lead = 0;
-        const plans::Option hog{cr::wait(),&HogRider,&HogRider.stats,{3.5,14.5},4.,plans::Intent::rush,0.};
-        branch.waiting.flank_damage[1] = 750.;
-        auto two = branch.waiting;
-        two.flank_damage[0] = 1000.;
-        assert(branch.fork(hog,two)>300.);
-        cash.upper = cash.lower = 9.;
-        assert(branch.fork(hog,two)==0.);
-        cash.upper = cash.lower = 2.;
-        two.flank_damage[1] = 0.;
-        assert(branch.fork(hog,two)==0.);
-    }
-    {
-        plans::Option rear{cr::wait(),&Musketeer,&Musketeer.stats,{6.5,6.5},4.,plans::Intent::guard,0.};
-        contact::Result safe;
-        const auto credit = plans::Search::backline;
-        assert(credit(rear,safe) > 0.);
-        safe.loss[1] = 400.;
-        assert(credit(rear,safe) == 0.);
-        safe.loss[1] = 0.;
-        rear.p.y = 14.5;
-        assert(credit(rear,safe) == 0.);
-        rear.p.y = 6.5;
-        rear.stats = &Knight.stats;
-        assert(credit(rear,safe) == 0.);
-    }
-    {
-        plans::Option attack{cr::play(0,3,obs.own_row(14)),&Giant,&Giant.stats,
-                              {3.5,14.5},5.,plans::Intent::rush,0.};
-        const auto probe = plans::Campaign::slow_entry;
-        assert(probe(attack));
-        attack.p.y = 5.5;
-        assert(!probe(attack));
-        attack.p.y = 14.5;
-        attack.card = &HogRider;
-        attack.stats = &HogRider.stats;
-        assert(!probe(attack));
-        auto line = field;
-        contact::deploy(line,Giant,Giant.stats,{3.5,14.5},5.,true,0.);
-        const auto near = contact::project(line,bare,48);
-        const auto far = contact::project(line,bare,80);
-        assert(far.loss[0] > near.loss[0]);
-    }
-    {
-        contact::Result hold;
-        assert(plans::detail::can_advance(hold));
-        hold.exposed = 400.;
-        assert(!plans::detail::can_advance(hold));
-        hold.exposed = 0.;
-        hold.loss[1] = 100.;
-        assert(!plans::detail::can_advance(hold));
-    }
-    {
-        Ledger spells;
-        spells.seen[Earthquake.id] = 1;
-        spells.plays = 4;
-        plans::Search push{exposed,bare,spells,field,pass,plans::Timer::now(),{},{}};
-        const plans::Option pull{cr::wait(),&Cannon,&Cannon.stats,{6.5,9.5},3.,plans::Intent::guard,0.};
-        assert(!push.disruption(pull).card);
-        spells.plays++;
-        const auto answer = push.disruption(pull);
-        assert(answer.card && answer.card->id == Earthquake.id && answer.delay >= 1.25);
-        assert(answer.at.gap2(pull.p) <= 9.);
-        spells.upper = spells.lower = 0.;
-        push.race.clock.elapsed = 20.;
-        assert(!push.disruption(pull).card);
-    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());

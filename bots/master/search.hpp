@@ -186,6 +186,14 @@ struct Search {
         return std::min(open, blocked + (1. - confidence) * plausible);
     }
 
+    // Before observing two exchanges, use the attacker's travel time.
+    // Even an unknown hand can mount a defense if elixir is available
+    // well before contact. Leave fast first hits at the ordinary prior.
+    static double opening_guard(double prior, double funded, double first) {
+        const double slack = std::clamp((first - funded - 2.) / 2., 0., 1.);
+        return std::lerp(prior, std::max(prior, .65), slack);
+    }
+
     // A late sequence of hits is exposed to a future block even
     // when the two sampled defenders miss. Cap only the unanswered
     // line. A simulated successful defense already removes that damage.
@@ -216,38 +224,6 @@ struct Search {
                 return u.building && u.hp > 0. && p.gap2(u.p)<2.25;
             })) return {};
         return s1::initiative::Reply{c,p,when};
-    }
-
-    // The attacker can remove a newly revealed blocker instead of
-    // buying another troop. Only test a known spell in rotation and
-    // allow the full order delay before paying for it.
-    s1::initiative::Reply disruption(const Option& a) const {
-        s1::initiative::Reply best;
-        if (!a.card || a.card->kind == Kind::spell || a.p.y > 15.5 ||
-            a.stats->buildings_only.value_or(false) || s1::remote(a.card->id)) return best;
-        const auto* tower = board.lanes[detail::lane(a.p)].own;
-        if (!tower || !tower->position) return best;
-        const auto t = s1::position(obs,*tower->position);
-        const bool building = a.card->kind == Kind::building;
-        for (const auto& [id,last] : ledger.seen) {
-            const auto* c = find(id);
-            if (!c || c->kind != Kind::spell || ledger.plays-last < 4 || s1::remote(id) ||
-                expert::rolling(id) || (a.stats->flying.value_or(false) && !c->stats.targets_air.value_or(false)))
-                continue;
-            const double at = std::max(1.25,race.clock.ready(c->base_cost-ledger.estimate()));
-            if (at > 2.75) continue;
-            const double hit = s1::unit_damage(*c,s1::spell_damage(*c,c->stats),building);
-            const double share = hit/std::max(1,a.stats->ranked_hitpoints.value_or(1000));
-            if (share < .55) continue;
-            const double radius = c->stats.spell_radius.value_or(2000)*.001;
-            const Point mid{std::floor(.5*(a.p.x+t.x))+.5,std::floor(.5*(a.p.y+t.y))+.5};
-            const bool both = mid.gap2(a.p)<=radius*radius && mid.gap2({t.x,t.y})<=(radius+.8)*(radius+.8);
-            const double score = (std::min(1.,share)*a.cost + (both ? c->ranked_crown_damage/220. : 0.))
-                               / (c->base_cost+at);
-            if (score > best.priority)
-                best = {c,both ? mid : a.p,at,score};
-        }
-        return best;
     }
 
     // Waiting and committing face the same price of breaking through
@@ -329,17 +305,12 @@ struct Search {
                     defended = .5 * (defended + repeat);
             }
         }
-        if (waiting.loss[1] >= r.loss[1]+300. && !expired()) {
-            const auto spell = disruption(a);
-            if (spell.card) {
-                const double price = test(spell);
-                defended = std::min(defended,price);
-            }
-        }
         // Recent reaction speed controls the discount on an open line.
+        const bool early = ledger.seen.size() < 4 && !reinforcing(r.objective.x >= 9.);
+        const double funding_time = informed || early ? race.clock.ready(3.-ledger.estimate()) : r.end;
+        const double prior = .2 + .45 * std::min(1., ledger.seen.size() / 8.);
         const double confidence = informed ? .5 + .4 * ledger.reactions.quick() :
-                                  .2 + .45 * std::min(1., ledger.seen.size() / 8.);
-        const double funding_time = informed ? race.clock.ready(3.-ledger.estimate()) : r.end;
+            early && r.priority > 0. ? opening_guard(prior, funding_time, r.first[0]) : prior;
         const double open = free - open_risk(r,ledger.estimate(),funding_time);
         return std::min(open, attack_value(free, defended, r.won > 0 || known ? .9 : confidence,
                                           reinforcing(r.objective.x >= 9.) ? ledger.estimate() : 0., r.first[0]));
@@ -359,31 +330,6 @@ struct Search {
         return std::min(500.,.4*damage) * (4-since)/4.;
     }
 
-    // Two separate pushes can demand two different answers. Count
-    // only fresh pressure across the river, with a real second threat
-    // left after the defender has paid to stop one of them.
-    double fork(const Option& a, const Result& r) const {
-        if (a.p.y < 12.5 || (!runner(*a.card) && !s1::siege(a.card->id)) ||
-            waiting.loss[1] || waiting.exposed || r.loss[1] || r.exposed || r.won || waiting.won ||
-            race.bank-a.cost < 2. || crown_lead || obs.phase == "overtime") return 0.;
-        const int side = detail::lane(a.p);
-        const double fresh = r.flank_damage[side] - waiting.flank_damage[side];
-        const double retained = std::min(waiting.flank_damage[1-side],r.flank_damage[1-side]);
-        if (fresh < 350. || retained < 350.) return 0.;
-        const double funds = ledger.estimate()+race.clock.earn(2.5);
-        return std::min(650.,.65*std::min(fresh,retained)) * std::clamp((7.-funds)/3.,0.,1.);
-    }
-
-    // A ranged guard alongside the tower can cover both approaches.
-    // Use depth only to break close exchanges that already hold.
-    static double backline(const Option& a, const Result& r) {
-        if (!a.card || a.card->kind != Kind::troop || a.cost < 3. || a.cost > 4. ||
-            a.stats->range.value_or(0) < 4000 || a.stats->buildings_only.value_or(false) ||
-            a.p.y >= 12. || r.loss[1] > 150. || r.exposed || r.won) return 0.;
-        const double depth = std::clamp(1.-std::abs(a.p.y-6.5)/3.,0.,1.);
-        return 215.*depth;
-    }
-
     double intent(const Option& a, const Result& r) const {
         double extra = 0.;
         if (finish && same(*finish, a.action))
@@ -394,7 +340,7 @@ struct Search {
             extra += std::clamp(180. * a.priority,-450., 1150.);
         if (!a.card)
             return extra;
-        extra += backline(a,r) + rotation_window(a,r) + fork(a,r);
+        extra += rotation_window(a,r);
         const auto* threat = board.lanes[a.p.x >= 9.].threat;
         if (race.threat && race.their_order <= 1. && obs.phase == "overtime" &&
             a.cost >= 5. && a.p.y < 8. && !r.won) {
@@ -899,18 +845,7 @@ struct Search {
             add(line,a,.25);
             const auto late = contact::project(line,obs,horizon);
             const double now = defense_cost(r);
-            double risk = .4 * std::max(0.,defense_cost(late) - now);
-            if (waiting.loss[1] >= r.loss[1]+300. && Timer::now() < until) {
-                const auto spell = disruption(a);
-                if (spell.card) {
-                    auto hit = initial;
-                    add(hit,a);
-                    spell.add(hit);
-                    const double loss = defense_cost(contact::project(hit,obs,horizon));
-                    risk = std::max(risk,.6*(loss-now-200.*spell.card->base_cost));
-                }
-            }
-            return price(a.cost) + now - backline(a,r) + risk;
+            return price(a.cost) + now + .4 * std::max(0.,defense_cost(late) - now);
         };
         if (Timer::now() >= until) return root.action;
         double best = cost(root,chosen.open) - 160.;
@@ -948,7 +883,7 @@ struct Search {
                     r.loss[1] > chosen.open.loss[1] || r.loss[0]+200. < chosen.open.loss[0] ||
                     (slot != detail::slot_of(root) && r.loss[1]+300. > chosen.open.loss[1] &&
                      !cheaper_cover(a,root,r,chosen.open)) ||
-                    defense_cost(r)+price(a.cost)-backline(a,r) >= best || Timer::now() >= until)
+                    defense_cost(r)+price(a.cost) >= best || Timer::now() >= until)
                     continue;
                 const double score = cost(a,r);
                 if (score < best) {

@@ -306,9 +306,6 @@ public:
             if (card->kind != Kind::troop)
                 continue;
             near(slot, {x, 14.5}, 1.6, .3 + .3 * flank.support);
-            if (costs[slot] >= 3. && costs[slot] <= 4. && variants[slot]->range.value_or(0) >= 4000 &&
-                !variants[slot]->buildings_only.value_or(false))
-                near(slot, {side ? 11.5 : 6.5, 6.5}, 1.6, 1.4, flank.threat != nullptr);
             if (costs[slot] <= 3.)
                 near(slot, {x, 5.5}, 2., .2 - .2 * costs[slot]);
             if (opens(board, side)) {
@@ -362,13 +359,6 @@ private:
         near(slot, aim, radius, priority, defensive, [](s1::Position) { return true; });
     }
 };
-
-// A nearly defeated attacker should not suppress the bridge endpoints
-// just as our surviving defender becomes an escort. Check the waiting
-// line before allowing these extra options into a contested position.
-inline bool can_advance(const contact::Result& r) {
-    return !r.won && !r.loss[1] && !r.exposed && !r.destroyed[1];
-}
 
 }  // namespace detail
 
@@ -508,12 +498,8 @@ inline std::vector<Option> propose(const s1::Board& board, const std::vector<s1:
             return slot_of(e.option) == slot ? e.option.priority : unavailable;
         }));
     }
-    if (!block && !finish && pool.elixir >= 4. &&
-        (std::ranges::none_of(board.lanes, [](const auto& lane) { return lane.threat; }) ||
-         (field.size() <= 20 && result.size() < limit &&
-          std::ranges::any_of(field, [](const auto& u) {
-              return u.own && !u.building && u.p.y >= 9. && u.hp >= 350.;
-          }) && can_advance(contact::project(field,board.obs,48))))) {
+    if (!block && !finish && pool.elixir >= 5. &&
+        std::ranges::none_of(board.lanes, [](const auto& lane) { return lane.threat; })) {
         for (int side : {board.focus,1-board.focus})
             for (bool outer : {true,false})
                 for (int slot = 0; slot < cr::hand_size && result.size() < limit; ++slot)

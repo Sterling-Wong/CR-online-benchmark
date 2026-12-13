@@ -1728,7 +1728,7 @@ inline int choose(Piece& a, const Field& f, double now) {
 
 struct Result {
     Point objective{};
-    double priority = 0., progress[2]{}, flank_damage[2]{};
+    double priority = 0., progress[2]{};
     double follow = 0.;
     Point approach{};
     double exposed = 0.;
@@ -2543,7 +2543,6 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
         if (a.tower) {
             // A guard can interrupt troops, not damage from a direct cast.
             if (!a.own && a.tower_damage > a.spell_damage + .01) {
-                if (!a.king) out.flank_damage[a.p.x >= 9.] += a.tower_damage - a.spell_damage;
                 double score = a.tower_damage - a.spell_damage + (a.hp <= 0. ? 5000. : 0.);
                 if (score > out.priority) {
                     out.priority = score;
