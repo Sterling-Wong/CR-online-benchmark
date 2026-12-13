@@ -231,6 +231,30 @@ cr::Action decide(const cr::Observation& obs) {
         ledger.update(frame);
         assert(std::abs(ledger.estimate() - (3.5 + 4. * step)) < 1e-6);
     }
+    {
+        auto view = obs;
+        cr::Entity tank{};
+        tank.owner = obs.owner;
+        tank.name = "Giant";
+        tank.entity_kind = "character";
+        tank.entity_id = 70;
+        tank.hitpoints = tank.max_hitpoints = 4000;
+        tank.position = cr::Point{3500, obs.own_y(20000)};
+        view.entities = {tank};
+        assert(!plans::Search::tanking(contact::observe(view,{}),0));
+        cr::Entity shot{};
+        shot.entity_kind = "projectile";
+        shot.entity_id = 71;
+        shot.name = "TowerPrincessProjectile";
+        shot.owner = 1-obs.owner;
+        shot.position = cr::Point{3500, obs.own_y(23500)};
+        view.entities.push_back(shot);
+        auto locked = contact::observe(view,{});
+        assert(plans::Search::tanking(locked,0));
+        assert(!plans::Search::tanking(locked,1));
+        for (auto& u : locked) if (u.own && !u.tower) u.hp = 100.;
+        assert(!plans::Search::tanking(locked,0));
+    }
     // Early hits, exhausted defenders and a small exchange keep their
     // original expectation. A speculative late crown has a bounded upside.
     const auto value = plans::Search::attack_value;

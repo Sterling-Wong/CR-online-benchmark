@@ -607,9 +607,81 @@ struct Search {
                r.survivors[0] <= original.survivors[0] + .5;
     }
 
+    static bool tanking(const Field& field,int side) {
+        for (const auto& t : field) {
+            if (!t.tower || t.king || t.own || !t.in_range || detail::lane(t.p) != side ||
+                t.destination < 0 || t.destination >= int(field.size()))
+                continue;
+            const auto& ally = field[t.destination];
+            if (ally.own && !ally.building && ally.hp >= 350. && detail::lane(ally.p) == side)
+                return true;
+        }
+        return false;
+    }
+
+    // For a committed attack compare the same purchase at nearby cells.
+    // Let the same opponent answer each deployment. A baited tower can
+    // cover more distant landing cells, particularly behind the target.
+    cr::Action approach(const Evaluation& chosen) const {
+        const auto& root = options[chosen.index];
+        const int slot = detail::slot_of(root);
+        if (slot < 0 || finish || screen || chosen.losing_race || chosen.open.won < 0 ||
+            waiting.destroyed[1] || waiting.exposed > 0. || initial.size() > 26 ||
+            chosen.open.loss[1] > waiting.loss[1] || root.p.y < 12. ||
+            (root.intent != Intent::remote && root.intent != Intent::rush &&
+             root.intent != Intent::pocket && root.intent != Intent::siege &&
+             root.intent != Intent::support))
+            return root.action;
+        const int side = detail::lane(root.p);
+        const bool direct = s1::remote(root.card->id);
+        const bool locked = direct && tanking(initial,side);
+        if (root.card->id == Graveyard.id && !locked) return root.action;
+        auto probe = *this;
+        probe.stop += std::chrono::milliseconds(2);
+        probe.work = 0;
+        if (probe.expired()) return root.action;
+        auto score = [&](const Option& a, const Field& line, const Result& r) {
+            Evaluation e;
+            e.open = r;
+            e.future = .3 * race.progress(a,r);
+            const auto price = probe.defend(a,line,e);
+            return price + e.future;
+        };
+        auto base = initial;
+        add(base,root);
+        double best = score(root,base,chosen.open) + 180.;
+        cr::Action action = root.action;
+        constexpr std::array<cr::Cell,16> moves{{{1,0},{-1,0},{0,1},{0,-1},
+            {1,1},{-1,1},{1,-1},{-1,-1},{2,0},{-2,0},{0,-2},{0,2},
+            {2,1},{-2,1},{1,2},{-1,2}}};
+        for (auto [dx,dy] : moves) {
+            if (probe.expired()) break;
+            if (direct && !locked && std::abs(dx)+std::abs(dy)>2) continue;
+            int x = int(root.p.x)+dx, y = int(root.p.y)+dy;
+            if (x<0 || x>=cr::columns || y<0 || y>=cr::rows || (x>=9)!=side ||
+                !obs.is_legal_cell(slot,x,obs.own_row(y))) continue;
+            auto trial = root;
+            trial.action = cr::play(slot,x,obs.own_row(y));
+            trial.p = {x+.5,y+.5};
+            auto f = initial;
+            add(f,trial);
+            const auto r = contact::project(f,obs,horizon);
+            if (r.won < chosen.open.won || r.destroyed[1] > chosen.open.destroyed[1] ||
+                r.destroyed[0] < chosen.open.destroyed[0] || r.loss[1] > chosen.open.loss[1] ||
+                r.loss[0]+100. < chosen.open.loss[0] || r.exposed > chosen.open.exposed+100.) continue;
+            const double gain = score(trial,f,r);
+            if (!probe.expired() && gain > best) {
+                best = gain;
+                action = trial.action;
+            }
+        }
+        return action;
+    }
+
     cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
         const auto& root = options[chosen.index];
-        if (finish || screen || waiting.loss[1] < 250. || chosen.open.won > 0 ||
+        if (waiting.loss[1] < 250.) return approach(chosen);
+        if (finish || screen || chosen.open.won > 0 ||
             chosen.losing_race || initial.size() > 30 || root.intent == Intent::ability ||
             (root.card && (s1::remote(root.card->id) || root.p.y > 16.)))
             return root.action;
