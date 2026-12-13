@@ -360,8 +360,135 @@ void check_exchange(const cr::Observation& obs) {
     assert(lead_value(0,3800.,200.) < lead_value(1,200.,3000.));
 }
 
+void check_responses(const cr::Observation& obs) {
+    auto bare = obs;
+    bare.entities.clear();
+    bare.events.clear();
+    bare.placements = {};
+    bare.hand_slots = {};
+    Ledger runner;
+    runner.plays = 5;
+    runner.seen[HogRider.id] = 1;
+    const std::vector<plans::Option> pass{
+        {cr::wait(),nullptr,nullptr,{},0.,plans::Intent::wait,0.}
+    };
+    {
+        auto view = bare;
+        view.phase = "normal";
+        view.remaining_ms = 100000;
+        view.elapsed_ms = 80000;
+        view.tick = 1600;
+        for (auto& player : view.players)
+            if (player.owner == obs.owner) player.next_card = HogRider.id;
+        for (auto& tower : view.towers)
+            tower.hitpoints = tower.max_hitpoints;
+        const Board lane(view);
+        const auto board = contact::observe(view,{});
+        Ledger guard;
+        guard.lower = guard.upper = 2.;
+        guard.plays = guard.seen[Cannon.id] = 1;
+        guard.defenses.prior[HogRider.id] = {Cannon.id,{7.5,21.5},25};
+        const std::vector<plans::Option> roots{pass[0],{
+            cr::play(0,3,obs.own_row(4)),&Skeletons,&Skeletons.stats,
+            {3.5,4.5},1.,plans::Intent::cycle,0.}};
+        plans::Search draw{lane,view,guard,board,roots,plans::Timer::time_point::max(),{},{}};
+        draw.race.bank = 8.5;
+        draw.reserve = 3.;
+        plans::Evaluation root;
+        root.index = 1;
+        root.exchange = -200.;
+        assert(draw.preview_pressure(root) > 0.);
+        draw.race.bank = 7.;
+        assert(draw.preview_pressure(root) == 0.);
+        draw.race.bank = 8.5;
+        root.open.loss[1] = 100.;
+        assert(draw.preview_pressure(root) == 0.);
+        root.open.loss[1] = 0.;
+        guard.plays += 4;
+        assert(draw.preview_pressure(root) == 0.);
+    }
+    {
+        auto view = bare;
+        view.entities.clear();
+        cr::Entity giant{};
+        giant.owner = 1 - obs.owner;
+        giant.entity_id = 909;
+        giant.entity_kind = "character";
+        giant.name = "Giant";
+        giant.hitpoints = giant.max_hitpoints = 5500;
+        giant.position = cr::Point{3500,obs.own_y(14900)};
+        view.entities.push_back(giant);
+        for (auto& tower : view.towers) tower.hitpoints = tower.max_hitpoints;
+        const Board lane(view);
+        const auto board = contact::observe(view,{});
+        const std::vector<plans::Option> roots{pass[0],{
+            cr::play(0,14,obs.own_row(4)),&Skeletons,&Skeletons.stats,
+            {14.5,4.5},1.,plans::Intent::cycle,0.}};
+        plans::Search draw{lane,view,runner,board,roots,plans::Timer::time_point::max(),{},{}};
+        draw.race.bank = 5.;
+        draw.race.preview = &Cannon;
+        draw.evaluate(0);
+        const auto cycle = draw.evaluate(1);
+        assert(draw.draw_cover(cycle) > 0.);
+        draw.race.bank = 1.;
+        assert(draw.draw_cover(cycle) == 0.);
+        draw.race.bank = 5.;
+        draw.race.preview = nullptr;
+        assert(draw.draw_cover(cycle) == 0.);
+    }
+    {
+        auto view = bare;
+        view.phase = "normal";
+        view.remaining_ms = 17500;
+        for (auto& player : view.players)
+            player.crowns = player.owner == obs.owner ? 0 : 1;
+        for (auto& tower : view.towers) {
+            tower.hitpoints = tower.max_hitpoints;
+            if (tower.owner != obs.owner && tower.tower_kind == "princess_left") tower.hitpoints = 450;
+        }
+        const Board lane(view);
+        const auto board = contact::observe(view,{});
+        const std::vector<plans::Option> roots{pass[0],{
+            cr::play(0,3,obs.own_row(14)),&HogRider,&HogRider.stats,
+            {3.5,14.5},4.,plans::Intent::rush,0.}};
+        Ledger low;
+        low.lower = low.upper = 0.;
+        plans::Search drive{lane,view,low,board,roots,plans::Timer::time_point::max(),{},{}};
+        drive.race.bank = 5.;
+        const std::vector<plans::Evaluation> bids{drive.evaluate(0),drive.evaluate(1)};
+        plans::Mission plan;
+        plans::Campaign chase(drive,plan);
+        assert(chase.chase(bids,0) == 1);
+        chase.lead = 0;
+        assert(chase.chase(bids,0) == 0);
+        chase.lead = -1;
+        drive.waiting.destroyed[1] = 1;
+        assert(chase.chase(bids,0) == 0);
+    }
+    {
+        auto view = bare;
+        for (auto& player : view.players)
+            if (player.owner == obs.owner) player.next_card.reset();
+        view.effective_elixir = 6.;
+        cr::Placement defense{};
+        defense.effective_cost = 3.;
+        defense.visible_card_id = defense.effective_card_id = Cannon.id;
+        view.placements[0] = defense;
+        view.hand_slots[0] = true;
+        const Board lane(view);
+        const auto board = contact::observe(view,{});
+        plans::Search fork{lane,view,runner,board,pass,plans::Timer::time_point::max(),{},{}};
+        plans::Option keep{cr::play(1,3,obs.own_row(11)),&Knight,&Knight.stats,{3.5,11.5},3.,plans::Intent::guard,0.};
+        plans::Option spent{cr::play(0,3,obs.own_row(11)),&Cannon,&Cannon.stats,{3.5,11.5},3.,plans::Intent::guard,0.};
+        assert(fork.flank_loss(keep,1)+350. < fork.flank_loss(spent,1));
+        fork.race.bank = 3.;
+        assert(fork.flank_loss(keep,1) >= 350.);
+    }
+}
+
 cr::Action decide(const cr::Observation& obs) {
     check_exchange(obs);
+    check_responses(obs);
     return cr::wait();
 }
 '''
@@ -898,99 +1025,6 @@ cr::Action decide(const cr::Observation& obs) {
         --leak.nearest[1];
         duel.remaining_ms = 7000;
         assert(guard.exposed_finish(leak) == 0.);
-    }
-    {
-        auto view = bare;
-        view.phase = "normal";
-        view.remaining_ms = 100000;
-        view.elapsed_ms = 80000;
-        view.tick = 1600;
-        for (auto& player : view.players)
-            if (player.owner == obs.owner) player.next_card = HogRider.id;
-        for (auto& tower : view.towers)
-            tower.hitpoints = tower.max_hitpoints;
-        const Board lane(view);
-        const auto board = contact::observe(view,{});
-        Ledger guard;
-        guard.lower = guard.upper = 2.;
-        guard.plays = guard.seen[Cannon.id] = 1;
-        guard.defenses.prior[HogRider.id] = {Cannon.id,{7.5,21.5},25};
-        const std::vector<plans::Option> roots{pass[0],{
-            cr::play(0,3,obs.own_row(4)),&Skeletons,&Skeletons.stats,
-            {3.5,4.5},1.,plans::Intent::cycle,0.}};
-        plans::Search draw{lane,view,guard,board,roots,plans::Timer::time_point::max(),{},{}};
-        draw.race.bank = 8.5;
-        draw.reserve = 3.;
-        plans::Evaluation root;
-        root.index = 1;
-        root.exchange = -200.;
-        assert(draw.preview_pressure(root) > 0.);
-        draw.race.bank = 7.;
-        assert(draw.preview_pressure(root) == 0.);
-        draw.race.bank = 8.5;
-        root.open.loss[1] = 100.;
-        assert(draw.preview_pressure(root) == 0.);
-        root.open.loss[1] = 0.;
-        guard.plays += 4;
-        assert(draw.preview_pressure(root) == 0.);
-    }
-    {
-        auto view = bare;
-        view.entities.clear();
-        cr::Entity giant{};
-        giant.owner = 1 - obs.owner;
-        giant.entity_id = 909;
-        giant.entity_kind = "character";
-        giant.name = "Giant";
-        giant.hitpoints = giant.max_hitpoints = 5500;
-        giant.position = cr::Point{3500,obs.own_y(14900)};
-        view.entities.push_back(giant);
-        for (auto& tower : view.towers) tower.hitpoints = tower.max_hitpoints;
-        const Board lane(view);
-        const auto board = contact::observe(view,{});
-        const std::vector<plans::Option> roots{pass[0],{
-            cr::play(0,14,obs.own_row(4)),&Skeletons,&Skeletons.stats,
-            {14.5,4.5},1.,plans::Intent::cycle,0.}};
-        plans::Search draw{lane,view,runner,board,roots,plans::Timer::time_point::max(),{},{}};
-        draw.race.bank = 5.;
-        draw.race.preview = &Cannon;
-        draw.evaluate(0);
-        const auto cycle = draw.evaluate(1);
-        assert(draw.draw_cover(cycle) > 0.);
-        draw.race.bank = 1.;
-        assert(draw.draw_cover(cycle) == 0.);
-        draw.race.bank = 5.;
-        draw.race.preview = nullptr;
-        assert(draw.draw_cover(cycle) == 0.);
-    }
-    {
-        auto view = bare;
-        view.phase = "normal";
-        view.remaining_ms = 17500;
-        for (auto& player : view.players)
-            player.crowns = player.owner == obs.owner ? 0 : 1;
-        for (auto& tower : view.towers) {
-            tower.hitpoints = tower.max_hitpoints;
-            if (tower.owner != obs.owner && tower.tower_kind == "princess_left") tower.hitpoints = 450;
-        }
-        const Board lane(view);
-        const auto board = contact::observe(view,{});
-        const std::vector<plans::Option> roots{pass[0],{
-            cr::play(0,3,obs.own_row(14)),&HogRider,&HogRider.stats,
-            {3.5,14.5},4.,plans::Intent::rush,0.}};
-        Ledger low;
-        low.lower = low.upper = 0.;
-        plans::Search drive{lane,view,low,board,roots,plans::Timer::time_point::max(),{},{}};
-        drive.race.bank = 5.;
-        const std::vector<plans::Evaluation> bids{drive.evaluate(0),drive.evaluate(1)};
-        plans::Mission plan;
-        plans::Campaign chase(drive,plan);
-        assert(chase.chase(bids,0) == 1);
-        chase.lead = 0;
-        assert(chase.chase(bids,0) == 0);
-        chase.lead = -1;
-        drive.waiting.destroyed[1] = 1;
-        assert(chase.chase(bids,0) == 0);
     }
     auto capacity = test;
     capacity.work = 104;

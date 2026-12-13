@@ -543,7 +543,7 @@ struct Search {
 
     // Respond after the opponent reveals their lane. The chosen root
     // rotates the hand, so its own slot cannot also be the interceptor.
-    double answer(const Option& root, const Field& line, const Option& incoming, double lead, bool& lost) {
+    double answer(const Option& root, const Field& line, const Option& incoming, double lead, bool& lost, double* damage = nullptr) {
         const s1::Candidate first{root.action, root.card, root.stats, {root.p.x, root.p.y}, 0., root.cost};
         const s1::beam::Reply rush{incoming.card, {incoming.p.x, incoming.p.y}};
         const double reveal = lead + 1.25;
@@ -560,6 +560,8 @@ struct Search {
             contact::deploy(covered,*reply->card,*reply->stats, p, reply->cost, true, when);
         ++work;
         const auto saved = contact::project(covered, obs, horizon);
+        if (damage)
+            *damage = std::min(*damage,breach_loss(saved));
         lost &= saved.won < 0;
         return value(saved, root.cost+reply->cost, incoming.cost);
     }
@@ -1060,6 +1062,70 @@ struct Search {
         return action;
     }
 
+    static double breach_loss(const Result& r) {
+        return r.loss[1] + 2400.*r.destroyed[1] + (r.won < 0 ? 6000. : 0.);
+    }
+
+    // Recheck the actual slot after local placement refinement. A
+    // cheaper interception can use up the only answer to the far lane.
+    double flank_loss(const Option& root, int side) const {
+        const auto& card = *race.threat;
+        const double at = std::max(.25,race.their_order);
+        const auto p = launch(card,side);
+        auto f = initial;
+        add(f,root);
+        contact::deploy(f,card,card.stats,p,card.base_cost,false,at);
+        const auto pushed = contact::project(f,obs,horizon);
+        double loss = breach_loss(pushed);
+        if (loss > 0.) {
+            auto probe = *this;
+            bool lost = pushed.won < 0;
+            const Option attack{cr::wait(),&card,&card.stats,p,double(card.base_cost),Intent::rush,0.};
+            probe.answer(root,f,attack,at,lost,&loss);
+        }
+        return loss;
+    }
+
+    int far_guard(const Option& root, const Result& current, const std::vector<Evaluation>& bids,
+                  Timer::time_point until) const {
+        if (!root.card || !race.threat || race.their_order > 1.5 || current.won ||
+            current.destroyed[1] || Timer::now() >= until) return -1;
+        int side = -1;
+        for (int i : {0,1}) {
+            const auto* u = board.lanes[i].threat;
+            if (!u || u->point.y > 18.5) continue;
+            if (side >= 0) return -1;
+            side = 1-i;
+        }
+        if (side < 0 || !board.lanes[side].own || !board.lanes[side].own->position ||
+            board.lanes[side].own->tower_kind == "king") return -1;
+        const double risk = flank_loss(root,side);
+        if (risk < current.loss[1] + 400.) return -1;
+        double best = .55*risk + .45*current.loss[1] + price(root.cost) - 220.;
+        int selected = -1;
+        std::array<bool,cr::hand_size> tried{};
+        const int spent = detail::slot_of(root);
+        if (spent < 0) return -1;
+        tried[spent] = true;
+        for (const auto& bid : bids) {
+            if (Timer::now() >= until) break;
+            const auto& a = options[bid.index];
+            const int slot = detail::slot_of(a);
+            if (slot < 0 || tried[slot] || bid.losing_race || bid.open.won < 0 ||
+                bid.open.destroyed[1] || bid.open.loss[1] > current.loss[1]+120. ||
+                bid.open.loss[0]+150. < current.loss[0] || a.p.y > 16. ||
+                (a.intent != Intent::guard && a.intent != Intent::spell)) continue;
+            tried[slot] = true;
+            const double harm = flank_loss(a,side);
+            const double cost = .55*harm + .45*bid.open.loss[1] + price(a.cost);
+            if (harm+350. < risk && cost < best) {
+                best = cost;
+                selected = bid.index;
+            }
+        }
+        return selected;
+    }
+
     cr::Action refine(const Evaluation& chosen, const std::vector<Evaluation>& bids) const {
         const auto& root = options[chosen.index];
         if (waiting.loss[1] < 250.) return approach(chosen);
@@ -1123,6 +1189,8 @@ struct Search {
                 }
             }
         }
+        if (const int guard = far_guard(selected,outcome,bids,until); guard >= 0)
+            return options[guard].action;
         const auto lead = tandem(selected,outcome,bids,until);
         if (!same(lead,selected.action)) return lead;
         return time_cover(selected,outcome,until);
