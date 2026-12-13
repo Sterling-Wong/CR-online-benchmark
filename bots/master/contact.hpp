@@ -651,7 +651,7 @@ struct Piece {
     int target = -1, strikes = 0, beam = 0;
     double spear = -1., launch = -1.;
     bool reloading = false, drops_rage = false;
-    bool in_range = false;
+    bool in_range = false, kept = false;
     int pursuit = -1;
     double sight = 5.5;
     Point across{}, recoil{};
@@ -2365,6 +2365,24 @@ inline bool incoming_lethal(const Field& f, int target, double now) {
     return pending >= b.hp;
 }
 
+// RemovalNotice.retargetLoad @ 81c05ce. If a lethal arrow
+// preserved the old lock, the tower can look again immediately.
+// Otherwise one 200 ms forecast step approximates the five-tick wait.
+inline void tower_visit(Piece& a, const Field& f, double now) {
+    if (a.target < 0 || !a.in_range) {
+        a.kept = false;
+        return;
+    }
+    if (f[a.target].hp > 0.) {
+        a.kept = incoming_lethal(f,a.target,now);
+        return;
+    }
+    if (!a.kept && a.next > now)
+        a.ready = std::max(a.ready,now+.2);
+    a.target = -1;
+    a.kept = false;
+}
+
 // Keep an acquired target through its attack. Walking units can still
 // be drawn to a closer defender or a newly arrived building.
 inline int choose(Piece& a, const Field& f, double now) {
@@ -2731,6 +2749,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                     if (overlaps(a.p,2.,u))
                         strike(k, u.tower ? 32. : 135.);
                 }
+            if (a.tower) tower_visit(a,f,now);
             if (a.destination >= 0 && until >= a.flight) {
                 const auto& victim = f[a.destination];
                 if (victim.hp > 0.) {
@@ -2841,6 +2860,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
             if (j < 0) {
+                if (a.tower) a.in_range = false;
                 if (a.ghost != GhostForm::none && !a.ghost_invisible)
                     a.ghost_idle += dt;
                 continue;

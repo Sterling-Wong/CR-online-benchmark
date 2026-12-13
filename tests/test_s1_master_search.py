@@ -713,6 +713,22 @@ cr::Action decide(const cr::Observation& obs) {
         gun.target = 1;
         gun.in_range = true;
         assert(contact::choose(gun,targets,0.) == 1);
+        arrow.in_range = true;
+        arrow.target = 1;
+        arrow.ready = 0.;
+        arrow.next = .8;
+        contact::tower_visit(arrow,targets,0.);
+        assert(arrow.kept);
+        targets[1].hp = 0.;
+        contact::tower_visit(arrow,targets,.2);
+        assert(arrow.target < 0 && arrow.ready == 0.);
+        arrow.target = 1;
+        targets[1].hp = 180.;
+        contact::tower_visit(arrow,targets,0.);
+        assert(!arrow.kept);
+        targets[1].hp = 0.;
+        contact::tower_visit(arrow,targets,.2);
+        assert(arrow.target < 0 && arrow.ready == .4);
     }
     // A new building can pull by geometry, but cannot explain motion
     // that happened before its first appearance.
