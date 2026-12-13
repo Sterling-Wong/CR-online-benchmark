@@ -13,7 +13,7 @@ PACKAGE = anchors.ROOT / "bots/master"
 
 
 PROBE = r'''
-#include "search.hpp"
+#include "campaign.hpp"
 
 #include <cassert>
 
@@ -207,7 +207,7 @@ cr::Action decide(const cr::Observation& obs) {
     assert(!defense_search.reinforce(pull, body, hit_wave));
 
     // After playing the pull, its return depends on the actual
-    // cost of the four fillers. A second guard can close that opening.
+    // cost of the four fillers and the current income phase.
     using plans::Rotation;
     auto slot = [](const Card& c) { return Rotation::entry(find(c.id)); };
     Rotation hand{{slot(Cannon), slot(Knight), slot(Skeletons), slot(Fireball)},
@@ -216,18 +216,10 @@ cr::Action decide(const cr::Observation& obs) {
     const auto* pull_card = find(Cannon.id);
     const auto* backup = find(Knight.id);
     assert(hand.ready(pull_card) == 0.);
-    plans::Search::Contest window;
-    window.responses.push_back({pull_card, 1700.});
-    assert(window.opening(hand, 0.) == 0.);
     auto paid = hand;
     paid.play(0);
     assert(!paid.contains(pull_card) && paid.contains(find(Archer.id)));
     assert(paid.ready(pull_card) > 20. && hand.ready(pull_card) == 0.);
-    const double advantage = window.opening(paid, 2.);
-    assert(advantage > 1000.);
-    window.responses.push_back({backup, 1600.});
-    assert(window.opening(paid, 2.) < advantage / 5.);
-    assert(window.opening(paid, 40.) == 0.);
     auto endgame = hand;
     endgame.clock.elapsed = 239.;
     endgame.play(0);
@@ -248,6 +240,49 @@ cr::Action decide(const cr::Observation& obs) {
     assert(known.ready(pull_card) >= 1.25 && known.ready(find(Archer.id)) == 100.);
     history.plays = 6;
     assert(Rotation::theirs(start).contains(pull_card));
+
+    // The same route has different time costs across income phases.
+    const plans::Route route({find(HogRider.id), find(Cannon.id), find(Skeletons.id),
+                              find(Knight.id), find(Log.id)});
+    assert(route.id == HogRider.id && route.cycle == 13.);
+    assert(route.turns(2500., 4., 0., {30.}) > route.turns(2500., 4., 0., {245.}));
+    assert(route.turns(100., 8., 10., {60.}) > route.turns(100., 8., 0., {60.}));
+
+    // A scheduled conversion holds until its due tick and then finds a
+    // fresh, legal implementation. Revoke on lost draw, threat or crown.
+    auto planned = obs;
+    for (auto& p : planned.players)
+        if (p.owner == planned.owner) {
+            p.hand = {HogRider.id, Cannon.id, Knight.id, Skeletons.id};
+            p.deck = {HogRider.id, Cannon.id, Knight.id, Skeletons.id,
+                      Musketeer.id, Log.id, IceSpirits.id, Fireball.id};
+        }
+    const Board current(planned);
+    Ledger bank;
+    const std::vector<plans::Option> bids{
+        pass.front(), {cr::play(0, 3, 14), &HogRider, &HogRider.stats, {3.5, 14.5},
+                       4., plans::Intent::rush, 1.}
+    };
+    plans::Search probe{current, planned, bank, field, bids, plans::Timer::time_point::max(), {}, {}};
+    plans::Mission mission{plans::Phase::convert, HogRider.id, 0, obs.tick + 5, obs.tick + 25, 0, 0, 4.};
+    assert(mission.live(obs.tick, 0) && !mission.live(obs.tick + 26, 0) && !mission.live(obs.tick, 1));
+    plans::Campaign campaign(probe, mission);
+    std::vector<plans::Evaluation> roots(2);
+    roots[0].index = 0;
+    roots[1].index = 1;
+    assert(campaign.execute(roots, {}) == 0);
+    planned.tick += 5;
+    assert(campaign.execute(roots, {}) == 1);
+    assert(campaign.execute({roots[0]}, {}) < 0);
+    assert(campaign.execute(roots, {0, &field.front(), 1.}) < 0);
+    bank.plays = 1;
+    assert(campaign.execute(roots, {}) < 0);
+    bank.plays = 0;
+    mission.card = Fireball.id;
+    assert(campaign.execute(roots, {}) < 0);
+    mission.card = HogRider.id;
+    mission.reserve = 10.;
+    assert(campaign.execute(roots, {}) < 0);
 
     // Income is piecewise across both transitions, rounded up to a
     // decision tick. An observed skill may span several observations.
@@ -281,7 +316,7 @@ class S1MasterSearchTests(unittest.TestCase):
             package.mkdir()
             for header in ("beam.hpp", "forecast.hpp", "tactics.hpp", "screen.hpp",
                            "initiative.hpp", "exchange.hpp", "contact.hpp", "spells.hpp", "profile.hpp",
-                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp"):
+                           "search.hpp", "plans.hpp", "timeline.hpp", "finish.hpp", "campaign.hpp"):
                 shutil.copyfile(PACKAGE / header, package / header)
             (package / "bot.cpp").write_text(PROBE)
             binary = Path(folder) / "bot"

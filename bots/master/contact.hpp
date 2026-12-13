@@ -1253,6 +1253,7 @@ struct Result {
     double exposed = 0.;
     double loss[2]{}, first[2]{99., 99.}, survivors[2]{}, pressure[2]{};
     int destroyed[2]{};
+    double live[2]{1e4, 1e4};
     double low[2]{1e4, 1e4}, nearest[2]{1e4, 1e4};
     int won = 0;
     double end = 0., crown_swing = 0.;
@@ -1954,6 +1955,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             out.nearest[a.own] = std::min(out.nearest[a.own], std::max(0., a.hp));
             if (a.hp <= 0.)
                 ++out.destroyed[a.own];
+            else
+                out.live[a.own] = std::min(out.live[a.own], a.hp);
         } else if (a.hp > 0 && a.arrival <= out.end) {
             double retained = a.worth * (.25 + .75 * std::min(1., a.hp / a.full));
             out.survivors[a.own] += retained * (a.building ? .42 : 1.);
