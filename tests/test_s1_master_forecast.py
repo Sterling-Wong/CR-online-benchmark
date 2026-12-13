@@ -23,6 +23,50 @@ class S1MasterForecastTests(unittest.TestCase):
         subprocess.run(command, cwd=anchors.ROOT, check=True, timeout=60, capture_output=True)
         cls.binaries = {"master": binary}
 
+    def test_save_blocker_when_visible_fireball_covers_the_runner(self):
+        cells = [(x, y) for x in range(18) for y in range(15)]
+        for seat in (0, 1):
+            for aim in (None, 3500, 14500):
+                with self.subTest(seat=seat, aim=aim):
+                    view = anchors.visible(seat, elixir=4.)
+                    view.update(tick=1705, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                    runner = anchors.unit(seat, False, 30, "HogRider", 3500, 12100, 1050)
+                    spell = anchors.unit(seat, True, 32, "FireballSpell", 7062, 5290, None)
+                    spell["entity_kind"] = "projectile"
+                    if aim:
+                        spell["visible_aim"] = anchors.point(seat, aim, 9500)
+                    view["entities"] = [runner, spell]
+                    anchors.placement(view, seat, 1, 26000000, 3, cells)
+                    action, = anchors.S1CppAnchorTests.observe(self, "master", seat, view)
+                    if aim == 3500:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], 1)
+
+    def test_reconsider_defense_before_the_queued_order_arrives(self):
+        cells = [(x, y) for x in range(18) for y in range(15)]
+        for seat in (0, 1):
+            for delay in (1, 16):
+                with self.subTest(seat=seat, delay=delay):
+                    view = anchors.visible(seat, elixir=3.2)
+                    view.update(tick=1705, phase="normal", events=[])
+                    view["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                    view["entities"] = [anchors.unit(seat, False, 30, "HogRider", 3500, 16400, 2700)]
+                    view["pending_actions"] = [dict(
+                        requested_tick=view["tick"] + delay - 21, expected_execution_tick=view["tick"] + delay,
+                        status="queued", action=dict(owner=seat, kind="play_card", hand_slot=0, card_id=26000021,
+                                                     target_grid=[14, anchors.grid_y(seat, 14)]))]
+                    view["action_mask"]["reasons"]["reserved_elixir"] = 4.
+                    anchors.placement(view, seat, 1, 27000000, 3, cells)
+                    anchors.placement(view, seat, 2, 26000010, 1, cells)
+                    action, = anchors.S1CppAnchorTests.observe(self, "master", seat, view)
+                    if delay == 1:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], 1)
+                        self.assertLess(action["target_grid"][0], 9)
+
     def test_spend_two_spells_when_no_single_play_can_tie_regulation(self):
         for seat in (0, 1):
             first = anchors.visible(seat, elixir=6., enemy_left_hp=320)
