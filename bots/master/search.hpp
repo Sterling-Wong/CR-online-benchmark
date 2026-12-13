@@ -25,7 +25,7 @@ struct Evaluation {
     int index = -1;
     Result open{};
     double score = -1.e9, risk = 0., future = 0., follow = 0.;
-    double exchange = 0.;
+    double exchange = 0., draw = 0.;
     bool losing_race = false;
 };
 
@@ -733,6 +733,58 @@ struct Search {
         return best;
     }
 
+    // The next card can be an affordable attack even when every
+    // affordable root is a defender. Spend to draw it only while a
+    // previously observed counter is still out of rotation.
+    double preview_pressure(const Evaluation& e) {
+        const auto& a = options[e.index];
+        const auto* next = race.preview;
+        if (!a.card || a.card->kind != Kind::troop || a.cost > 2. || a.p.y >= 14. ||
+            s1::remote(a.card->id) || runner(*a.card) || !next || !runner(*next) ||
+            next->base_cost > 4 || e.losing_race || e.open.won || e.open.loss[0] ||
+            e.open.loss[1] || e.open.exposed || expired())
+            return 0.;
+        const auto known = ledger.defenses.prior.find(next->id);
+        if (known == ledger.defenses.prior.end() || !ledger.out_of_cycle(known->second.card))
+            return 0.;
+        const double fee = a.cost + next->base_cost;
+        constexpr double issue = 1.25;
+        const double income = race.clock.earn(issue);
+        const double remainder = std::min(10.,race.bank-a.cost+income)-next->base_cost;
+        if (remainder < std::max(2.5,reserve))
+            return 0.;
+        const auto* guard = find(known->second.card);
+        const double recall = Rotation::theirs(race).ready(guard);
+        double gain = 0.;
+        for (int lane : {board.focus, 1-board.focus}) {
+            const auto* tower = board.lanes[lane].enemy;
+            if (!tower || !tower->position || tower->tower_kind == "king" || expired())
+                continue;
+            const bool direct = s1::remote(next->id);
+            Point aim{s1::lane_x(lane),14.5};
+            if (direct) {
+                const auto p = s1::position(obs,*tower->position);
+                aim = {p.x,p.y};
+            }
+            const Option attack{cr::wait(),next,&next->stats,aim,fee,
+                                direct ? Intent::remote : Intent::rush,0.};
+            auto line = initial;
+            add(line,a);
+            auto follow = attack;
+            follow.cost = next->base_cost;
+            add(line,follow,issue);
+            Evaluation pair;
+            ++work;
+            pair.open = contact::project(line,obs,horizon);
+            if (pair.open.won < 0 || pair.open.loss[1] || pair.open.exposed || pair.open.woke[0] ||
+                pair.open.loss[0] < 300. || pair.open.first[0] > recall + 1.25)
+                continue;
+            const double contested = defend(attack,line,pair);
+            gain = std::max(gain,.75 * (contested - std::max(idle,e.exchange)));
+        }
+        return expired() ? 0. : std::min(600.,gain);
+    }
+
     double continuation(const Evaluation& e, const Evaluation& next) {
         const auto& a = options[e.index];
         const auto& b = options[next.index];
@@ -1019,6 +1071,18 @@ struct Search {
         }
         auto& hold = *std::ranges::find(lines, 0, &Evaluation::index);
         hold.follow = bank_for_defense();
+        if (obs.phase == "normal" && !finish && !screen && !waiting.won && !waiting.loss[0] &&
+            !waiting.loss[1] && !waiting.exposed && initial.size() <= 20 &&
+            obs.remaining_ms.value_or(180000) >= 15000) {
+            std::array<bool,cr::hand_size> offered{};
+            for (int i = 0; i < shortlist && !expired(); ++i) {
+                const int slot = detail::slot_of(options[lines[i].index]);
+                if (slot < 0 || offered[slot])
+                    continue;
+                offered[slot] = true;
+                lines[i].draw = preview_pressure(lines[i]);
+            }
+        }
         // Revisit each distinct way to start. Two nearly identical
         // placements of one card must not consume all second turns.
         std::array<bool, cr::hand_size> tried{};
@@ -1039,7 +1103,7 @@ struct Search {
                 lines[i].follow = std::max(lines[i].follow,replies.punish(lines[i]));
         }
         for (int i = 0; i < shortlist; ++i)
-            lines[i].score += lines[i].follow;
+            lines[i].score += std::max(lines[i].draw,lines[i].follow);
         look_ahead(lines,shortlist);
         std::stable_sort(lines.begin(), lines.begin()+shortlist, order);
         return lines;

@@ -815,7 +815,7 @@ struct Campaign {
     // opponent spends, or surviving defenders reach the bridge.
     bool invite(const Evaluation& bid) const {
         const auto& a = micro.options[bid.index];
-        if (!a.card || micro.finish || micro.screen || bid.open.won || micro.waiting.won ||
+        if (!a.card || bid.draw > 0. || micro.finish || micro.screen || bid.open.won || micro.waiting.won ||
             micro.waiting.loss[1] || micro.waiting.exposed || left <= 20. ||
             race.bank + race.clock.earn(1.25) >= 10. || ledger.upper < 4. ||
             race.bank >= ledger.upper + 2.)

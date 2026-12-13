@@ -1034,6 +1034,41 @@ cr::Action decide(const cr::Observation& obs) {
         duel.remaining_ms = 7000;
         assert(guard.exposed_finish(leak) == 0.);
     }
+    {
+        auto view = bare;
+        view.phase = "normal";
+        view.remaining_ms = 100000;
+        view.elapsed_ms = 80000;
+        view.tick = 1600;
+        for (auto& player : view.players)
+            if (player.owner == obs.owner) player.next_card = HogRider.id;
+        for (auto& tower : view.towers)
+            tower.hitpoints = tower.max_hitpoints;
+        const Board lane(view);
+        const auto board = contact::observe(view,{});
+        Ledger guard;
+        guard.lower = guard.upper = 2.;
+        guard.plays = guard.seen[Cannon.id] = 1;
+        guard.defenses.prior[HogRider.id] = {Cannon.id,{7.5,21.5},25};
+        const std::vector<plans::Option> roots{pass[0],{
+            cr::play(0,3,obs.own_row(4)),&Skeletons,&Skeletons.stats,
+            {3.5,4.5},1.,plans::Intent::cycle,0.}};
+        plans::Search draw{lane,view,guard,board,roots,plans::Timer::time_point::max(),{},{}};
+        draw.race.bank = 8.5;
+        draw.reserve = 3.;
+        plans::Evaluation root;
+        root.index = 1;
+        root.exchange = -200.;
+        assert(draw.preview_pressure(root) > 0.);
+        draw.race.bank = 7.;
+        assert(draw.preview_pressure(root) == 0.);
+        draw.race.bank = 8.5;
+        root.open.loss[1] = 100.;
+        assert(draw.preview_pressure(root) == 0.);
+        root.open.loss[1] = 0.;
+        guard.plays += 4;
+        assert(draw.preview_pressure(root) == 0.);
+    }
     auto capacity = test;
     capacity.work = 104;
     assert(!capacity.expired());
