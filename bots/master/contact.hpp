@@ -1080,6 +1080,8 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.chain = 9;
         if (name.starts_with("ElectroDragon"))
             a.chain = 3;
+        if (name == "electro_dragon_ev1")
+            a.chain = -1;
         if (name.starts_with("Bowler"))
             a.line = 7.;
         if (name.starts_with("EliteArcher"))
@@ -2397,6 +2399,41 @@ struct Trajectory {
 
 // Damage and movement use the same pre-step snapshot. Time is quantized
 // only when an event is applied, never added to every attack interval.
+// CRForge ChainProjectileAttack uses the last two targets as its
+// exclusion list, then retries with just the previous one excluded.
+// From hit four on the slower projectile cannot strike a crown tower.
+struct DragonChain {
+    int source, last;
+    double impact, end;
+    int older = -1, hits = 1;
+
+    bool launch(const Field& f, const std::vector<double>& damage) {
+        const auto& a = f[source];
+        if (a.hp <= 0. || impact >= end) return false;
+        int target = -1;
+        double range = 16.;
+        for (int k = 0; k < int(f.size()); ++k) {
+            const auto& b = f[k];
+            if (k == last || (hits >= 3 && b.tower) || !a.accepts(b,impact,true) ||
+                b.hp <= damage[k]) continue;
+            const double gap = f[last].p.gap2(b.p);
+            if (gap > 16.) continue;
+            if (target < 0 || (target == older && k != older) ||
+                (k != older && gap < range)) {
+                target = k;
+                range = gap;
+            }
+        }
+        if (target < 0) return false;
+        older = last;
+        last = target;
+        ++hits;
+        const double speed = hits <= 3 ? 2. : .4;
+        impact += .05 * std::max(1.,std::ceil(std::sqrt(range)/speed));
+        return true;
+    }
+};
+
 inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = {}, Trajectory* trace = nullptr) {
     constexpr double dt = .2;
     Result out;
@@ -2451,6 +2488,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     std::vector<unsigned> connected(capacity);
     std::vector<unsigned char> stun(capacity), snare(capacity), cold(capacity);
     std::vector<GhostEcho> echoes;
+    std::vector<DragonChain> chains;
     for (int step = 0; step < steps; ++step) {
         const double now = step * dt, until = now + dt;
         if (f.activation.source >= 0)
@@ -2757,7 +2795,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             if (a.zap) {
                 stun[j] = 1;
-                if (a.chain) {
+                if (a.chain < 0) {
+                    DragonChain arc{i,j,now,a.next};
+                    if (arc.launch(f,damage)) chains.push_back(arc);
+                } else if (a.chain) {
                     std::array<int, 9> arc{j};
                     for (int n = 1; n < a.chain; ++n) {
                         int next = -1;
@@ -2823,6 +2864,21 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                             cold[k] = std::max<int>(cold[k], a.ice ? 2 : 1);
                     }
         }
+        for (auto& arc : chains) {
+            while (arc.impact <= until + 1.e-6) {
+                const int k = arc.last;
+                const auto& dragon = f[arc.source];
+                if (f[k].hp > 0.) {
+                    strike(k,arc.hits <= 3 ? dragon.damage : dragon.damage / 3.);
+                    if (arc.hits <= 3) stun[k] = 1;
+                }
+                if (!arc.launch(f,damage)) {
+                    arc.source = -1;
+                    break;
+                }
+            }
+        }
+        std::erase_if(chains,[](const DragonChain& arc) { return arc.source < 0; });
         if (!f.rays.empty() || !f.rockets.empty() || !f.fireworks.empty())
             fan_contacts(f,now,until,damage,strike);
         for (auto& zone : f.healing)

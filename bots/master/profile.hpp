@@ -4,7 +4,6 @@
 #include "cr_arena.hpp"
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <vector>
 namespace combat {
 // Stable insertion sort for the small action lists and projectile
@@ -53,22 +52,16 @@ struct Profile {
 inline Profile profile(std::string_view name) {
     if (const auto* stats = elixir_split_stats(name))
         return {stats, name == "ElixirGolem2" ? .8 : .4};
-    static const auto catalogue = [] {
-        std::map<std::string_view, Profile> data;
-        for (const auto &card : cr::cards::s2_cards) {
-            if (card.stats.unit.empty())
-                continue;
-            data.try_emplace(card.stats.unit,
-                             Profile{&card.stats, double(card.base_cost) /
-                                                      std::max(1, card.stats.count.value_or(1))});
-        }
-        for (const auto &form : cr::cards::variants)
-            if (!form.stats.unit.empty())
-                data.try_emplace(form.stats.unit,
-                                 Profile{&form.stats, 3.0 / std::max(1, form.stats.count.value_or(1))});
-        return data;
-    }();
-    auto it = catalogue.find(name);
-    return it == catalogue.end() ? Profile{nullptr, 1.6} : it->second;
+    // Search the existing immutable tables in order. Ordinary cards
+    // take priority over a variant with the same unit name.
+    if (!name.empty()) {
+        for (const auto& c : cr::cards::s2_cards)
+            if (c.stats.unit == name)
+                return {&c.stats,double(c.base_cost) / std::max(1,c.stats.count.value_or(1))};
+        for (const auto& form : cr::cards::variants)
+            if (form.stats.unit == name)
+                return {&form.stats,3. / std::max(1,form.stats.count.value_or(1))};
+    }
+    return {nullptr,1.6};
 }
 } // namespace combat

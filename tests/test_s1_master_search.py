@@ -62,6 +62,36 @@ void check_exchange(const cr::Observation& obs) {
     late_block.exposed = 0.;
     late_block.loss[1] = 600.;
     assert(!saves(early_block,late_block));
+    for (bool own : {true,false}) {
+        contact::Field f;
+        const auto* evo = find_stats(ElectroDragon.id,1);
+        f.push_back(contact::body(evo,{3.,9.},1000.,1000.,5.,own,false));
+        assert(f[0].zap && f[0].chain < 0);
+        for (double x : {3.,4.,7.5})
+            f.push_back(contact::body(&Knight.stats,{x,12.},1500.,1500.,3.,!own,false));
+        std::vector<double> damage(4);
+        contact::DragonChain arc{0,1,0.,2.1};
+        assert(arc.launch(f,damage) && arc.last == 2);
+        assert(arc.launch(f,damage) && arc.last == 3);
+        assert(arc.launch(f,damage) && arc.last == 2 && arc.impact > .5);
+        f[1].tower = true;
+        f[3].tower = true;
+        assert(!arc.launch(f,damage));
+        f[3].tower = false;
+        f[3].p.x = 8.001;
+        assert(!arc.launch(f,damage));
+        f[3].p.x = 8.;
+        assert(arc.launch(f,damage) && arc.last == 3);
+        damage[2] = 1500.;
+        assert(!arc.launch(f,damage));
+        contact::shield(f[2],200.);
+        damage[2] = 1700.;
+        assert(!arc.launch(f,damage));
+    }
+    assert(!combat::profile("").stats && combat::profile("unknown").cost == 1.6);
+    assert(combat::profile("Knight").cost == Knight.base_cost);
+    assert(combat::profile("electro_dragon_ev1").stats == find_stats(ElectroDragon.id,1));
+    assert(combat::profile("ElixirGolem2").cost == .8);
     const auto escort = plans::Search::needs_escort;
     assert(escort(Golem.id) && escort(LavaHound.id));
     assert(!escort(HogRider.id) && !escort(Xbow.id));
