@@ -754,6 +754,16 @@ cr::Action decide(const cr::Observation& obs) {
     hit_wave.end = 9.6;
     hit_wave.loss[0] = 900.;
     hit_wave.first[0] = 5.;
+    // Buying a rush consumes elixir before the central pull.
+    const contact::Intercept rush{&HogRider,{14.5,17.5},.25};
+    defense_pair.seen[HogRider.id] = 1;
+    defense_pair.lower = defense_pair.upper = 8.;
+    const auto split = defense_search.reinforce(rush,pull,hit_wave);
+    assert(split && split->delay == 1.5 && split->p.x == pull.p.x);
+    defense_pair.lower = defense_pair.upper = 4.;
+    defense_search.race.clock.elapsed = 60.;
+    assert(!defense_search.reinforce(rush,pull,hit_wave));
+    defense_pair.lower = defense_pair.upper = 6.;
     const auto pair = defense_search.reinforce(pull, body, hit_wave);
     assert(pair && pair->delay == 2.5 && pair->p.gap2(pull.p) >= 2.25);
     assert(!defense_search.reinforce(pull, pull, hit_wave));

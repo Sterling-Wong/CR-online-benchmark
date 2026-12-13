@@ -462,8 +462,8 @@ struct Search {
         if (!c || race.their_order > 2.5)
             return 0.;
         const double issue = std::max(.25, race.their_order);
-        // A counterpush and a defensive interception are alternative
-        // purchases. Measure incremental danger only beyond the latter.
+        // Compare pure pressure and pressure followed by a funded
+        // defense to the original exchange, without double charging it.
         double worst = 0.;
         const double reference = e.exchange;
         for (int side : {0, 1}) {
@@ -490,6 +490,27 @@ struct Search {
                 v = std::max(v, answer(a, line, pressure, issue, lost));
             if (lost && e.open.won>=0 && race.clock.ready(c->base_cost-ledger.lower)<=issue)
                 e.losing_race = true;
+            // They can still pull our runner after sending their own.
+            // Use the same hand rotation, reveal and payment rules as
+            // two successive guards. Keep the option to cover at home.
+            if (pushed.priority >= 300. && pushed.loss[1] > e.open.loss[1]+100. && !lost) {
+                const auto guard = contact::intercept(line,pushed,model,s1::beam::regen(board));
+                const contact::Intercept attack{c,p,issue};
+                if (auto follow = guard ? reinforce(attack,*guard,pushed) : std::nullopt) {
+                    follow->add(line);
+                    auto both = pressure;
+                    both.cost += follow->card->base_cost;
+                    ++work;
+                    const auto covered = contact::project(line,obs,horizon);
+                    bool fails = covered.won < 0;
+                    double defended = value(covered,a.cost,both.cost);
+                    defended = std::max(defended,answer(a,line,both,issue,fails));
+                    // This branch relies on both revealed cards staying
+                    // available. A speculative second purchase alone
+                    // cannot veto an immediate win.
+                    v += .65 * std::min(0.,defended-v);
+                }
+            }
             worst = std::min(worst, v-reference);
         }
         // A known affordable winning race with no timely cover can
