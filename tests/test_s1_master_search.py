@@ -553,6 +553,42 @@ cr::Action decide(const cr::Observation& obs) {
         seen.lower = seen.upper = 0.;
         assert(!search.recall(try_right));
     }
+    {
+        auto view = obs;
+        view.tick = 75;
+        auto attack = run, cast = stop;
+        attack.seq = 1;
+        attack.card_id = GoblinBarrel.id;
+        attack.position = cr::Point{3500,obs.own_y(25500)};
+        attack.event_type = cast.event_type = "action_executed";
+        cast.seq = 2;
+        cast.card_id = Arrows.id;
+        cast.data = cr::Json::parse(R"({"native_event_id":"group.1"})");
+        cast.position.reset();
+        auto reveal = cast;
+        reveal.seq = 3;
+        reveal.tick = 75;
+        reveal.event_type = "action_position_revealed";
+        reveal.position = cr::Point{3500,obs.own_y(25500)};
+        view.events = {attack,cast,reveal};
+        Ledger recent;
+        recent.update(view);
+        recent.update(view);
+        assert(recent.plays == 1 && recent.defenses.unlocated.empty());
+        assert(recent.defenses.prior.at(GoblinBarrel.id).lag == 25);
+        const Board lane(view);
+        const contact::Field empty;
+        const std::vector<plans::Option> none;
+        plans::Search check{lane,view,recent,empty,none,plans::Timer::now(),{},{}};
+        const plans::Option barrel{cr::wait(),&GoblinBarrel,&GoblinBarrel.stats,{3.5,25.5},3.,plans::Intent::remote,0.};
+        contact::Result hit;
+        hit.loss[0] = 1000.;
+        hit.first[0] = 5.;
+        check.race.bank = 7.;
+        assert(check.rotation_window(barrel,hit) == 400.);
+        recent.plays += 4;
+        assert(check.rotation_window(barrel,hit) == 0.);
+    }
     habits.observe(obs, run);
     habits.observe(obs, stop);
     habits.observe(obs, stop);

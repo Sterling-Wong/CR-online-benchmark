@@ -303,6 +303,20 @@ struct Search {
                                           reinforcing(r.objective.x >= 9.) ? ledger.estimate() : 0., r.first[0]));
     }
 
+    // A counter previously used on this threat cannot be replayed
+    // until the hand cycles. Exploit the opening only with a funded
+    // reserve and fresh, near-term damage on the quiet board.
+    double rotation_window(const Option& a, const Result& r) const {
+        if (!a.card || !runner(*a.card) || a.p.y < 12.5 || r.won || r.loss[1] ||
+            waiting.loss[1] || waiting.exposed || r.first[0] > 7. ||
+            race.bank - a.cost + race.clock.earn(1.5) < 2.5) return 0.;
+        const auto it = ledger.defenses.prior.find(a.card->id);
+        if (it == ledger.defenses.prior.end() || !ledger.out_of_cycle(it->second.card)) return 0.;
+        const int since = ledger.plays - ledger.seen.at(it->second.card);
+        const double damage = std::max(0.,r.loss[0]-waiting.loss[0]);
+        return std::min(500.,.4*damage) * (4-since)/4.;
+    }
+
     double intent(const Option& a, const Result& r) const {
         double extra = 0.;
         if (finish && same(*finish, a.action))
@@ -313,6 +327,7 @@ struct Search {
             extra += std::clamp(180. * a.priority,-450., 1150.);
         if (!a.card)
             return extra;
+        extra += rotation_window(a,r);
         const auto* threat = board.lanes[a.p.x >= 9.].threat;
         if (race.threat && race.their_order <= 1. && obs.phase == "overtime" &&
             a.cost >= 5. && a.p.y < 8. && !r.won) {

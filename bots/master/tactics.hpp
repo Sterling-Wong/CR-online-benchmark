@@ -132,18 +132,20 @@ struct Defenses {
     struct Block { cr::Id card; Position point; int lag; };
     std::array<Attack,2> pending{};
     std::map<cr::Id,Block> prior;
+    std::map<std::string,int,std::less<>> unlocated;
 
     void observe(const cr::Observation& obs,const cr::Event& e) {
         const auto* c = find(e.card_id.value_or(0));
-        if (!c || !e.owner || !e.position || remote(c->id)) return;
+        if (!c || !e.owner || !e.position) return;
         auto p = position(obs,*e.position);
         const int side = lane(p);
         if (*e.owner == obs.owner) {
-            if (p.y >= 12.5 && std::abs(p.x-9.) >= 1.75 && c->kind == Kind::troop)
+            if (p.y >= 12.5 && std::abs(p.x-9.) >= 1.75 &&
+                (c->kind == Kind::troop || remote(c->id)))
                 pending[side] = {c->id,e.tick};
             return;
         }
-        if (p.y < (c->kind == Kind::spell ? 11. : 16.) || c->stats.buildings_only.value_or(false) ||
+        if (remote(c->id) || p.y < (c->kind == Kind::spell ? 11. : 16.) || c->stats.buildings_only.value_or(false) ||
             c->id == ElixirCollector.id || c->id == Mirror.id)
             return;
         for (int i : {side,1-side}) {
@@ -189,14 +191,29 @@ struct Ledger {
             if (event.seq <= sequence)
                 continue;
             sequence = event.seq;
+            const auto& native = event.data.get("native_event_id");
+            // A spell can reveal its target after it has already been
+            // charged. Credit the original timing without paying twice.
+            if (event.event_type == "action_position_revealed" && !native.is_null() &&
+                event.owner == 1-obs.owner && event.position) {
+                const auto it = defenses.unlocated.find(native.as<std::string>());
+                if (it != defenses.unlocated.end()) {
+                    auto located = event;
+                    located.tick = it->second;
+                    defenses.observe(obs,located);
+                    defenses.unlocated.erase(it);
+                }
+                continue;
+            }
             if (event.event_type != "action_executed" && event.event_type != "card_revealed")
                 continue;
-            const auto& native = event.data.get("native_event_id");
             if (!native.is_null() && !paid_events.insert(native.as<std::string>()).second)
                 continue;
             if (!event.owner)
                 continue;
             const auto id = event.card_id.value_or(0);
+            if (!event.position && *event.owner != obs.owner && !native.is_null())
+                defenses.unlocated.emplace(native.as<std::string>(),event.tick);
             reactions.settle(event.tick);
             reactions.observe(obs, event);
             defenses.observe(obs,event);
