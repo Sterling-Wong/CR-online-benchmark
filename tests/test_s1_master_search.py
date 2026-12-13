@@ -92,6 +92,27 @@ void check_exchange(const cr::Observation& obs) {
     assert(combat::profile("Knight").cost == Knight.base_cost);
     assert(combat::profile("electro_dragon_ev1").stats == find_stats(ElectroDragon.id,1));
     assert(combat::profile("ElixirGolem2").cost == .8);
+    for (bool own : {true,false}) {
+        contact::Field f;
+        const auto* form = find_stats(Wizard.id,1);
+        contact::deploy(f,Wizard,*form,{4.,13.},5.,own,-1.);
+        auto& mage = f.front();
+        assert(mage.shield == 282. && mage.hp == 1488.);
+        mage.ready = 10.;
+        auto victim = contact::body(&Knight.stats,{4.,15.},449.,449.,3.,!own,false);
+        victim.ready = 10.;
+        f.push_back(victim);
+        f.blasts.push_back({{4.,13.},.1,281.,!own});
+        assert(contact::project(f,obs,2).survivors[!own] > 0.);
+        f.blasts.front().damage = 282.;
+        assert(contact::project(f,obs,1).survivors[!own] > 0.);
+        assert(contact::project(f,obs,2).survivors[!own] == 0.);
+        f[1].p.y = 17.;
+        assert(contact::project(f,obs,2).survivors[!own] > 0.);
+        f[1] = victim;
+        f[0].shield = 0.;
+        assert(contact::project(f,obs,2).survivors[!own] > 0.);
+    }
     const auto extend = plans::Search::extension;
     assert(extend(1200.,1200.) == 0.);
     assert(extend(1200.,600.) == -extend(600.,1200.));

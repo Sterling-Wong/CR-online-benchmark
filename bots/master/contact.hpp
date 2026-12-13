@@ -618,7 +618,7 @@ struct Piece {
     bool bandit = false, bandit_dashing = false;
     double bandit_windup = -1., dash_immunity_until = 0.;
     Point bandit_goal{};
-    bool ignores_pushback = false;
+    bool ignores_pushback = false, shield_blast = false;
     double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
     double lost_shield = 0., shield = 0., decay = 0., passenger_ready = .6, slowed = 0.;
@@ -749,7 +749,7 @@ inline bool overlaps(Point center, double radius, const Piece& a) {
 }
 
 struct Field : std::vector<Piece> {
-    struct Blast { Point p; double at, damage; bool own; double radius = 3.; bool ground_only = false; };
+    struct Blast { Point p; double at, damage; bool own; double radius = 3.; bool ground_only = false; double push = 0.; };
     struct Ray {
         Point origin, end;
         double next, damage;
@@ -1047,6 +1047,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         const auto name = s->unit;
         a.size = radius(name);
         a.sight = sight_range(name);
+        a.shield_blast = name == "Wizard_EV1";
         a.ignores_pushback = ignores_area_pushback(name);
         if (name == "Ghost" || name == "Ghost_EV1" || name == "Ghost_EV1_Clone") {
             a.ghost = name == "Ghost_EV1" ? GhostForm::evolved : GhostForm::royal;
@@ -2401,6 +2402,7 @@ inline void deploy(Field& f, const Card& card, const Stats& s, Point p, double c
             a.windup = i ? .5 : .55;
             a.sight = 6.;
         }
+        if (a.shield_blast) shield(a,282.);
         if (id == DarkPrince.id || id == RoyalRecruits.id)
             shield(a, 384.);
         if (id == SkeletonWarriors.id)
@@ -3097,9 +3099,17 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (area.at <= now + 1.e-6 || area.at > until + 1.e-6) continue;
             for (int k = 0; k < int(f.size()); ++k) {
                 const auto& b = f[k];
-                if (b.own != area.own && b.hp > 0. && b.arrival <= now &&
-                    (!area.ground_only || !b.air) && overlaps(area.p,area.radius,b))
-                    strike(k,area.damage);
+                if (b.own == area.own || b.hp <= 0. || b.arrival > now ||
+                    (area.ground_only && b.air) || !overlaps(area.p,area.radius,b)) continue;
+                strike(k,area.damage);
+                if (area.push && !b.building && !b.ignores_pushback && !b.spectral &&
+                    !b.dash_immune(now) && damage[k] < b.hp) {
+                    const auto away = direction(area.p,b.p);
+                    pos[k] = offset(b.p,away,.75*area.push);
+                    f[k].recoil = offset({},away,.25*area.push);
+                    f[k].run = 0.;
+                    f[k].in_range = false;
+                }
             }
         }
         // The one-hit buff lives for 400 ms and is refreshed by bombs of the
@@ -3234,6 +3244,10 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             } else if (a.ghost != GhostForm::none && a.ghost_idle >= 2. - 1.e-6) {
                 a.ghost_invisible = true;
             }
+            // BattleShieldLostTest: only the transition to zero queues
+            // Wizard_EV1_ShieldLostExplosion on the next damage pass.
+            if (a.shield_blast && a.shield > 0. && damage[i] >= a.shield)
+                f.blasts.push_back({a.p,until+.05,449.,a.own,3.,false,3.});
             a.lost_shield += std::min(a.shield, damage[i]);
             a.shield = std::max(0., a.shield - damage[i]);
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
