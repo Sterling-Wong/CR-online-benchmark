@@ -656,6 +656,9 @@ struct Piece {
     double sight = 5.5;
     Point across{}, recoil{};
     double size = .5; // Collision radius in tiles.
+    double impact() const {
+        return tower ? 173. : spear >= 0. ? 351. : damage;
+    }
     double retained() const {
         return worth * (.25 + .75 * std::min(1., hp / full));
     }
@@ -2346,6 +2349,22 @@ inline Field observe(const cr::Observation& o, const History& prev) {
     return f;
 }
 
+// ReferenceValidator.pendingDamageRule @ 81c05ce. Estimate only
+// homing shots with a known victim, and only for fresh acquisitions.
+// A firing tower can retain its existing lock until the victim dies.
+inline bool incoming_lethal(const Field& f, int target, double now) {
+    const auto& b = f[target];
+    if (b.shield > 0. || b.dash_immune(now)) return false;
+    double pending = 0.;
+    for (const auto& shot : f) {
+        if (shot.destination != target) continue;
+        if (shot.flight > now + .600001 ||
+            (b.bandit_windup >= 0. && b.bandit_windup <= shot.flight)) return false;
+        pending += shot.impact();
+    }
+    return pending >= b.hp;
+}
+
 // Keep an acquired target through its attack. Walking units can still
 // be drawn to a closer defender or a newly arrived building.
 inline int choose(Piece& a, const Field& f, double now) {
@@ -2388,6 +2407,7 @@ inline int choose(Piece& a, const Field& f, double now) {
         if (i == a.pursuit && now < 1.)
             d -= 1.;
         if (d < distance) {
+            if ((a.tower || a.missile) && incoming_lethal(f,i,now)) continue;
             distance = d;
             best = i;
         }
@@ -2714,7 +2734,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (a.destination >= 0 && until >= a.flight) {
                 const auto& victim = f[a.destination];
                 if (victim.hp > 0.) {
-                    strike(a.destination, a.tower ? 173. : a.spear >= 0. ? 351. : a.damage);
+                    strike(a.destination, a.impact());
                     if (a.frost)
                         cold[a.destination] = 1;
                     if (a.splash)
