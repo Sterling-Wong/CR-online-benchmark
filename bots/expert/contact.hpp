@@ -212,7 +212,8 @@ struct History {
                     {t.owner, {(*t.position)[0] * .001, o.own_y((*t.position)[1]) * .001}, *t.hitpoints});
         std::vector<Zone> current;
         for (const auto& e : o.entities)
-            if (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison"))
+            if (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
+                                            e.name == "Rage" || e.name == "HealSpirit"))
                 current.push_back({e.owner, e.entity_id, first_seen(e, o.tick)});
         zones = std::move(current);
         std::erase_if(rolls, [&](const auto& shot) {
@@ -276,11 +277,11 @@ struct Piece {
     bool approaching = false, splash = false, burst = false, miner = false;
     double damage = 135., period = 1.2, range = 1.2, blind = 0., speed = 1.2;
     double arrival = 0., ready = 0., next = 0., charge = 0., run = 0., jump = 0., landing = -1.;
-    double shield = 0., decay = 0., passenger_ready = .6, slowed = 0.;
+    double lost_shield = 0., shield = 0., decay = 0., passenger_ready = .6, slowed = 0.;
     bool rider = false, split = false, zap = false;
     double windup = -1.;
     Spawn spawn = Spawn::none;
-    bool frost = false, ice = false, reflect = false;
+    bool frost = false, ice = false, reflect = false, heals = false;
     double chilled = 0., line = 0., blast = 0.;
     int chain = 0;
     int destination = -1;
@@ -343,6 +344,7 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.frost = name.starts_with("IceWizard");
         a.ice = name.starts_with("IceSpirits");
         a.reflect = name.starts_with("ElectroGiant");
+        a.heals = name == "HealSpirit";
         if (name.starts_with("IceGolemite"))
             a.blast = 134.;
         if (name == "Golem" || name.starts_with("Golem_EV"))
@@ -715,6 +717,16 @@ inline void arrivals(const cr::Observation& o, const History& prev, Field& f) {
             continue;
         const bool own = e.owner == o.owner;
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
+        if (e.entity_kind == "area" && e.name == "HealSpirit") {
+            f.committed.push_back({&Heal, p, -prev.age(e, o.tick), own});
+            continue;
+        }
+        if (e.entity_kind == "area" && e.name == "Rage") {
+            // The damage pulse may already have happened. Only carry
+            // forward the remaining acceleration on the visible field.
+            f.committed.push_back({&Rage, p, -1.75 - prev.age(e, o.tick), own});
+            continue;
+        }
         if (e.entity_kind == "area" && e.name == "Poison") {
             f.committed.push_back({&Poison, p, -1.5 - prev.age(e, o.tick), own});
             continue;
@@ -999,6 +1011,21 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     Result out;
     if (cast.card)
         f.committed.push_back(cast);
+    // The rolling barrel leaves a troop at the end of the path. A
+    // barrel already seen uses the same clock as a proposed cast.
+    // Once it lands, the visible Barbarian takes over.
+    for (const auto& spell : f.committed) {
+        if (spell.card->id != BarbLog.id || spell.start <= -2.75)
+            continue;
+        Point landing = spell.p;
+        landing.y = std::clamp(landing.y + (spell.own ? 4.5 : -4.5), .5, 31.5);
+        double hp = Barbarians.stats.ranked_hitpoints.value_or(1145);
+        auto unit = body(&Barbarians.stats, landing, hp, hp, 1., spell.own, false);
+        unit.arrival = spell.start + 2.75;
+        unit.ready = unit.arrival + 1.;
+        f.push_back(unit);
+    }
+    bool has_rage = std::ranges::any_of(f.committed, [](const auto& c) { return c.card->id == Rage.id; });
     bool sudden = o.phase == "overtime";
     const double left = .001 * o.remaining_ms.value_or(180000);
     int lead = 0;
@@ -1117,6 +1144,16 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         snare[pick] = 1;
                 }
             }
+            bool haste = false;
+            if (has_rage && !a.building)
+                for (const auto& zone : f.committed)
+                    if (zone.card->id == Rage.id && zone.own == a.own && now >= zone.start + 1.75 &&
+                        now < zone.start + 6.25 && a.p.gap2(zone.p) <= 9.) {
+                        haste = true;
+                        break;
+                    }
+            if (haste && a.next > now)
+                a.next -= dt * .3;
             if (a.chilled > now && a.next > now)
                 a.next += dt * .3;
             const int j = choose(a, f, now);
@@ -1150,7 +1187,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         goal = {a.p.x < 9 ? 3.5 : 14.5, a.p.y < 16 ? 16.7 : 15.3};
                         d = std::sqrt(a.p.gap2(goal));
                     }
-                    double move = std::min(d, dt * a.speed * (charged ? 2. : 1.) *
+                    double move = std::min(d, dt * a.speed * (charged ? 2. : 1.) * (haste ? 1.3 : 1.) *
                                                   (a.slowed > now    ? .4
                                                    : a.chilled > now ? .7
                                                                      : 1.));
@@ -1225,6 +1262,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             }
             a.run = 0.;
+            if (a.heals)
+                f.committed.push_back({&Heal, b.p, now + .25, a.own});
             if (a.burst)
                 damage[i] += a.hp;
             if (a.line > 0. && d2 > .01) {
@@ -1253,6 +1292,30 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             const double direction = cast.own ? 1. : -1.;
             const auto id = cast.card->id;
             const auto& s = cast.card->stats;
+            // Four quarter-second heals. Sample the circle on each
+            // pulse, without reviving fallen troops or restoring shields.
+            if (id == Heal.id) {
+                int pulse = int(std::floor(4. * (until - cast.start) + 1e-6));
+                if (pulse > 0 && pulse <= 4 && now + 1e-6 < cast.start + .25 * pulse)
+                    for (auto& u : f)
+                        if (u.own == cast.own && !u.building && u.hp > 0. && u.arrival <= now &&
+                            u.p.gap2(cast.p) <= 6.25)
+                            u.hp = std::min(u.full - u.lost_shield, u.hp + 160.);
+                continue;
+            }
+            if (id == Rage.id) {
+                if (now < cast.start + 1.75 && until >= cast.start + 1.75)
+                    for (int j = 0; j < int(f.size()); ++j) {
+                        auto& u = f[j];
+                        if (u.own != cast.own && u.hp > 0. && u.arrival <= now &&
+                            u.p.gap2(cast.p) <= std::pow(u.tower ? 3.65 : 3., 2)) {
+                            if (u.tower)
+                                u.spell_damage += Rage.ranked_crown_damage;
+                            strike(j, u.tower ? Rage.ranked_crown_damage : 286.);
+                        }
+                    }
+                continue;
+            }
             const double radius = .001 * s.spell_radius.value_or(2000);
             const double distance = std::sqrt(cast.p.gap2({9, 3}));
             for (int i = 0; i < int(f.size()); ++i) {
@@ -1387,6 +1450,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             if (snare[i])
                 a.slowed = until + 2.;
+            a.lost_shield += std::min(a.shield, damage[i]);
             a.shield = std::max(0., a.shield - damage[i]);
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
             if (a.hp <= 0. && a.spawn != Spawn::none)

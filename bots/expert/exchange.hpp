@@ -89,6 +89,22 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
         }
         bool spell = c->kind == Kind::spell;
         if (spell) {
+            if (id == Rage.id) {
+                // Place a field just ahead of moving allies or over
+                // the contact point, so the pulse can also clear a swarm.
+                for (const auto& a : f) {
+                    if (!a.own || a.building || a.p.y < 7. || a.arrival > 1.75)
+                        continue;
+                    offer({a.p.x, std::min(29.5, a.p.y + 1.75 * a.speed)});
+                    for (const auto& b : f)
+                        if (!b.own && a.p.gap2(b.p) <= 36.)
+                            offer({.5 * (a.p.x + b.p.x), .5 * (a.p.y + b.p.y)});
+                }
+                for (const auto& b : f)
+                    if (!b.own && !b.building && b.p.y <= 19.)
+                        offer({b.p.x, std::max(3., b.p.y - 1.75 * b.speed)});
+                continue;
+            }
             if (id == Tornado.id) {
                 if (!counter) {
                     // Both towers can cover the central channel. A late pull
@@ -140,6 +156,8 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
                     for (const auto& b : f)
                         if (!b.own && !b.tower && a.p.gap2(b.p) < 49.) {
                             offer(b.p);
+                            if (id == BarbLog.id)
+                                offer({b.p.x, b.p.y - 4.5});
                             for (const auto& t : f)
                                 if (t.tower && !t.own && b.p.gap2(t.p) < 25.)
                                     offer({(b.p.x + t.p.x) * .5, (b.p.y + t.p.y) * .5});
@@ -164,6 +182,12 @@ inline std::vector<Order> orders(const cr::Observation& o, const Field& f, bool 
             if (spell) {
                 offer({b.p.x, expert::rolling(id) ? std::max(2., y - 3.) : y});
                 offer(b.p);
+                if (id == BarbLog.id) {
+                    // The body appears at the far end of the roll.
+                    // Intercept the approaching unit before the tower.
+                    offer({b.p.x, std::max(2., b.p.y - 4.5 - 2.75 * b.speed)});
+                    offer({b.p.x, std::max(2., b.p.y - 4.5)});
+                }
             } else if (c->kind == Kind::building) {
                 if (id == ElixirCollector.id)
                     continue;
@@ -535,7 +559,7 @@ std::optional<cr::Action> respond(const cr::Observation& o, const History& histo
         if (!p || !o.hand_slots[i] || p->effective_cost.value_or(0.) > elixir)
             continue;
         auto* c = find(p->effective_card_id.value_or(p->visible_card_id.value_or(0)));
-        if (c && (c->kind != Kind::spell || c->id == Tornado.id))
+        if (c && (c->kind != Kind::spell || c->id == Tornado.id || c->id == Rage.id || c->id == BarbLog.id))
             alternatives = true;
     }
     if (!alternatives && o.ability_sources.empty())

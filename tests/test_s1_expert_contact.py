@@ -72,6 +72,60 @@ class ExpertContactTests(unittest.TestCase):
                     else:
                         self.assertEqual(last["hand_slot"], slot)
 
+    def test_barbarian_roll_and_rage_consider_the_surviving_wave(self):
+        for seat in (0, 1):
+            for name, hp, y, slot, row in [
+                ("Knight", 1600, 12600, 1, 8),
+                ("Knight", 1600, 11000, 1, 6),
+                ("HogRider", 2350, 23000, 1, 24),
+                ("HogRider", 950, 23000, None, None),
+            ]:
+                with self.subTest(seat=seat, name=name, hp=hp, y=y):
+                    frame = visible(seat, elixir=4.)
+                    frame.update(tick=1705, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                    attacking = name == "HogRider"
+                    frame["entities"] = [unit(seat, attacking, 30, name, 3500, y, hp)]
+                    if attacking:
+                        # The acceleration only helps if the runner lives
+                        # long enough to attack again after the spell lands.
+                        placement(frame, seat, 1, 28000002, 2,
+                                  [(x, y) for x in range(18) for y in range(32)])
+                    else:
+                        # Roll into the melee, with a body at the far end.
+                        for index, card, cost in ((0, 26000025, 3), (1, 28000015, 2), (2, 26000014, 4)):
+                            placement(frame, seat, index, card, cost,
+                                      [(x, y) for x in range(18) for y in range(1, 15)])
+                    action = self.observe(seat, frame)
+                    if slot is None:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], slot)
+                        self.assertEqual(action["target_grid"], [3, grid_y(seat, row)])
+
+    def test_healing_only_saves_the_guard_inside_the_visible_area(self):
+        for seat in (0, 1):
+            for x in (None, 3500, 14500):
+                with self.subTest(seat=seat, x=x):
+                    frame = visible(seat, elixir=4.)
+                    frame.update(tick=1705, phase="normal", events=[])
+                    frame["time"].update(elixir_multiplier=1, remaining_ms=94750, elapsed_ms=85250)
+                    guard = unit(seat, True, 31, "Knight", 3500, 9100, 350)
+                    guard["max_hitpoints"] = 2822
+                    frame["entities"] = [unit(seat, False, 30, "Knight", 3500, 11000, 1600), guard]
+                    if x is not None:
+                        area = unit(seat, True, 32, "HealSpirit", x, 9100, None)
+                        area["entity_kind"] = "area"
+                        frame["entities"].append(area)
+                    for index, card, cost in ((0, 26000025, 3), (1, 26000010, 1), (2, 26000014, 4)):
+                        placement(frame, seat, index, card, cost,
+                                  [(x, y) for x in range(18) for y in range(1, 15)])
+                    action = self.observe(seat, frame)
+                    if x == 3500:
+                        self.assertEqual(action, {"kind": "wait"})
+                    else:
+                        self.assertEqual(action["hand_slot"], 1)
+
     def test_tower_damage_reveals_a_melee_reload_in_both_seats(self):
         from tests.test_s1_cpp_anchors import S1CppAnchorTests
         self.binaries = {"expert": self.binary}
