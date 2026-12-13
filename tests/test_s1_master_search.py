@@ -187,6 +187,11 @@ void check_exchange(const cr::Observation& obs) {
         trace.record(line,7,1.4);
         assert(trace.at(1.25).size() == 1 && trace.at(1.4)[0].p.y == 21.);
         assert(trace.at(1.401)[0].p.y == 20.);
+        assert(trace.blocking({4.,20.},1.5));
+        assert(!trace.blocking({14.,20.},1.5));
+        line[1].hp = 0.;
+        trace.record(line,8,1.6);
+        assert(!trace.blocking({4.,20.},1.7));
         auto view = obs;
         auto& mask = *view.placements[0];
         mask.visible_card_id = mask.effective_card_id = Fireball.id;

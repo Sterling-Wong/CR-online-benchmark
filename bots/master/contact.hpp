@@ -1879,16 +1879,28 @@ struct Trajectory {
         bool air, tower, king;
     };
     std::array<std::vector<Target>, 26> samples;
+    std::array<std::array<double,2>,26> front{};
     void record(const Field& field, int step, double now) {
         if (step < 5 || step >= int(samples.size())) return;
         auto& points = samples[step];
-        for (const auto& a : field)
-            if (!a.own && a.hp > 0. && a.arrival <= now)
+        for (const auto& a : field) {
+            if (a.hp <= 0. || a.arrival > now) continue;
+            if (!a.own)
                 points.push_back({a.p, a.hp, a.worth, a.air, a.tower, a.king && !a.damage});
+            else if (!a.building && a.hp >= 250. && a.damage > 0.) {
+                auto& y = front[step][a.p.x >= 9.];
+                y = std::max(y,a.p.y);
+            }
+        }
     }
 
-    const auto& at(double when) const {
-        return samples[std::clamp(int(std::ceil(5. * when - 1.e-6)) - 1, 5, 25)];
+    static int frame(double when) {
+        return std::clamp(int(std::ceil(5. * when - 1.e-6)) - 1, 5, 25);
+    }
+    const auto& at(double when) const { return samples[frame(when)]; }
+    bool blocking(Point p, double when) const {
+        const double y = front[frame(when)][p.x >= 9.];
+        return y >= 15. && p.y >= 16. && std::abs(y-p.y) <= 5.;
     }
 };
 

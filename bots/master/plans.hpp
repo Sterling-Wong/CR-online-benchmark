@@ -230,6 +230,7 @@ public:
                 1. + distance/(id == Fireball.id ? 12. : id == Rocket.id ? 7. : 16.);
             double score = 0.;
             int bodies = 0, hits = 0;
+            bool clears = false;
             for (const auto& a : trace->at(impact)) {
                 if (a.air && !stats.targets_air.value_or(false)) continue;
                 const double reach = radius + (a.tower ? .65 : 0.);
@@ -242,11 +243,14 @@ public:
                     score += margin * card.ranked_crown_damage;
                 } else {
                     ++bodies;
+                    // A single defender can hold the entire lane. Offer a
+                    // lethal cast if our front will still be there on impact.
+                    clears |= damage >= a.hp && trace->blocking(a.p,impact);
                     score += margin * (std::min(a.hp,damage) + 120.*a.worth *
                         std::min(1.,damage/a.hp));
                 }
             }
-            if (bodies && hits >= 2 && score > best) {
+            if (bodies && (hits >= 2 || clears) && score > best) {
                 best = score;
                 target = cell;
             }
