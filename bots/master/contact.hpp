@@ -444,7 +444,8 @@ struct History {
                 const auto& p = *e.position;
                 current.push_back({e.owner,e.entity_id,first_seen(e,o.tick),
                                    Point{p[0]*.001,o.own_y(p[1])*.001}});
-            } else if (cannon_marker(e.name) || e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1" ||
+            } else if (cannon_marker(e.name) || e.name == "Ghost" || e.name == "Ghost_EV1" ||
+                       e.name == "Ghost_EV1_Clone" || e.name == "GoblinDrill" || e.name == "GoblinDrill_EV1" ||
                 e.name == "Tombstone" || e.name == "GoblinHut_Rework" || e.name == "SpearGoblin_Dummy" ||
                 e.name == "DarkPrinceHero_Mount" || delayed_damage(e.name) || e.name == "MusketeerTurret" ||
                 (e.entity_kind == "area" && (e.name == "Graveyard_rework" || e.name == "Poison" ||
@@ -596,6 +597,8 @@ inline Point crossing(const History& history, const cr::Entity& e, Point p, int 
 
 enum class Fan { none, hunter, firecracker, evolved_firecracker };
 
+enum class GhostForm { none, royal, evolved, summon };
+
 struct Piece {
     Point p;
     double hp, full, worth;
@@ -611,6 +614,9 @@ struct Piece {
     Spawn spawn = Spawn::none;
     bool second_spawn = false;
     bool general = false, soldier = false, spectral = false;
+    GhostForm ghost = GhostForm::none;
+    bool ghost_invisible = false, ghost_hit = false;
+    double ghost_idle = 0.;
     int commander = -1;
     int drill_hides = 0;
     double birth = 1e6, death_elixir = 0., delayed = 0.;
@@ -632,9 +638,10 @@ struct Piece {
     Point across{}, recoil{};
     double size = .5; // Collision radius in tiles.
     double reach(const Piece& b) const { return range + size + b.size; }
-    bool accepts(const Piece& b, double now) const {
-        return own != b.own && !b.spectral && b.hp > 0 && now >= b.arrival && (!structures || b.building) &&
-               (b.air ? vs_air : vs_ground);
+    bool bridges_only() const { return !air && ghost == GhostForm::none; }
+    bool accepts(const Piece& b, double now, bool area = false) const {
+        return own != b.own && !b.spectral && (area || !b.ghost_invisible) && b.hp > 0 &&
+               now >= b.arrival && (!structures || b.building) && (b.air ? vs_air : vs_ground);
     }
 };
 // Only a candidate generated from the current owner's public action mask
@@ -706,7 +713,7 @@ inline bool overlaps(Point center, double radius, const Piece& a) {
 }
 
 struct Field : std::vector<Piece> {
-    struct Blast { Point p; double at, damage; bool own; };
+    struct Blast { Point p; double at, damage; bool own; double radius = 3.; bool ground_only = false; };
     struct Ray {
         Point origin, end;
         double next, damage;
@@ -930,6 +937,10 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
         a.size = radius(name);
         a.sight = sight_range(name);
         a.ignores_pushback = ignores_area_pushback(name);
+        if (name == "Ghost" || name == "Ghost_EV1" || name == "Ghost_EV1_Clone") {
+            a.ghost = name == "Ghost_EV1" ? GhostForm::evolved : GhostForm::royal;
+            a.ghost_invisible = true;
+        }
         a.period = std::max(.25, s->hit_speed_ms.value_or(1200) * .001);
         a.damage = s->ranked_damage.value_or(0);
         a.range = s->range.value_or(1250) * .001;
@@ -1030,6 +1041,38 @@ inline Piece body(const Stats* s, Point p, double hp, double full, double worth,
             a.decay = full / 20.;
     }
     return a;
+}
+
+// GhostEvo.attackEnded and the summon rows in locked 16.635.8. These are
+// independent ground units, deployed on either side of the struck target.
+struct GhostEcho {
+    Point source, target;
+    int reference;
+    bool own;
+};
+
+inline Piece ghost_summon(Point p, double hp, double full, bool own) {
+    auto a = body(&Ghost.stats,p,hp,full,.5,own,false);
+    a.ghost = GhostForm::summon;
+    a.ghost_invisible = false;
+    a.damage = 130.;
+    a.windup = .9;
+    return a;
+}
+
+inline void ghost_echoes(Field& f, const GhostEcho& echo, double now) {
+    const auto dir = direction(echo.source,echo.target);
+    const Point across{-dir.y,dir.x};
+    for (double sign : {-2.,2.}) {
+        if (f.size() >= 54) return;
+        auto p = offset(echo.target,across,sign);
+        p = {std::clamp(p.x,.5,17.5),std::clamp(p.y,.5,31.5)};
+        auto a = ghost_summon(p,130.,130.,echo.own);
+        a.arrival = now + .05;
+        a.ready = a.arrival + .8;
+        a.target = echo.reference;
+        f.push_back(a);
+    }
 }
 
 // Secondary bodies may not have an independent card. Keep them in the
@@ -1782,7 +1825,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         }
         // Mounted rider is not another independently targetable melee body.
         if (e.name == "RamRider" || e.name.starts_with("SpearGoblinGiant") ||
-            e.name == "IceWizardHeroFloatingCube")
+            e.name == "IceWizardHeroFloatingCube" || e.name == "GhostOverlay")
             continue;
         const double hp = e.hitpoints.value_or(e.max_hitpoints.value_or(0));
         if (hp <= 0.)
@@ -1790,6 +1833,8 @@ inline Field observe(const cr::Observation& o, const History& prev) {
         Point p{(*e.position)[0] * .001, o.own_y((*e.position)[1]) * .001};
         auto a = body(s, p, hp, e.max_hitpoints.value_or(int(hp)), cost, e.owner == o.owner,
                       e.entity_kind == "building", prev.speed(e, p, o.tick));
+        if (e.name.starts_with("Ghost_EV1_Summon_"))
+            a = ghost_summon(p,hp,e.max_hitpoints.value_or(130),e.owner == o.owner);
         if (e.name == "BarrelGoblin" || e.name == "Goblin")
             a.windup = first_strike(e.name);
         a.entity = e.entity_id;
@@ -1841,6 +1886,11 @@ inline Field observe(const cr::Observation& o, const History& prev) {
             if (a.spawn == Spawn::drill && clock.remaining_native_ms.value_or(0) > 0)
                 a.birth = a.ready + .95;
         }
+        if (a.ghost == GhostForm::royal || a.ghost == GhostForm::evolved)
+            // The public SDK excludes invisible enemies but exposes no
+            // invisibility bit for our own. Only infer the opening cloak.
+            a.ghost_invisible = a.own && (a.ready > 0. ||
+                (prev.tick >= 0 && prev.tick + 5 == o.tick && prev.age(e,o.tick) < 1.25));
         if (e.name == "DarkPrinceHero_Mount" && !e.hitpoints && prev.speed(e, p, o.tick) <= .01)
             a.ready = std::max(a.ready, 1. - prev.age(e, o.tick));
         if (e.name == "MusketeerTurret" && !e.deployment_runtime) {
@@ -1956,7 +2006,7 @@ inline Field observe(const cr::Observation& o, const History& prev) {
                 double score = 0.;
                 for (int i = 0; i < int(f.size()); ++i) {
                     const auto& b = f[i];
-                    if (!a.accepts(b, 0.) || (!a.air && (a.p.y - 16.) * (b.p.y - 16.) < 0.))
+                    if (!a.accepts(b, 0.) || (a.bridges_only() && (a.p.y - 16.) * (b.p.y - 16.) < 0.))
                         continue;
                     const auto d = std::sqrt(a.p.gap2(b.p));
                     if (d > a.sight + a.size + b.size || d <= a.blind || d < .01)
@@ -2051,7 +2101,7 @@ inline int choose(Piece& a, const Field& f, double now) {
         const double sight = a.sight + a.size + b.size;
         if ((d > r * r && (!a.speed || (!b.tower && d > sight * sight))) || d < a.blind * a.blind)
             continue;
-        if (!a.air && (a.p.y - 16.) * (b.p.y - 16.) < 0 && (a.p.x - 9.) * (b.p.x - 9.) < 0)
+        if (a.bridges_only() && (a.p.y - 16.) * (b.p.y - 16.) < 0 && (a.p.x - 9.) * (b.p.x - 9.) < 0)
             d += 18.;
         // Compare center distances. For the first second a clear
         // approach vector breaks close calls, but a nearer lure
@@ -2278,6 +2328,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
     std::vector<Point> pos(capacity);
     std::vector<unsigned> connected(capacity);
     std::vector<unsigned char> stun(capacity), snare(capacity), cold(capacity);
+    std::vector<GhostEcho> echoes;
     for (int step = 0; step < steps; ++step) {
         const double now = step * dt, until = now + dt;
         if (f.activation.source >= 0)
@@ -2332,7 +2383,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                         cold[a.destination] = 1;
                     if (a.splash)
                         for (int k = 0; k < int(f.size()); ++k) {
-                            if (k == a.destination || !a.accepts(f[k], now) || victim.p.gap2(f[k].p) >= 2.25)
+                            if (k == a.destination || !a.accepts(f[k], now, true) || victim.p.gap2(f[k].p) >= 2.25)
                                 continue;
                             strike(k, a.damage);
                             if (a.frost)
@@ -2346,8 +2397,11 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 a.recoil = {};
                 continue;
             }
-            if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed))
+            if (a.hp <= 0 || now < a.ready || (!a.damage && !a.speed)) {
+                if (a.ghost == GhostForm::summon && now >= a.arrival && now < a.ready)
+                    a.ghost_idle += dt;
                 continue;
+            }
             if (i == skill.source && skill.kind == Power::whirl && skill.start >= 0 && age < 18) {
                 // Integrate 250 ms pulses on the forecast's 200 ms clock.
                 int pulses = std::min(14, (age + 1) * 4 / 5) - age * 4 / 5;
@@ -2423,10 +2477,15 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             const int j = choose(a, f, now);
             retarget(a, f, j);
-            if (j < 0)
+            if (j < 0) {
+                if (a.ghost != GhostForm::none && !a.ghost_invisible)
+                    a.ghost_idle += dt;
                 continue;
+            }
             const Piece& b = f[j];
             const double d2 = a.p.gap2(b.p), reach = a.reach(b);
+            if (a.ghost != GhostForm::none && !a.ghost_invisible)
+                a.ghost_idle = d2 <= reach * reach ? 0. : a.ghost_idle + dt;
             // The two evolved barbarians each carry one ranged attack.
             // After releasing it they close to melee while it is in flight.
             if (a.spear >= 0. && a.spear <= now) {
@@ -2462,7 +2521,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 } else {
                     a.in_range = false;
                     Point goal = b.p;
-                    if (!a.air && (a.p.y - 16.) * (goal.y - 16.) < 0. && std::abs(a.p.y - 16.) > .65) {
+                    if (a.bridges_only() && (a.p.y - 16.) * (goal.y - 16.) < 0. && std::abs(a.p.y - 16.) > .65) {
                         goal = {a.p.x < 9 ? 3.5 : 14.5, a.p.y < 16 ? 16.7 : 15.3};
                         d = std::sqrt(a.p.gap2(goal));
                     }
@@ -2522,6 +2581,13 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (a.frost || a.ice)
                 cold[j] = std::max<int>(cold[j], a.ice ? 2 : 1);
             strike(j, hit * (a.miner && b.tower ? .2 : 1.));
+            if (a.ghost != GhostForm::none && a.ghost_invisible) {
+                a.ghost_hit = true;
+                if (a.ghost == GhostForm::evolved) {
+                    echoes.push_back({a.p,b.p,j,a.own});
+                    f.blasts.push_back({b.p,until+.25,130.,a.own,1.,true});
+                }
+            }
             if (a.zap) {
                 stun[j] = 1;
                 if (a.chain) {
@@ -2572,7 +2638,7 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (a.line > 0. && d2 > .01) {
                 const double dx = (b.p.x - a.p.x) / std::sqrt(d2), dy = (b.p.y - a.p.y) / std::sqrt(d2);
                 for (int k = 0; k < int(f.size()); ++k) {
-                    if (k == j || !a.accepts(f[k], now))
+                    if (k == j || !a.accepts(f[k], now, true))
                         continue;
                     double x = f[k].p.x - a.p.x, y = f[k].p.y - a.p.y;
                     double along = x * dx + y * dy;
@@ -2583,7 +2649,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
                 }
             } else if (a.splash)
                 for (int k = 0; k < int(f.size()); ++k)
-                    if (k != j && a.accepts(f[k], now) && b.p.gap2(f[k].p) < 2.25) {
+                    if (k != j && a.accepts(f[k], now, true) &&
+                        (a.ghost == GhostForm::none ? b.p.gap2(f[k].p) < 2.25 : overlaps(b.p,1.,f[k]))) {
                         strike(k, hit);
                         if (a.frost || a.ice)
                             cold[k] = std::max<int>(cold[k], a.ice ? 2 : 1);
@@ -2749,7 +2816,8 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             if (area.at <= now + 1.e-6 || area.at > until + 1.e-6) continue;
             for (int k = 0; k < int(f.size()); ++k) {
                 const auto& b = f[k];
-                if (b.own != area.own && b.hp > 0. && b.arrival <= now && overlaps(area.p,3.,b))
+                if (b.own != area.own && b.hp > 0. && b.arrival <= now &&
+                    (!area.ground_only || !b.air) && overlaps(area.p,area.radius,b))
                     strike(k,area.damage);
             }
         }
@@ -2879,6 +2947,12 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             }
             if (snare[i])
                 a.slowed = until + 2.;
+            if (a.ghost_hit) {
+                a.ghost_invisible = a.ghost_hit = false;
+                a.ghost_idle = 0.;
+            } else if (a.ghost != GhostForm::none && a.ghost_idle >= 2. - 1.e-6) {
+                a.ghost_invisible = true;
+            }
             a.lost_shield += std::min(a.shield, damage[i]);
             a.shield = std::max(0., a.shield - damage[i]);
             a.hp -= damage[i] + (now >= a.ready ? dt * a.decay : 0.);
@@ -2906,6 +2980,9 @@ inline Result project(Field f, const cr::Observation& o, int steps, Cast cast = 
             else if (until + 1.e-6 >= a.birth && until >= a.arrival)
                 produce(f, a, until);
         }
+        for (const auto& echo : echoes)
+            ghost_echoes(f,echo,until);
+        echoes.clear();
         out.end = until;
         lead += fell[0] - fell[1];
         if (fell[0] >= 3 || fell[1] >= 3 || (sudden && fell[0] != fell[1])) {

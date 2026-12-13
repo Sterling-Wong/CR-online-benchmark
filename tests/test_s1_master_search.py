@@ -1706,8 +1706,93 @@ void check_cannon_barrage(const cr::Observation& obs) {
     assert(view[view.barrages[0].hit.front()].entity == enemy.entity_id);
 }
 
+void check_royal_ghost(const cr::Observation& obs) {
+    using namespace contact;
+    const auto* evolved = find_stats(Ghost.id,1);
+    assert(evolved && evolved->unit == "Ghost_EV1");
+    auto tower = [](Point p, bool own, double d = 0.) {
+        Piece unit{p,4858.,4858.,0.,own,true};
+        unit.tower = unit.vs_air = true;
+        unit.damage = d;
+        unit.size = 1.;
+        unit.speed = 0.;
+        unit.range = 7.5;
+        unit.period = unit.windup = .8;
+        return unit;
+    };
+
+    Field approach;
+    approach.push_back(tower({9.,8.5},true,173.));
+    approach.push_back(body(&Ghost.stats,{9.,18.5},1840.,1840.,3.,false,false));
+    assert(!approach[1].air && !approach[1].bridges_only());
+    assert(choose(approach[0],approach,0.) == -1);
+    assert(approach[0].accepts(approach[1],0.,true));
+    Trajectory trace;
+    project(approach,obs,16,{},&trace);
+    assert(trace.samples[14].size() == 1);
+    assert(std::abs(trace.samples[14][0].p.x-9.) < 1.e-6 && trace.samples[14][0].p.y < 15.);
+    assert(trace.samples[14][0].hp == 1840.);
+
+    Field attack;
+    attack.push_back(tower({9.,16.2},true));
+    attack.push_back(body(evolved,{9.,18.},1840.,1840.,3.,false,false));
+    trace = {};
+    assert(project(attack,obs,8,{},&trace).loss[1] == 551.);
+    const auto& children = trace.samples[5];
+    assert(children.size() == 3);
+    assert(children[1].hp == 130. && children[2].hp == 130.);
+    assert(std::abs(children[1].p.gap2(children[2].p)-16.) < 1.e-6);
+    trace = {};
+    project(attack,obs,14,{},&trace);
+    assert(trace.samples[13].size() == 3); // Repeated visible hits summon nothing.
+    attack[1] = body(&Ghost.stats,{9.,18.},1840.,1840.,3.,false,false);
+    assert(project(attack,obs,8).loss[1] == 421.);
+
+    attack[0] = tower({9.,16.2},true,173.);
+    trace = {};
+    project(attack,obs,12,{},&trace);
+    assert(trace.samples[5][0].hp == 1840.);
+    assert(trace.samples[11][0].hp < 1840.);
+
+    Field quiet;
+    quiet.push_back(tower({9.,12.},true,173.));
+    auto retreat = body(&Ghost.stats,{9.,17.},1840.,1840.,3.,false,false);
+    retreat.ghost_invisible = false;
+    retreat.speed = 0.;
+    quiet.push_back(retreat);
+    trace = {};
+    project(quiet,obs,25,{},&trace);
+    assert(trace.samples[16][0].hp < 1840.); // It was targetable while visible.
+    assert(trace.samples[16][0].hp == trace.samples[24][0].hp); // It recloaks outside melee range.
+
+    auto visible = obs;
+    cr::Entity royal{};
+    royal.entity_id = 301;
+    royal.owner = 1 - obs.owner;
+    royal.name = "Ghost_EV1";
+    royal.entity_kind = "character";
+    royal.position = cr::Point{9000,obs.own_y(18000)};
+    royal.hitpoints = royal.max_hitpoints = 1840;
+    auto child = royal;
+    child.entity_id = 302;
+    child.name = "Ghost_EV1_Summon_Left";
+    child.hitpoints = child.max_hitpoints = 130;
+    auto overlay = royal;
+    overlay.entity_id = 303;
+    overlay.name = "GhostOverlay";
+    visible.entities = {royal,child,overlay};
+    const auto actual = observe(visible,{});
+    const auto parent = std::ranges::find(actual,royal.entity_id,&Piece::entity);
+    const auto summoned = std::ranges::find(actual,child.entity_id,&Piece::entity);
+    assert(parent != actual.end() && parent->ghost == GhostForm::evolved && !parent->ghost_invisible);
+    assert(summoned != actual.end() && summoned->ghost == GhostForm::summon &&
+           summoned->damage == 130. && summoned->windup == .9 && !summoned->ghost_invisible);
+    assert(std::ranges::find(actual,overlay.entity_id,&Piece::entity) == actual.end());
+}
+
 cr::Action decide(const cr::Observation& obs) {
     check_contacts(obs);
+    check_royal_ghost(obs);
     check_fans(obs);
     check_cannon_barrage(obs);
     check_zap(obs);
