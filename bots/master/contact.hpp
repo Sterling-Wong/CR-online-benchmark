@@ -1877,6 +1877,7 @@ struct Trajectory {
         Point p;
         double hp, worth;
         bool air, tower, king;
+        bool building = false;
     };
     std::array<std::vector<Target>, 26> samples;
     std::array<std::array<double,2>,26> front{};
@@ -1886,7 +1887,7 @@ struct Trajectory {
         for (const auto& a : field) {
             if (a.hp <= 0. || a.arrival > now) continue;
             if (!a.own)
-                points.push_back({a.p, a.hp, a.worth, a.air, a.tower, a.king && !a.damage});
+                points.push_back({a.p, a.hp, a.worth, a.air, a.tower, a.king && !a.damage, a.building});
             else if (!a.building && a.hp >= 250. && a.damage > 0.) {
                 auto& y = front[step][a.p.x >= 9.];
                 y = std::max(y,a.p.y);

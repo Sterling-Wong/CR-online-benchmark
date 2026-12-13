@@ -206,6 +206,35 @@ public:
         return index;
     }
 
+    // Compare the first three pulses on the projected path. A defender
+    // leaving the radius does not take all the damage. The main search
+    // simulates the full cast, including later Poison pulses.
+    static double area_score(const cr::cards::Card& card, const contact::Trajectory& trace,
+                             contact::Point p, double radius) {
+        const bool quake = card.id == cr::cards::Earthquake.id;
+        double score = 0.;
+        bool body = false, tower = false, covers = false;
+        for (int i = 0; i < 3; ++i) {
+            const double at = (quake ? 2. : 2.5) + i;
+            for (const auto& a : trace.at(at)) {
+                if (quake && a.air) continue;
+                const double reach = radius + (a.tower ? .65 : 0.);
+                if (p.gap2(a.p) > reach*reach) continue;
+                if (a.king) return 0.;
+                if (a.tower) {
+                    tower = true;
+                    score += card.ranked_crown_damage / (quake ? 3. : 8.);
+                } else {
+                    body = true;
+                    covers |= trace.blocking(a.p,at);
+                    const double hit = quake ? (a.building ? 455. : 130.) : 147.;
+                    score += std::min(a.hp,hit);
+                }
+            }
+        }
+        return body && (tower || covers) ? score : 0.;
+    }
+
     // Find a legal burst that catches moving defenders and a tower
     // together. This only proposes a cell. The full exchange forecast
     // still prices the elixir, travel, shield breaks and counterplay.
@@ -214,7 +243,8 @@ public:
         if (legal[slot].empty()) return -1;
         const auto& card = *cards[slot];
         const auto id = card.id;
-        if (id != Fireball.id && id != Rocket.id && id != Snowball.id && id != Zap.id &&
+        const bool area = id == Poison.id || id == Earthquake.id;
+        if (!area && id != Fireball.id && id != Rocket.id && id != Snowball.id && id != Zap.id &&
             id != Arrows.id && id != Lightning.id && id != Freeze.id) return -1;
         if (!trace) contact::project(field,o,26,{},&trace.emplace());
         const auto& stats = *variants[slot];
@@ -224,6 +254,14 @@ public:
         cr::Cell target{};
         for (auto cell : legal[slot]) {
             const contact::Point p{cell[0]+.5, o.own_row(cell[1])+.5};
+            if (area) {
+                const double score = area_score(card,*trace,p,radius);
+                if (score > best) {
+                    best = score;
+                    target = cell;
+                }
+                continue;
+            }
             const double distance = std::sqrt(p.gap2({9.,3.}));
             const double impact = id == Zap.id || id == Freeze.id ? 1.25 : id == Lightning.id ? 2.1 :
                 id == Arrows.id ? 1.25 + distance/22. :

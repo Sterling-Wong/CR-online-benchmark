@@ -192,6 +192,18 @@ void check_exchange(const cr::Observation& obs) {
         line[1].hp = 0.;
         trace.record(line,8,1.6);
         assert(!trace.blocking({4.,20.},1.7));
+        contact::Trajectory zone;
+        for (auto& frame : zone.samples)
+            frame.push_back({{4.,25.},3000.,0.,false,true,false,true});
+        const auto score = plans::detail::Pool::area_score;
+        const contact::Point aim{4.,23.};
+        assert(!score(Earthquake,zone,aim,3.));
+        zone.samples[contact::Trajectory::frame(2.)].push_back({aim,1600.,3.,false,false,false,true});
+        assert(score(Earthquake,zone,aim,3.) == 455. + Earthquake.ranked_crown_damage);
+        for (auto& frame : zone.samples)
+            frame.push_back({aim,900.,3.,true,false,false});
+        assert(score(Earthquake,zone,aim,3.) == 455. + Earthquake.ranked_crown_damage);
+        assert(score(Poison,zone,aim,3.) > 440.);
         auto view = obs;
         auto& mask = *view.placements[0];
         mask.visible_card_id = mask.effective_card_id = Fireball.id;
