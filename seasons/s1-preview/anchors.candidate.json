@@ -3,6 +3,23 @@
   "salt": "cr-benchmark-16.635.8-s1.v1",
   "reference": "strong",
   "rating_basis": "s1-strong-v2",
+  "calibration_amendment": {
+    "pair": [
+      "strong",
+      "expert"
+    ],
+    "schedule_pair": "s1-preview-pr-cross-18-07",
+    "deck_ids": [
+      "p13",
+      "p22"
+    ],
+    "original_seed": 46847,
+    "replacement_seed": 46848,
+    "reason": "CRForge refusal at tick 2968 (EliteArcherHero triple shot after the hero left play)",
+    "registration": "https://github.com/Sterling-Wong/CR-online-benchmark/commit/6083ba8abc174a79b6cc5ae8bcdb69c406c123a1",
+    "receipt_referee_sha256": "6c50bb391c3b926556c48196cee40f83b30c83d387e5afaa25608e12abadaded",
+    "event_referee_sha256": "909957953e73ea17596f7113ebb3bf816c124fb2a54739572ce142754dab8404"
+  },
   "anchors": [
     {
       "calibration_ci": [

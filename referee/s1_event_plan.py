@@ -200,7 +200,7 @@ def calibration(config, report, runtime):
             or any(r["status"] != "completed" for r in receipts) or any(evidence["timeouts"].values())
             or any(r["spec"]["runtime"] != "docker" for r in receipts)):
         raise ValueError("calibration receipts differ from the released evidence")
-    frozen_environment = _calibrated_environment(config)
+    frozen_environment = _calibrated_environment(config, receipts=True)
     if any(any(receipt["spec"].get(key) != value for key, value in frozen_environment.items())
            for receipt in receipts):
         raise ValueError("calibration is inconsistent with the released evaluation environment")
@@ -212,7 +212,8 @@ def calibration(config, report, runtime):
 
 
 
-def _calibrated_environment(config):
+def _calibrated_environment(config, *, receipts=False):
+    """Keep the measured source pinned when a schedule amendment changes the event planner."""
     locked = config["calibration"]["environment"]
     keys = ("referee_sha256", "image", "engine_build", "crforge_lock", "runtime", "limits")
     compilers = locked.get("compilers", [])
@@ -220,7 +221,14 @@ def _calibrated_environment(config):
             or not isinstance(locked.get("image"), str)
             or not compilers[0].startswith("docker-compiler:")):
         raise ValueError("official calibration requires Docker with the frozen C++ compiler")
-    return {**{key: locked[key] for key in keys}, "compiler": compilers[0]}
+    result = {**{key: locked[key] for key in keys}, "compiler": compilers[0]}
+    if amendment := config.get("calibration_amendment"):
+        if (locked["referee_sha256"] != amendment["receipt_referee_sha256"]
+                or not _sha(amendment["event_referee_sha256"])):
+            raise ValueError("invalid S1 calibration amendment source binding")
+        if not receipts:
+            result["referee_sha256"] = amendment["event_referee_sha256"]
+    return result
 
 
 def games_for(event, mode, roster, anchor_ids, deck_ids):

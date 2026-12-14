@@ -25,6 +25,19 @@ def _replay_data(match_id, result):
 
 
 class EventScheduleTests(unittest.TestCase):
+    def test_amendment_pins_distinct_archive_and_event_source_hashes(self):
+        env = {"referee_sha256": "a" * 64, "image": "locked", "engine_build": {}, "crforge_lock": {},
+               "runtime": "docker", "limits": {}, "compilers": ["docker-compiler:test"]}
+        config = {"calibration": {"environment": env},
+                  "calibration_amendment": {"receipt_referee_sha256": "a" * 64, "event_referee_sha256": "b" * 64}}
+        archived = s1_event_plan._calibrated_environment(config, receipts=True)
+        current = s1_event_plan._calibrated_environment(config)
+        self.assertEqual(archived["referee_sha256"], "a" * 64)
+        self.assertEqual(current, {**archived, "referee_sha256": "b" * 64})
+        env["referee_sha256"] = "c" * 64
+        with self.assertRaises(ValueError):
+            s1_event_plan._calibrated_environment(config)
+
     def test_size_exam_and_symmetric_pairs(self):
         deck_ids = list(load_season()["decks"])
         anchor_ids = ["official:" + key for key in s1_event_plan.ANCHORS]

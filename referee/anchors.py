@@ -114,8 +114,17 @@ def calibration_schedule(season, *, candidate=False, pilot=False):
     decks = list(load_decks())
     jobs = []
 
+    amendment = config.get("calibration_amendment") if season == S1 and not pilot else None
+    replaced = []
+
     def append(rows, a, b):
         for row in rows:
+            if (amendment and [a, b] == amendment["pair"]
+                    and row["schedule_id"].rsplit("-", 1)[0] == amendment["schedule_pair"]):
+                if row["deck_ids"] != amendment["deck_ids"] or row["seed"] != amendment["original_seed"]:
+                    raise ValueError("S1 calibration amendment does not match the original opening")
+                replaced.append(row["challenger_seat"])
+                row = {**row, "seed": amendment["replacement_seed"]}
             seats = (entries[a], entries[b]) if row["challenger_seat"] == 0 else (entries[b], entries[a])
             jobs.append((seats, row["deck_ids"], row["seed"], {
                 "competition": row, "replay_public": False,
@@ -139,6 +148,11 @@ def calibration_schedule(season, *, candidate=False, pilot=False):
             for row in rows:
                 append([row], a, row["opponent"])
 
+    if amendment:
+        seed = amendment["replacement_seed"]
+        if (replaced != [0, 1] or type(seed) is not int or not 10001 <= seed <= 61000
+                or seed == amendment["original_seed"] or sum(job[2] == seed for job in jobs) != 2):
+            raise ValueError("expected one reciprocal S1 calibration pair with an unused seed")
     return config, entries, jobs
 
 

@@ -168,6 +168,22 @@ class AnchorTests(unittest.TestCase):
         self.assertEqual(len(pilot), len(candidate))
         self.assertNotEqual([row[2] for row in pilot], [row[2] for row in candidate])
 
+    def test_s1_amendment_changes_only_both_seats_of_the_failed_opening(self):
+        config = anchors.load_anchors(schedule.S1, candidate=True)
+        original = dict(config)
+        original.pop("calibration_amendment")
+        with patch.object(anchors, "anchor_opponent", side_effect=lambda x, **_: x["id"]):
+            with patch.object(anchors, "load_anchors", return_value=original):
+                _, _, before = anchors.calibration_schedule(schedule.S1)
+            _, _, after = anchors.calibration_schedule(schedule.S1, candidate=True)
+        changed = [(a, b) for a, b in zip(before, after, strict=True) if a != b]
+        self.assertEqual([b[0] for a, b in changed], [("strong", "expert"), ("expert", "strong")])
+        self.assertNotIn(46848, {job[2] for job in before})
+        for (seats, decks, seed, opts), new in changed:
+            self.assertEqual((decks, seed), (["p13", "p22"], 46847))
+            row = {**opts["competition"], "seed": 46848}
+            self.assertEqual(new, (seats, decks, 46848, {**opts, "competition": row}))
+
     def test_calibration_runs_full_round_robin_and_freezes_versions(self):
         config = {"schema": "cr.anchors.v1", "salt": "test", "reference": "weak",
                   "anchors": [{"id": tier, "package": f"bots/{tier}", "rating": None}
