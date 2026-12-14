@@ -94,6 +94,24 @@ class GitRankedPackageChecks(unittest.TestCase):
     def write(self, relative, files):
         packages.materialize(files, self.repo / "submissions" / relative)
 
+    def test_s2_closed_for_new_pr_and_old_plan_but_archives_still_readable(self):
+        self.write("s1/alice__one", example("s1/code"))
+        base = self.commit("base")
+        self.write("s2/alice__two", example("s2/one-trick"))
+        head = self.commit("S2")
+        with self.assertRaisesRegex(ValueError, "S2 暂未开放"):
+            packages.pull_request(base, head, "Alice")
+        identity = packages.submission_identity(base, head, "Alice")
+        files, version = packages.read_submission(identity)
+        self.assertEqual(files, example("s2/one-trick"))
+        version["pr"] = 12
+        with patch.object(competition.history, "stage_manifest", return_value={"version": version}):
+            with self.assertRaisesRegex(ValueError, "S2 暂未开放"):
+                competition.plan(base, head, "Alice", 12, "merged", 42)
+        with self.assertRaisesRegex(ValueError, "S2 暂未开放"):
+            competition.evaluate_shard({"version": version}, "0/1", 1)
+
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
     def test_examples_pass_pr_preflight(self):
         samples = {
             "s1/code": (S1, "code", None),
@@ -122,6 +140,7 @@ class GitRankedPackageChecks(unittest.TestCase):
                 if mode:
                     self.assertEqual(submitted_lineup(files)["mode"], mode)
 
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
     def test_s2_quota_uses_base_tree_and_allows_same_slug_updates(self):
         self.write("s2/alice__first", example("s2/one-trick"))
         self.write("s2/Sterling-Wong__first", example("s2/five-deck"))
@@ -178,13 +197,14 @@ class GitRankedPackageChecks(unittest.TestCase):
         self.assertEqual(version["sha256"], packages.inspect(files)["sha256"])
 
 
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
     def test_directory_defines_season_and_one_pr_cannot_cross_seasons(self):
         self.git("commit", "--allow-empty", "-qm", "base")
         base = self.git("rev-parse", "HEAD").decode().strip()
         for path, files, error in (
                 ("s1/alice__wrong", example("s2/one-trick"), "S1 uses fixed decks"),
                 ("s2/alice__wrong", example("s1/code"), "exactly one"),
-                ("s3/alice__wrong", example("s1/code"), "open season"),
+                ("s3/alice__wrong", example("s1/code"), "submissions/<season>"),
                 ("alice__wrong", example("s1/code"), "submission directory")):
             with self.subTest(path=path):
                 self.git("checkout", "-q", "--detach", base)
@@ -200,6 +220,7 @@ class GitRankedPackageChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one season"):
             packages.pull_request(base, head, "Alice")
 
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
     def test_legacy_s2_entry_keeps_slot_and_same_slug_can_move_to_s2(self):
         self.write("alice__first", example("s2/one-trick"))
         base = self.commit("legacy S2")

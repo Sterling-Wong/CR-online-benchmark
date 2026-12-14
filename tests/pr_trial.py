@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 
 from referee import history, packages
 from referee.compiler import COMPILER_TAG
-from referee.deckbuild import S1, S2, submitted_deck
-from referee.records import ROOT, RUNTIME, digest
+from referee.deckbuild import S1, S2
+from referee.records import ROOT, RUNTIME
 from referee.submission import evaluate_pr
 from referee.runner import IMAGE_TAG
 
@@ -59,6 +59,15 @@ def main():
                 args = (base, head, "fixture", number)
                 options = dict(runtime=runtime, public=site, image=IMAGE_TAG,
                                compiler_image=os.getenv("CR_TEST_COMPILER_IMAGE", COMPILER_TAG))
+                if season == S2:
+                    try:
+                        packages.pull_request(base, head, "fixture")
+                    except ValueError as exc:
+                        assert "S2 暂未开放" in str(exc)
+                    else:
+                        raise AssertionError("closed S2 entry passed preflight")
+                    assert evaluate_pr(*args, rejected=True, **options) is None
+                    continue
                 result = evaluate_pr(*args, **options)
                 if label == "broken":
                     assert result["status"] == "bot_fault"
@@ -71,10 +80,6 @@ def main():
             archive = Path(temp) / "archives" / f"pr-{number}-{head}.zip"
             history.pack(runtime, archive, number, head, "fixture")
             history.restore(Path(temp) / "restored", archive)
-            if season == S2:
-                expected = submitted_deck((folder / "deck.json").read_bytes())
-                assert result["spec"]["deck_versions"][0] == digest(expected)
-                assert result["spec"]["decks"][0] == expected
             versions = json.loads((site / "versions.json").read_bytes())
             expected_status = "failed" if label == "broken" else "completed"
             assert any(v["commit"] == head and v["status"] == expected_status and v["track"] == track
@@ -93,13 +98,13 @@ def main():
             try:
                 packages.pull_request(base, newer, "fixture")
             except ValueError as exc:
-                assert "eight cards" in str(exc)
+                assert "S2 暂未开放" in str(exc)
             else:
                 raise AssertionError("invalid deck passed preflight")
             assert evaluate_pr(base, newer, "fixture", number, rejected=True, **options) is None
         versions = json.loads((site / "versions.json").read_bytes())
         assert any(v["commit"] == newer and v["status"] == "failed" and v["slug"] == slug for v in versions)
-        assert any(v["commit"] == head and v["status"] == "completed" for v in versions)
+        assert any(v["commit"] == head and v["status"] == "failed" for v in versions)
     print(public / "index.html")
 
 

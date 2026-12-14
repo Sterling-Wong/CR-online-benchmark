@@ -103,15 +103,18 @@ cal=$(mktemp -d)
 gh release download s1-anchors-e24-m169-v1 -R Sterling-Wong/CR-online-benchmark \
   -p s1-calibration.tar.gz -p SHA256SUMS -D "$cal"
 (cd "$cal" && sha256sum -c SHA256SUMS && tar -xzf s1-calibration.tar.gz)
-cmp "$cal/audit/anchors.json" seasons/s1-preview/anchors.json
 python -B - "$cal" <<'PY'
-from pathlib import Path
 import sys
-from referee import anchors, s1_event_plan
-
+from pathlib import Path
+import json
+from referee import anchors, evaluate, s1_event_plan
 root = Path(sys.argv[1])
-evidence, games = s1_event_plan.calibration(
-    anchors.load_anchors(), root / "audit/report.json", root / "ledger")
+config = anchors.load_anchors()
+archived = json.loads((root / "audit/anchors.json").read_bytes())
+archived["calibration_amendment"]["event_referee_sha256"] = evaluate.source_hash()
+if config != archived:
+    raise ValueError("当前配置与校准归档或横评源码不一致")
+evidence, games = s1_event_plan.calibration(config, root / "audit/report.json", root / "ledger")
 print(evidence, len(games))
 PY
 ```
@@ -122,7 +125,7 @@ PY
 
 [赛程修订](https://github.com/Sterling-Wong/CR-online-benchmark/commit/6083ba8abc174a79b6cc5ae8bcdb69c406c123a1)只涉及 `s1-preview-pr-cross-18-07` 的 Strong / Expert 换边两局。保留卡组和物理席位，原种子 `46847` 顺延到本轮未占用的首个种子 `46848`。原组已完成的一局单独存放在证据包的 `retired/`，不计分。[补跑](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49198789054)包括替补两局和其余未开局的 40 局，合并保留的 8,958 局后重新核对全部输入。引擎和 BOT 保持原版，此异常仍可能在其他对局中触发。
 
-`anchors.json` 中的 `calibration_amendment` 分别锁定回执源码和后续横评源码。两版摘要涵盖的文件只有 `referee/anchors.py` 和 `referee/s1_event_plan.py` 有变动，分别用于重建修订赛程和核对两个版本。原始回执始终使用原裁判摘要。可在完整 Git 仓库的根目录复算这一版定标文件，保留上述 `$cal` 目录，并在临时目录恢复包含原分数和赛程修订的定标配置。
+`anchors.json` 中的 `calibration_amendment` 分别锁定回执源码和后续横评源码。原始回执始终使用原裁判摘要。校准发布时，横评源码已包含赛程修订与版本核对。之后调整 S2 投稿状态和总榜算法，更新了横评源码摘要。上方命令只允许归档配置中的 `event_referee_sha256` 更新为当前源码的实测摘要，其他字段须与归档完全一致。可在完整 Git 仓库的根目录复算这一版定标文件，保留上述 `$cal` 目录，并在临时目录恢复包含原分数和赛程修订的定标配置。
 
 ```bash
 verify=$(mktemp -d)

@@ -10,8 +10,16 @@ from .records import ROOT, digest
 S1 = "s1-preview"
 S2 = "s2-deckbuild"
 SUBMISSION_SEASONS = {"s1": S1, "s2": S2}
+OPEN_SEASONS = frozenset({S1})
 LINEUP_FILES = {"deck.json", "decks.json"}
 LINEUP_SIZE = 5
+
+
+def require_open_season(season):
+    """Guard ranked entry points while keeping local practice and archived packages readable."""
+    if season not in OPEN_SEASONS:
+        raise ValueError("S2 暂未开放，当前仅接受 S1 投稿（submissions/s1/）。" if season == S2
+                         else f"season is not open: {season}")
 
 
 @lru_cache(maxsize=1)

@@ -25,7 +25,7 @@ def submission_files(path, author=None):
     root = ROOT / "submissions"
     parent = path.parent
     if root.is_symlink() or parent.is_symlink() or parent.parent.resolve() != root:
-        raise ValueError("submission must be under this checkout's submissions/<open season>/ directory")
+        raise ValueError("submission must be under this checkout's submissions/<season>/ directory")
     relative = f"submissions/{parent.name}/{path.name}"
     season, _ = check_submission_path(relative, author)
     files = directory(path)
@@ -65,7 +65,7 @@ def _smoke_line(receipt):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path, help="submissions/<s1 or s2>/<GitHub login>__<bot slug>")
+    parser.add_argument("package", type=Path, help="submissions/s1/<GitHub login>__<bot slug> (s2 is for local practice only)")
     parser.add_argument("--author", help="check the submission against this GitHub login")
     parser.add_argument("--smoke", action="store_true", help="play four symmetric matches against mid")
     parser.add_argument("--local", action="store_true", help="run --smoke with host Python or g++ for trusted bots")
@@ -79,6 +79,8 @@ def main(argv=None):
     except ValueError as error:
         parser.error(str(error))
 
+    if metadata["season"] != S1:
+        print("S2 暂未开放。本次检查仅供本地练习。", file=sys.stderr)
     print(json.dumps(metadata, ensure_ascii=False))
     if not args.smoke:
         return 0

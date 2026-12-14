@@ -36,7 +36,7 @@ def check_submission_path(path, author=None):
 
     parts = path.split("/") if isinstance(path, str) else []
     if len(parts) != 3 or parts[0] != "submissions" or parts[1] not in SUBMISSION_SEASONS:
-        raise ValueError("expected submissions/<open season>/<GitHub login>__<bot slug>")
+        raise ValueError("expected submissions/<season>/<GitHub login>__<bot slug>")
     check_submission_slug(parts[2], author)
     return SUBMISSION_SEASONS[parts[1]], parts[2]
 
@@ -240,7 +240,11 @@ def read_submission(identity, *, require_profile=True):
 
 
 def pull_request(base, head, author):
-    files, version = read_submission(submission_identity(base, head, author))
+    from .deckbuild import require_open_season
+
+    identity = submission_identity(base, head, author)
+    require_open_season(identity["season"])
+    files, version = read_submission(identity)
     check_quota(base, version)
     return files, version
 

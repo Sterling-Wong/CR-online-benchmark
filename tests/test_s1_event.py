@@ -25,6 +25,11 @@ def _replay_data(match_id, result):
 
 
 class EventScheduleTests(unittest.TestCase):
+    def test_published_event_binding_matches_current_referee(self):
+        config = s1_event_plan.anchors.load_anchors()
+        bound = s1_event_plan._calibrated_environment(config)
+        self.assertEqual(bound["referee_sha256"], s1_event_plan.source_hash())
+
     def test_amendment_pins_distinct_archive_and_event_source_hashes(self):
         env = {"referee_sha256": "a" * 64, "image": "locked", "engine_build": {}, "crforge_lock": {},
                "runtime": "docker", "limits": {}, "compilers": ["docker-compiler:test"]}

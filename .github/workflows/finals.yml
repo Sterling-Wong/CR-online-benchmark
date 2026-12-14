@@ -1,14 +1,12 @@
 name: Season finals
 on:
-  schedule:
-    - cron: '0 3 1 * *'
   workflow_dispatch:
     inputs:
       season:
         description: Season to play
         required: true
         type: choice
-        options: [s2-deckbuild, s1-preview]
+        options: [s1-preview]
 permissions:
   contents: read
 env:
@@ -27,7 +25,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          SEASON: ${{ inputs.season || 's2-deckbuild' }}
+          SEASON: ${{ inputs.season }}
         run: |
           export CR_BENCH_RUNTIME="$RUNNER_TEMP/history"
           bash .github/scripts/restore-history.sh

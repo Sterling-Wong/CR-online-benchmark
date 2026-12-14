@@ -8,7 +8,7 @@
 
 ## 一、本地命令速查
 
-以 S1 C++ 作品 `pkg=submissions/s1/alice__first` 为例（S2 改为 `submissions/s2/...`，模型赛道将 `code` 换为 `model`）：
+命令使用 S1 C++ 示例 `pkg=submissions/s1/alice__first`。模型赛道建包时用 `model`。
 
 | 用途 | 命令 |
 | --- | --- |
@@ -22,7 +22,8 @@
 | **终端复盘与帧态势查看** | `python workspace/inspect_replay.py <replay.json.gz 或 receipt.json> [--all-events \| --tick 1800 \| --window 1500:1850 --step 50]` |
 | **计时器** | 社区可选 `python workspace/timer.py start "$pkg"`。正式横评按[横评手册](../../AGENT_PROMPT_PARTICIPANT.md)使用 `python workspace/timer.py start "$pkg" --participant --track "$track" --budget "$budget"`。共用操作有 `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
 
-- **S2 单局对战参数**：己方用第 1 套阵容打固定陪练时加 `--season s2 --deck-a 0 --deck-b p02`；双方均有阵容时各传 `0..4` 槽位。`play.py` 传入 `--no-publish` 或 `--output <目录>` 可跳过刷新本地 `results/s1-preview/` 门户页，便于并发脚本安全调用；加 `--summary` 输出精简胜负与回放路径。
+- **S2 本地预览参数**。己方用第 1 套阵容打固定陪练时加 `--season s2 --deck-a 0 --deck-b p02`。双方均有阵容时各传 `0..4` 槽位。
+- **单局输出**。`play.py` 传入 `--no-publish` 或 `--output <目录>` 可跳过刷新本地门户页，便于并发脚本安全调用。加 `--summary` 输出精简胜负与回放路径。
 - **静态预检**：`python workspace/check.py "$pkg" --author alice` 校验目录、包体上限、`meta.json` 与 S2 阵容格式。`check.py` 的 `--local` 必须与 `--smoke` 同用。
 - **`scaffold.py` 署名参数**：未传署名和模型时默认为 `human`，模型与工具为 `null`。AI 独立开发用 `--written-by ai`，人和 AI 都参与策略设计或实现用 `--written-by human+ai`，同时传入实际 `--model` 和 `--tool`。
 
@@ -30,7 +31,7 @@
 
 ## 二、官方陪练基线（测试、诊断与定标）
 
-以下官方 BOT 均可作为 `play.py --bot-b <目录>` 的对手。S1 以原版 Strong 为零点，六个锚点的分数与区间见 [S1 赛季规则与定标结果](../../seasons/s1-preview/README.md)。S2 决斗锚点分数见 [S2 赛季规则](../../seasons/s2-deckbuild/README.md)。
+以下官方 BOT 均可作为 `play.py --bot-b <目录>` 的对手。S1 以原版 Strong 为零点，六个锚点的分数与区间见 [S1 赛季规则与定标结果](../../seasons/s1-preview/README.md)。S2 暂未开放，决斗锚点分数见 [S2 预览规则](../../seasons/s2-deckbuild/README.md)。
 
 | S1 锚点 | 目录 | S2 决斗锚点 | 定位 |
 | --- | --- | --- | --- |
@@ -49,7 +50,7 @@
 
 ### 1. `challenge.py` 三档对比
 
-| 档位 | 命令参数 | S1 局数与范围 | S2 局数与范围 | 回放录制 | 适用时机 |
+| 档位 | 命令参数 | S1 局数与范围 | S2 本地预览局数与范围 | 回放录制 | 适用时机 |
 | --- | --- | --- | --- | --- | --- |
 | **快速档** | `--fast` | **24 局**（每锚点 4 局，镜像和跨卡组各一对） | **20 局**（从标准档分层成对抽取，当前 10 局 S1 流派 + 10 局 S2 决斗） | 逐局录制 | 每轮核心改动后的快速估分（同一版本与输出目录下跑标准档可复用回执） |
 | **标准档** | 默认（省略标志） | **144 局**（每锚点 24 局，共覆盖全部 24 套牌） | **120 局**（固定 60 局 S1 流派，另有 6 组各 10 局对已定标的 S2 官方守门员，缺位用 S1 流派补足。目前 4 位对应 80+40） | 逐局录制 | 中后期核心定标、检验全卡组与强对手表现、最终验收 |
@@ -59,7 +60,7 @@
 
 S1 三档均使用六个官方锚点。快速档从标准档成对抽样以尽量覆盖更多卡组。标准档对每个锚点打 8 局镜像和 16 局跨卡组。全量档保留标准档并补齐 24 组镜像及 276 组无序跨卡组组合，每组打两席。横评由 Agent 自主选择测强档位。封箱检查见 [横评手册](../../AGENT_PROMPT_PARTICIPANT.md)。
 
-本地测强绑定作品包摘要和练习种子。线上 PR 资格赛绑定提交 commit 和线上种子，S2 还可从在榜作品中选守门员。合并后复用资格赛回执并补赛，按全图联合拟合更新正式榜。赛程见 [S2 赛季说明](../../seasons/s2-deckbuild/README.md#二赛程与对手构成)。
+本地测强绑定作品包摘要和练习种子。S1 线上 PR 资格赛绑定提交 commit 和线上种子。合并后复用资格赛回执并补赛，按全图联合拟合更新正式榜。赛程见 [S1 赛季规则](../../seasons/s1-preview/README.md#二赛程与对手构成)。
 
 ### 2. 版本 A/B 对照与防误判要点
 
