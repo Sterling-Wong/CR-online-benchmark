@@ -1,6 +1,6 @@
 # CR Benchmark 排行榜
 
-总榜按 S1 与 S2 各占 50% 计算。两季同以 weak = 0 为基准，高 400 分对应 10 倍胜负赔率。
+S1 以 strong = 0 为基准。S2 与总榜保留 weak = 0。总榜先将 S1 换算为 weak 基准，再与 S2 各占 50%。高 400 分对应 10 倍胜负赔率。
 
 逐局回执、单科参照与公开回放见 [结果门户](https://sterling-wong.github.io/CR-online-benchmark/)。
 
