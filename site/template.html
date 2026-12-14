@@ -3,36 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#245bea">
-<title>竞技场 · CR Online Benchmark</title>
-<link rel="stylesheet" href="portal.css?v=2">
-<script defer src="portal.js?v=2"></script>
+<meta name="theme-color" content="#0d1a33">
+<title>皇室战争 AI 竞技场 · CR Online Benchmark</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Noto+Sans+SC:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="portal.css?v=3">
+<script defer src="portal.js?v=3"></script>
 </head>
 <body>
 <header class="masthead">
   <div class="mast-inner">
     <a class="brand" id="home" href="index.html" aria-label="CR Arena 首页">
-      <svg width="36" height="40" viewBox="0 0 36 40" aria-hidden="true">
-        <path fill="#245bea" d="M1 6 18 0 35 6V22Q34 32 18 40 2 32 1 22Z"/>
-        <path fill="#1945c4" d="M18 0 35 6V22Q34 32 18 40Z"/>
-        <path fill="#fff" d="M6 11 13 16 18 8 23 16 30 11 27 24H9Z"/>
-        <path stroke="#ffd565" stroke-width="3" d="M10 28H26"/>
-      </svg>CR <b>Arena</b>
+      <svg class="brand-crest" width="38" height="42" viewBox="0 0 38 42" aria-hidden="true">
+        <defs>
+          <linearGradient id="crest-gold" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fff09a"/>
+            <stop offset="50%" stop-color="#ffca28"/>
+            <stop offset="100%" stop-color="#cc7a00"/>
+          </linearGradient>
+          <linearGradient id="crest-blue" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#3593ff"/>
+            <stop offset="100%" stop-color="#1449b8"/>
+          </linearGradient>
+        </defs>
+        <path fill="url(#crest-gold)" d="M2 6 19 0 36 6V23Q35 34 19 42 3 34 2 23Z"/>
+        <path fill="url(#crest-blue)" d="M5 8.5 19 3.5 33 8.5V22.5Q32 31.5 19 38.2 6 31.5 5 22.5Z"/>
+        <path fill="#0c2f7a" opacity=".45" d="M19 3.5 33 8.5V22.5Q32 31.5 19 38.2Z"/>
+        <path fill="url(#crest-gold)" d="M8.5 14 14 18.5 19 10.5 24 18.5 29.5 14 27 26.5H11Z"/>
+        <circle cx="19" cy="10.5" r="1.9" fill="#fff7cc"/>
+        <rect x="11.5" y="28" width="15" height="2.8" rx="1.4" fill="#ffe066"/>
+      </svg>
+      <span class="brand-word">CR <b>ARENA</b></span>
+      <span class="brand-pill" id="nav-season-pill">S1</span>
     </a>
-    <nav aria-label="主导航"><a href="#rankings">实力榜</a><a href="#highlights">对局回放</a><a href="#archives">赛季档案</a><a id="finals-nav">决赛矩阵</a></nav>
-    <a class="github" href="https://github.com/Sterling-Wong/CR-online-benchmark">GitHub ↗</a>
+    <nav class="mast-nav" aria-label="主导航">
+      <a href="#rankings">实力总榜</a>
+      <a href="#highlights">精选回放</a>
+      <a href="#seasons-showcase">赛季体系</a>
+      <a href="#archives">对战档案</a>
+      <a id="finals-nav" href="finals/index.html">决赛矩阵</a>
+    </nav>
+    <div class="mast-actions">
+      <a class="nav-pill" href="viewer.html">本地回放器</a>
+      <a class="nav-pill github" href="https://github.com/Sterling-Wong/CR-online-benchmark" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="btn btn-gold btn-sm" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md" target="_blank" rel="noopener">写 Bot 上榜</a>
+    </div>
   </div>
 </header>
+
 <main>
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="kicker"><span id="season-badge">S1 · 开放中</span> CR ONLINE BENCHMARK</p>
-      <h1 id="hero-title">皇室战争<span>算法竞技场</span></h1>
-      <p id="lede">用 C++ 策略或 ONNX 模型操控卡组，挑战官方陪练，参与排位。</p>
+      <p class="kicker">
+        <span id="season-badge">S1 · 开放中</span>
+        <span class="kicker-sep"></span>
+        <span>CR ONLINE BENCHMARK · 16 级平等排位</span>
+      </p>
+      <h1 id="hero-title">皇室战争<span class="title-gold">AI 算法竞技场</span></h1>
+      <p id="lede">手写 C++20 策略、Coding Agent 盲写代码或 ONNX 神经网络同池交锋——在完全不透视的公平引擎中算费拉扯、冲刺天梯。</p>
       <nav class="actions" aria-label="观赛与参赛">
-        <a class="primary" id="watch" href="#highlights"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1 15 8 3 15Z"/></svg>观看回放</a>
-        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md">创建 S1 Bot ↗</a>
-        <a class="guide" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/submissions/README.md">投稿指南 ↗</a>
+        <a class="btn btn-gold" id="watch" href="#highlights">
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1.5 14.5 8 3 14.5Z"/></svg>
+          观看精选回放
+        </a>
+        <a class="btn btn-blue" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md" target="_blank" rel="noopener">
+          创建 S1 Bot ↗
+        </a>
+        <a class="btn btn-ghost guide" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/submissions/README.md" target="_blank" rel="noopener">
+          投稿与规则 ↗
+        </a>
       </nav>
       <dl class="metrics">
         <div><dt id="entrant-label">正式选手</dt><dd id="entrant-count">—</dd></div>
@@ -41,142 +81,372 @@
         <div><dt>公开回放</dt><dd id="replay-count">—</dd></div>
       </dl>
     </div>
-    <svg class="scene" viewBox="0 0 600 320" fill="none" aria-hidden="true">
-  <defs>
-    <linearGradient id="turf" x2=".25" y2="1"><stop stop-color="#d1f49c"/><stop offset="1" stop-color="#66cd8d"/></linearGradient>
-    <linearGradient id="stream" x2=".6" y2="1"><stop stop-color="#68ebff"/><stop offset="1" stop-color="#149cf1"/></linearGradient>
-    <pattern id="lawn" width="52" height="26" patternUnits="userSpaceOnUse">
-      <path fill="#fff" opacity=".16" d="M26 0 52 13 26 26 0 13Z"/>
-    </pattern>
-    <g id="castle">
-      <ellipse cy="1" rx="45" ry="12" fill="#277788" opacity=".25"/>
-      <path fill="#344c7e" d="M-32-15 0-30 32-15V-1L0 15-32-1Z"/>
-      <path fill="#708bb7" d="M-32-15 0 1V15L-32-1Z"/>
-      <path fill="#f9fbff" d="M-32-15 0-31 32-15 0 1Z"/>
-      <path fill="#99afd0" d="M-24-46H24L27-14 0 0-27-14Z"/>
-      <path fill="#edf4ff" d="M-24-46 0-34V0L-27-14Z"/>
-      <path fill="#354e76" d="M-19-26q4-6 8 4v8l-8-4zm30 4q4-10 8-4v8l-8 4z"/>
-      <path fill="currentColor" d="M-31-58 31-58V-42L0-26-31-42Z"/>
-      <path fill="#142750" opacity=".25" d="M0-43 31-58V-42L0-26Z"/>
-      <path fill="#f3f8ff" d="M-31-58 0-74 31-58 0-42Z"/>
-      <path fill="#3a547d" d="M-22-58 0-69 22-58 0-47Z"/>
-      <path fill="#ffcf4c" d="M-7-38 0-35 7-38V-26L0-21-7-26Z"/>
-      <path stroke="#374c77" stroke-width="3.5" d="M0-59V-100"/>
-      <path fill="currentColor" d="M1-98Q11-103 21-98T40-97L32-89 40-81Q33-76 21-81T1-81Z"/>
-      <circle cy="-100" r="3.5" fill="#ffcc40"/>
-      <path fill="#ffc247" d="M-33-60V-68L-22-63V-55L-11-49V-57L0-51 11-57V-49L22-55V-63L33-68V-57L0-40-33-57Z"/>
-      <path fill="#fff4a8" d="M-33-68l6-3 11 5-6 3zm66 0-6-3-11 5 6 3zM-11-57l6-3 5 3 5-3 6 3-11 6Z"/>
-    </g>
-    <g id="pine">
-      <ellipse rx="18" ry="6" fill="#266a7d" opacity=".28"/>
-      <path fill="#725953" d="M-3 1V-19H3V1Z"/>
-      <path fill="#168574" d="M0-48 11-24H7L16-7 0-3-16-7-7-24H-11Z"/>
-      <path fill="#47c580" d="M0-48V-3L-16-7-7-24H-11Z"/>
-      <path fill="#86e293" d="M0-48-11-24 0-30Z"/>
-    </g>
-    <g id="bridge">
-      <rect x="-47" y="-19" width="94" height="44" rx="4" fill="#825044"/>
-      <rect x="-47" y="-23" width="94" height="42" rx="3" fill="#ffca77"/>
-      <path stroke="#bd7443" stroke-width="2" d="M-36-23V19M-24-23V19M-12-23V19M0-23V19M12-23V19M24-23V19M36-23V19"/>
-      <path stroke="#fff0b6" stroke-width="4" d="M-47-21H47M-47 17H47"/>
-    </g>
-    <path id="cloud" fill="white" d="M0 0Q-7-15 15-16C19-47 63-43 66-21Q90-26 93-11Q114-13 111 0Z"/>
-  </defs>
-  <use href="#cloud" transform="translate(40 104) scale(.74)" opacity=".8"/>
-  <use href="#cloud" transform="translate(436 51) scale(.53)" opacity=".8"/>
-  <use href="#cloud" transform="translate(520 147) scale(.85)" opacity=".8"/>
-  <ellipse cx="307" cy="244" rx="196" ry="44" fill="#5184d3" opacity=".13"/>
-  <g stroke-linejoin="round">
-    <path fill="#415889" d="M76 157 302 49 528 157V185L302 296 76 185Z"/>
-    <path fill="#7495bf" d="M76 157 302 268V296L76 185Z"/>
-    <path fill="#526fa0" d="M76 169 302 280 528 169V176L302 287 76 176Z"/>
-    <path fill="#31aa85" d="M76 149 302 255 528 149V162L302 274 76 162Z"/>
-    <path fill="url(#turf)" d="M76 149 302 37 528 149 302 261Z"/>
-    <path fill="url(#lawn)" stroke="#edffcb" stroke-width="3" d="M76 149 302 37 528 149 302 261Z"/>
-    <path stroke="#ffecab" stroke-width="15" d="M170 150 221 125 350 189 434 147 381 121 254 184Z"/>
-    <path fill="url(#stream)" stroke="#dcffff" stroke-width="3" d="M180 201 398 92 425 105 207 214Z"/>
-    <path fill="#239ade" d="M179 202 208 216V242L179 228Z"/>
-    <path stroke="#a3f6ff" stroke-width="3" stroke-linecap="round" d="M185 209V232M194 217V242M201 219V229M294 163l11-6m-17-5 21-10m-98 60 8-4m169-87 8-4"/>
-    <use href="#bridge" transform="matrix(.68 .34 -.7 .35 261 171)"/>
-    <use href="#bridge" transform="matrix(.68 .34 -.7 .35 343 129)"/>
-    <use href="#pine" transform="translate(256 83) scale(.75)"/>
-    <use href="#pine" transform="translate(277 82)"/>
-    <use href="#pine" transform="translate(299 78) scale(.65)"/>
-    <use href="#castle" transform="translate(333 86) scale(.61)" color="#fc5363"/>
-    <use href="#castle" transform="translate(419 139) scale(1.04)" color="#fb455c"/>
-    <use href="#castle" transform="translate(246 114) scale(.63)" color="#2465ff"/>
-    <use href="#pine" transform="translate(131 146) scale(.7)"/>
-    <use href="#castle" transform="translate(185 158) scale(1.04)" color="#2363ee"/>
-    <use href="#castle" transform="translate(380 184) scale(.63)" color="#fc5363"/>
-    <use href="#castle" transform="translate(273 211) scale(.64)" color="#2663ff"/>
-    <use href="#pine" transform="translate(472 151) scale(.84)"/>
-    <use href="#pine" transform="translate(489 155) scale(.6)"/>
-    <use href="#pine" transform="translate(315 238) scale(.87)"/>
-    <use href="#pine" transform="translate(334 231) scale(.57)"/>
-  </g>
-  <use href="#cloud" transform="translate(25 236) scale(.92)" opacity=".92"/>
-  <use href="#cloud" transform="translate(421 260) scale(1.26)" opacity=".93"/>
-  <path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M136 44v14m-7-7h14M544 194v12m-6-6h12M368 271v10m-5-5h10"/>
-</svg>
+
+    <svg class="scene" viewBox="0 0 640 360" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="turf" x1="0" y1="0" x2=".3" y2="1">
+          <stop offset="0%" stop-color="#9fe053"/>
+          <stop offset="55%" stop-color="#6cb93f"/>
+          <stop offset="100%" stop-color="#488d2c"/>
+        </linearGradient>
+        <linearGradient id="stream" x1="0" y1="0" x2=".7" y2="1">
+          <stop offset="0%" stop-color="#53e3ff"/>
+          <stop offset="50%" stop-color="#1ca4f2"/>
+          <stop offset="100%" stop-color="#116bc4"/>
+        </linearGradient>
+        <linearGradient id="fire-arc" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#ffca28" stop-opacity="0"/>
+          <stop offset="55%" stop-color="#ff9800" stop-opacity=".85"/>
+          <stop offset="100%" stop-color="#fff4b8"/>
+        </linearGradient>
+        <pattern id="lawn" width="48" height="24" patternUnits="userSpaceOnUse">
+          <path fill="#ffffff" opacity=".11" d="M24 0 48 12 24 24 0 12Z"/>
+        </pattern>
+        <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <g id="castle">
+          <ellipse cy="3" rx="46" ry="13" fill="#071327" opacity=".42"/>
+          <path fill="#27395c" d="M-34-15 0-32 34-15V1L0 17-34 1Z"/>
+          <path fill="#4b6491" d="M-34-15 0 2V17L-34 1Z"/>
+          <path fill="#d8e5fb" d="M-34-15 0-32 34-15 0 2Z"/>
+          <path fill="#6d83ad" d="M-25-48H25L28-14 0 1-28-14Z"/>
+          <path fill="#bfd1f0" d="M-25-48 0-35V1L-28-14Z"/>
+          <path fill="#1b2c4c" d="M-19-26q4-6 8 4v9l-8-4zm30 4q4-10 8-4v9l-8 4z"/>
+          <path fill="currentColor" d="M-32-60 32-60V-42L0-26-32-42Z"/>
+          <path fill="#0a1630" opacity=".32" d="M0-44 32-60V-42L0-26Z"/>
+          <path fill="#e2eeff" d="M-32-60 0-76 32-60 0-44Z"/>
+          <path fill="#2a4068" d="M-22-60 0-71 22-60 0-49Z"/>
+          <path fill="#ffca28" d="M-8-39 0-35 8-39V-25L0-20-8-25Z"/>
+          <path fill="#fff1a8" d="M-8-39 0-35V-20L-8-25Z" opacity=".6"/>
+          <path stroke="#233658" stroke-width="3.5" d="M0-61V-104"/>
+          <path fill="currentColor" d="M1-101Q12-107 23-101T42-100L34-91 42-83Q34-77 22-83T1-83Z"/>
+          <circle cy="-104" r="4" fill="#ffca28"/>
+          <path fill="#ffbe26" d="M-34-62V-71L-22-65V-57L-11-51V-59L0-53 11-59V-51L22-57V-65L34-71V-59L0-42-34-59Z"/>
+          <path fill="#fff3aa" d="M-34-71l6-3 12 6-6 3zm68 0-6-3-12 6 6 3zM-11-59l6-3 5 3 5-3 6 3-11 6Z"/>
+        </g>
+        <g id="pine">
+          <ellipse rx="18" ry="6" fill="#0d261a" opacity=".35"/>
+          <path fill="#5d4235" d="M-3 1V-19H3V1Z"/>
+          <path fill="#1b6b42" d="M0-50 12-25H8L17-7 0-2-17-7-8-25H-12Z"/>
+          <path fill="#38a65a" d="M0-50V-2L-17-7-8-25H-12Z"/>
+          <path fill="#7be07f" d="M0-50-11-25 0-31Z"/>
+        </g>
+        <g id="bridge">
+          <rect x="-47" y="-19" width="94" height="45" rx="4" fill="#5e3523"/>
+          <rect x="-47" y="-23" width="94" height="42" rx="3" fill="#d99752"/>
+          <path stroke="#8b5228" stroke-width="2.4" d="M-36-23V19M-24-23V19M-12-23V19M0-23V19M12-23V19M24-23V19M36-23V19"/>
+          <path stroke="#ffe3a3" stroke-width="4" d="M-47-21H47M-47 17H47"/>
+        </g>
+      </defs>
+
+      <!-- Subtle floating royal energy rings -->
+      <ellipse cx="326" cy="274" rx="224" ry="52" fill="#060e1f" opacity=".55"/>
+      <g stroke-linejoin="round">
+        <!-- Stone fortress foundation -->
+        <path fill="#1d2f52" d="M84 176 320 62 556 176V208L320 326 84 208Z"/>
+        <path fill="#324c7a" d="M84 176 320 294V326L84 208Z"/>
+        <path fill="#243a63" d="M84 190 320 308 556 190V198L320 316 84 198Z"/>
+        <path fill="#2d7a3e" d="M84 166 320 280 556 166V180L320 298 84 180Z"/>
+        <!-- Emerald turf -->
+        <path fill="url(#turf)" d="M84 166 320 50 556 166 320 284Z"/>
+        <path fill="url(#lawn)" stroke="#c7f284" stroke-opacity=".5" stroke-width="2.5" d="M84 166 320 50 556 166 320 284Z"/>
+        <!-- Cobblestone lanes -->
+        <path stroke="#e8d29c" stroke-opacity=".75" stroke-width="15" d="M182 168 235 142 368 209 456 165 401 138 269 204Z"/>
+        <!-- Glowing river -->
+        <path fill="url(#stream)" stroke="#b3f4ff" stroke-width="2.5" d="M192 221 420 107 449 121 221 235Z"/>
+        <path fill="#1364b0" d="M191 222 222 237V266L191 251Z"/>
+        <path stroke="#c4f9ff" stroke-width="2.8" stroke-linecap="round" opacity=".8" d="M199 229V252M209 237V263M216 239V250M310 181l14-7m-20-6 23-11m-102 63 10-5m176-90 10-5"/>
+        <!-- Twin Bridges -->
+        <use href="#bridge" transform="matrix(.68 .34 -.7 .35 277 189)"/>
+        <use href="#bridge" transform="matrix(.68 .34 -.7 .35 362 145)"/>
+        <!-- Trees -->
+        <use href="#pine" transform="translate(272 98) scale(.75)"/>
+        <use href="#pine" transform="translate(295 96)"/>
+        <use href="#pine" transform="translate(318 92) scale(.65)"/>
+        <!-- Red King & Princess Towers -->
+        <use href="#castle" transform="translate(353 100) scale(.62)" color="#f43f5e"/>
+        <use href="#castle" transform="translate(442 155) scale(1.06)" color="#e11d48"/>
+        <use href="#castle" transform="translate(402 203) scale(.64)" color="#f43f5e"/>
+        <!-- Blue King & Princess Towers -->
+        <use href="#castle" transform="translate(262 130) scale(.64)" color="#2575fc"/>
+        <use href="#pine" transform="translate(142 163) scale(.7)"/>
+        <use href="#castle" transform="translate(198 176) scale(1.06)" color="#1d68f2"/>
+        <use href="#castle" transform="translate(290 231) scale(.65)" color="#2575fc"/>
+        <!-- Foreground Pines -->
+        <use href="#pine" transform="translate(498 168) scale(.84)"/>
+        <use href="#pine" transform="translate(515 173) scale(.6)"/>
+        <use href="#pine" transform="translate(335 260) scale(.87)"/>
+        <use href="#pine" transform="translate(355 253) scale(.57)"/>
+      </g>
+      <!-- Fireball & Elixir combat spark arcs -->
+      <path d="M225 145 Q318 52 406 150" stroke="url(#fire-arc)" stroke-width="4" stroke-linecap="round" filter="url(#glow)"/>
+      <circle cx="406" cy="150" r="7" fill="#fff2a6" filter="url(#glow)"/>
+      <circle cx="406" cy="150" r="12" stroke="#ff9800" stroke-width="2" opacity=".7"/>
+      <circle cx="152" cy="70" r="3" fill="#e04bf6" opacity=".85"/>
+      <circle cx="536" cy="96" r="3.5" fill="#ffca28" opacity=".85"/>
+      <path stroke="#ffe985" stroke-width="2.5" stroke-linecap="round" opacity=".85" d="M148 54v12m-6-6h12M564 214v12m-6-6h12M382 296v10m-5-5h10"/>
+    </svg>
   </section>
-  <noscript>启用 JavaScript 可查看榜单与回放。也可下载 <a href="matches.csv">逐局数据</a>。</noscript>
+
+  <section class="promo-banner" id="ranked-promo" aria-label="排位赛参赛入口">
+    <div class="promo-badge" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+        <path d="M5 19L19 5M14.5 5H19V9.5M19 19L5 5M9.5 5H5V9.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="promo-copy">
+      <p class="promo-kicker" id="promo-kicker">新赛季 · 排位赛开放中</p>
+      <h2 id="promo-title">写一个 Bot，与 6 位官方陪练及全球 AI 同池定标</h2>
+      <p id="promo-desc">通过 GitHub PR 提交手写 C++20 策略或 ONNX 模型：自动执行 144 局资格赛，合入后补齐 600 局对称赛程，生成统一标尺的 Bradley–Terry 实力分。</p>
+    </div>
+    <a class="btn btn-gold promo-cta" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md" target="_blank" rel="noopener">
+      去写 Bot 参赛 →
+    </a>
+  </section>
+
+  <noscript><p class="noscript-note">启用 JavaScript 可查看交互式榜单与回放，也可直接下载 <a href="matches.csv">逐局 CSV 数据</a>。</p></noscript>
+
   <section id="rankings" class="panel">
     <div class="heading">
-      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V12H9V21M9 21V4H15V21M15 21V9H21V21Z"/></svg>实力分布</h2>
+      <h2 class="sec-title">
+        <span class="title-bar" aria-hidden="true"></span>
+        <span>荣誉之路 · 实力分布</span>
+      </h2>
       <nav id="boards" class="tracks" aria-label="正式排行榜">
         <a data-board="overall" href="?board=overall">总榜</a>
         <a data-board="s1" href="?board=s1">S1 固定卡组</a>
         <a data-board="s2" hidden>S2 决斗档案</a>
       </nav>
     </div>
-    <div class="legend"><span id="axis-help">按 95% 置信区间中点定位，缺少区间时采用 BT 分。选择标记查看详情。</span>
-      <div><span id="entrant-legend">正式选手</span><span>官方陪练</span></div>
+    <div class="legend">
+      <span id="axis-help">按 95% 置信区间中点定位（缺少区间时采用 BT 分），点击标尺节点可对比详细区间与档案。</span>
+      <div class="legend-keys">
+        <span id="entrant-legend">正式选手</span>
+        <span>官方陪练</span>
+      </div>
     </div>
     <div class="axis-viewport" tabindex="0" role="region" aria-label="选手分数横轴" aria-describedby="axis-help">
       <div id="axis"></div>
     </div>
     <div id="axis-detail" aria-live="polite"></div>
-  </section>
-  <section class="panel" aria-labelledby="board-title">
-    <div class="heading">
-      <h2 id="board-title">竞技排行榜</h2>
-      <a id="download-board" download>下载榜单 ↓</a>
+
+    <div class="subpanel-divider"></div>
+
+    <div class="heading board-subhead">
+      <h3 id="board-title">竞技排行榜</h3>
+      <a class="btn btn-ghost btn-sm" id="download-board" download>下载 Markdown 榜单 ↓</a>
     </div>
     <div class="toolbar">
-      <div><p id="board-scale"></p><p id="board-status"></p></div>
+      <div class="toolbar-meta">
+        <p id="board-scale"></p>
+        <p id="board-status"></p>
+      </div>
       <fieldset>
         <legend>筛选榜单</legend>
-        <label>赛道 <select id="board-track"><option value="">全部</option><option value="code">手写 C++</option><option value="model">ONNX 模型</option></select></label>
-        <label>模型与工具 <select id="board-tool"><option value="">全部</option></select></label>
+        <label>赛道
+          <select id="board-track">
+            <option value="">全部赛道</option>
+            <option value="code">手写 C++</option>
+            <option value="model">ONNX 模型</option>
+          </select>
+        </label>
+        <label>模型与工具
+          <select id="board-tool">
+            <option value="">全部</option>
+          </select>
+        </label>
       </fieldset>
     </div>
     <div id="leaderboard" class="table"></div>
-    <details class="rules"><summary>如何读懂这些分数？</summary>
-      <p>榜单按 Bradley–Terry（BT）实力值排序，分差 200 对应约 76% 的预期得分率。区间显示估计的不确定性。横轴使用区间中点，可能与正式分数略有差异。官方陪练只提供参照，不占选手名次。</p>
-      <p>总榜 100% 采用 S1 成绩，原版 Strong 固定为 0 分。S2 暂未开放，历史验收数据仅作存档。</p>
-      <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/reference/RULES.md">完整规则 ↗</a>
-      <a href="https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s1-anchors-e24-m169-v1">S1 · 9,000 局定标证据 ↗</a>
+    <details class="rules">
+      <summary>如何读懂 Bradley–Terry（BT）实力值与 95% 置信区间？</summary>
+      <p>榜单按联合 Bradley–Terry（BT）实力值排序，分差 <strong>200</strong> 对应约 <strong>76%</strong> 的预期得分率。横条标示 95% 置信区间，区间越窄代表样本越多、估计越稳健。官方陪练仅作难度锚点参照，不占选手名次。</p>
+      <p>当前总榜 100% 采用 S1 正式成绩，原版 Strong 固定为 <strong>0</strong> 分基准。S2 暂未开放，历史验收数据仅作存档展示。</p>
+      <div class="rules-links">
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/reference/RULES.md" target="_blank" rel="noopener">完整规则与评分 ↗</a>
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s1-anchors-e24-m169-v1" target="_blank" rel="noopener">S1 · 9,000 局六锚点定标证据 ↗</a>
+      </div>
     </details>
   </section>
-  <section id="highlights" class="panel">
-    <div class="heading"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M10 9 15 12 10 15Z"/></svg>对局回放</h2><a href="viewer.html">打开本地回放 ↗</a></div>
-    <div id="featured"></div>
-    <a id="all-replays" href="#archives">在档案中查看全部回放 →</a>
-  </section>
-  <dialog id="replay-panel" aria-label="公开回放">
-    <nav aria-label="回放操作">
-      <strong id="replay-title"></strong>
-      <a id="replay-open" target="_blank" rel="noopener">单独打开 ↗</a>
-      <button id="replay-close" type="button">关闭 ×</button>
-    </nav>
-    <iframe id="replay-frame" allowfullscreen title="对局回放"></iframe>
-  </dialog>
-  <section class="panel archive">
-    <div class="heading" id="archives"><h2>赛季档案</h2><nav aria-label="下载赛季数据"><a href="matches.csv">逐局 CSV ↓</a><a href="versions.json">版本 JSON ↓</a></nav></div>
-    <nav id="seasons" aria-label="历史与逐局战报">
-      <a data-season="s1">S1 固定卡组</a><a data-season="s2">S2 决斗档案（暂未开放）</a>
-    </nav>
 
+  <section id="highlights" class="panel">
+    <div class="heading">
+      <h2 class="sec-title">
+        <span class="title-bar" aria-hidden="true"></span>
+        <span>精选对局回放</span>
+      </h2>
+      <div class="heading-links">
+        <a class="btn btn-blue btn-sm" href="viewer.html">打开本地回放器 ↗</a>
+        <a class="btn btn-ghost btn-sm" id="all-replays" href="#archives">查看全部回放 →</a>
+      </div>
+    </div>
+    <p class="section-sub">点击任意对局卡片即可在皇室战争 2D 回放器中逐帧复盘攻防、圣水态势与出牌时间线，支持倍速与定位高光时刻。</p>
+    <div id="featured"></div>
+  </section>
+
+  <section id="seasons-showcase" class="panel" aria-labelledby="seasons-title">
+    <div class="heading">
+      <h2 id="seasons-title" class="sec-title">
+        <span class="title-bar" aria-hidden="true"></span>
+        <span>赛季体系与玩法</span>
+      </h2>
+      <span class="section-meta">覆盖固定卡组、自主构筑与高压挑战的渐进式赛制</span>
+    </div>
+    <div class="season-grid">
+      <a class="season-card active-season" href="?board=s1#rankings" data-season-card="s1">
+        <div class="season-art art-s1" aria-hidden="true">
+          <svg viewBox="0 0 240 110" fill="none">
+            <rect width="240" height="110" fill="url(#s1bg)"/>
+            <defs><linearGradient id="s1bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17386e"/><stop offset="1" stop-color="#0d2247"/></linearGradient></defs>
+            <path d="M18 76 120 26 222 76 120 104Z" fill="#5da83a" opacity=".9"/>
+            <path d="M68 51 172 79" stroke="#2cb4ff" stroke-width="11" stroke-linecap="round"/>
+            <rect x="82" y="42" width="18" height="22" rx="3" fill="#2575fc" stroke="#fff09a" stroke-width="2"/>
+            <rect x="142" y="54" width="18" height="22" rx="3" fill="#e11d48" stroke="#fff09a" stroke-width="2"/>
+            <path d="M105 24 114 31 120 20 126 31 135 24 132 38H108Z" fill="#ffca28"/>
+          </svg>
+        </div>
+        <div class="season-body">
+          <div class="season-head"><span class="pill pill-live">S1 · 开放中</span><strong>固定卡组榜</strong></div>
+          <p>统一发放 24 套主流卡组（覆盖 106 张基础卡与 5 位冠军），纯拼算费、拉扯与技能时机。</p>
+          <div class="season-foot"><span>600 局全量赛</span><span>6 位官方锚点</span></div>
+        </div>
+      </a>
+
+      <a class="season-card" id="card-s2" href="s2-deckbuild/index.html" data-season-card="s2">
+        <div class="season-art art-s2" aria-hidden="true">
+          <svg viewBox="0 0 240 110" fill="none">
+            <rect width="240" height="110" fill="#1b183f"/>
+            <rect x="44" y="24" width="38" height="54" rx="6" transform="rotate(-11 44 24)" fill="#2b4f96" stroke="#7dd3fc" stroke-width="2.2"/>
+            <rect x="78" y="18" width="40" height="58" rx="6" transform="rotate(-3 78 18)" fill="#5c217d" stroke="#e04bf6" stroke-width="2.4"/>
+            <rect x="116" y="18" width="40" height="58" rx="6" transform="rotate(4 116 18)" fill="#8a520d" stroke="#ffca28" stroke-width="2.4"/>
+            <rect x="152" y="26" width="38" height="54" rx="6" transform="rotate(12 152 26)" fill="#7a1b2c" stroke="#ff7a88" stroke-width="2.2"/>
+            <circle cx="136" cy="46" r="10" fill="#ffca28" opacity=".9"/>
+          </svg>
+        </div>
+        <div class="season-body">
+          <div class="season-head"><span class="pill pill-soon">S2 · 本地预览</span><strong>决斗构筑榜</strong></div>
+          <p>全卡池 186 种形态（觉醒 / 英雄 / 冠军）+ 4 种塔兵，自组 1 套或 5 套决斗阵容，只换边不换牌。</p>
+          <div class="season-foot"><span>暂未开放投稿</span><span>查看历史档案 →</span></div>
+        </div>
+      </a>
+
+      <article class="season-card is-planned">
+        <div class="season-art art-s3" aria-hidden="true">
+          <svg viewBox="0 0 240 110" fill="none">
+            <rect width="240" height="110" fill="#132542"/>
+            <g opacity=".9">
+              <rect x="34" y="22" width="28" height="32" rx="5" fill="#1f3b6b" stroke="#3898ff" stroke-width="1.8"/>
+              <rect x="70" y="22" width="28" height="32" rx="5" fill="#1f3b6b" stroke="#ffca28" stroke-width="2.2"/>
+              <rect x="106" y="22" width="28" height="32" rx="5" fill="#3a1c54" stroke="#e04bf6" stroke-width="2.2"/>
+              <rect x="142" y="22" width="28" height="32" rx="5" fill="#1f3b6b" stroke="#3898ff" stroke-width="1.8"/>
+              <rect x="178" y="22" width="28" height="32" rx="5" fill="#4f1d2c" stroke="#ff5464" stroke-width="1.8"/>
+              <rect x="52" y="60" width="28" height="30" rx="5" fill="#172d54" stroke="#3d5e94" stroke-width="1.5"/>
+              <rect x="88" y="60" width="28" height="30" rx="5" fill="#172d54" stroke="#ffca28" stroke-width="1.8"/>
+              <rect x="124" y="60" width="28" height="30" rx="5" fill="#172d54" stroke="#3d5e94" stroke-width="1.5"/>
+              <rect x="160" y="60" width="28" height="30" rx="5" fill="#172d54" stroke="#3d5e94" stroke-width="1.5"/>
+            </g>
+          </svg>
+        </div>
+        <div class="season-body">
+          <div class="season-head"><span class="pill pill-plan">S3 · 规划中</span><strong>超级选卡榜</strong></div>
+          <p>赛前公开 36 张候选卡池，双方轮流禁选组建 8 张即兴卡组，检验实时临场博弈与构筑理解。</p>
+          <div class="season-foot"><span>36 选 8 禁选</span></div>
+        </div>
+      </article>
+
+      <article class="season-card is-planned">
+        <div class="season-art art-s4" aria-hidden="true">
+          <svg viewBox="0 0 240 110" fill="none">
+            <rect width="240" height="110" fill="#221933"/>
+            <path d="M96 24H144V52C144 68 133 78 120 78C107 78 96 68 96 52V24Z" fill="#ffca28" stroke="#fff3aa" stroke-width="2.5"/>
+            <path d="M96 32H80C80 46 86 55 96 56M144 32H160C160 46 154 55 144 56" stroke="#ffca28" stroke-width="4" stroke-linecap="round"/>
+            <rect x="114" y="76" width="12" height="12" fill="#d97706"/>
+            <rect x="100" y="87" width="40" height="8" rx="4" fill="#ffca28"/>
+            <text x="120" y="57" text-anchor="middle" fill="#6b3400" font-size="22" font-weight="900">20</text>
+          </svg>
+        </div>
+        <div class="season-body">
+          <div class="season-head"><span class="pill pill-plan">S4 · 规划中</span><strong>20 胜挑战</strong></div>
+          <p>经典 3 败出局高压闯关机制，按当前胜场阶梯匹配更强对手，冲击 20 胜终极徽章。</p>
+          <div class="season-foot"><span>3 败出局</span></div>
+        </div>
+      </article>
+
+      <article class="season-card is-planned">
+        <div class="season-art art-s5" aria-hidden="true">
+          <svg viewBox="0 0 240 110" fill="none">
+            <rect width="240" height="110" fill="#102138"/>
+            <path d="M52 24 88 18 106 36V72L79 92 52 72Z" fill="#1d68f2" stroke="#7dd3fc" stroke-width="2.2"/>
+            <path d="M134 36 152 18 188 24V72L161 92 134 72Z" fill="#e11d48" stroke="#fda4af" stroke-width="2.2"/>
+            <path d="M100 32 140 78M140 32 100 78" stroke="#ffca28" stroke-width="5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="season-body">
+          <div class="season-head"><span class="pill pill-plan">S5 · 规划中</span><strong>双人 & 战队赛</strong></div>
+          <p>支持 2v2 双人协同决策，以及多选手 / 多大模型组队进行的 KOF 车轮战队对抗。</p>
+          <div class="season-foot"><span>2v2 · KOF</span></div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section id="capabilities" class="panel" aria-labelledby="cap-title">
+    <div class="heading">
+      <h2 id="cap-title" class="sec-title">
+        <span class="title-bar" aria-hidden="true"></span>
+        <span>在这里可以做什么</span>
+      </h2>
+      <span class="section-meta">开源、公平、可复现的实时策略 AI 基准平台</span>
+    </div>
+    <div class="feature-grid">
+      <article class="cap-card">
+        <div class="cap-icon cap-blue" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 3 4 7v6c0 5 3.4 8.5 8 9.8 4.6-1.3 8-4.8 8-9.8V7l-8-4Z" stroke="currentColor" stroke-width="2"/><path d="M9.5 12.2 11.3 14 15 10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3>公平零透视沙盒</h3>
+        <p>锁定 CRForge <code>16.635.8</code> 进程外独立黑盒引擎，16 级平等卡等，每步仅提供真实视野，全程考验记牌算费。</p>
+      </article>
+      <article class="cap-card">
+        <div class="cap-icon cap-elixir" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 3C12 3 6 10.2 6 14.5A6 6 0 0 0 18 14.5C18 10.2 12 3 12 3Z" stroke="currentColor" stroke-width="2"/><circle cx="10.2" cy="14.5" r="1.4" fill="currentColor"/></svg>
+        </div>
+        <h3>双赛道原样开源</h3>
+        <p>支持手写 C++20 规则 / 搜索（200ms/步）与 ONNX CPU 神经网络（2s/步），所有参赛代码与模型公开可检阅。</p>
+      </article>
+      <article class="cap-card">
+        <div class="cap-icon cap-gold" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 19V11H9V19M9 19V5H15V19M15 19V9H20V19" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        </div>
+        <h3>9,000 局锚点标尺</h3>
+        <p>内置 Weak → Master 六阶官方陪练，基于对称换边换牌赛程与 Bradley–Terry 95% 置信区间科学定标。</p>
+      </article>
+      <article class="cap-card">
+        <div class="cap-icon cap-emerald" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="2"/><path d="M10 9 15.5 12 10 15V9Z" fill="currentColor"/></svg>
+        </div>
+        <h3>高清 2D 战局回放</h3>
+        <p>提供逐局可验签 JSON 回执与抽样 2D 回放，支持丝滑插值、圣水曲线、高光跳转与本地 <code>.json.gz</code> 拖放播放。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel archive" id="archives">
+    <div class="heading">
+      <h2 class="sec-title">
+        <span class="title-bar" aria-hidden="true"></span>
+        <span>赛季档案与逐局战报</span>
+      </h2>
+      <nav class="heading-links" aria-label="下载赛季数据">
+        <a class="btn btn-ghost btn-sm" href="matches.csv">逐局 CSV ↓</a>
+        <a class="btn btn-ghost btn-sm" href="versions.json">版本 JSON ↓</a>
+      </nav>
+    </div>
+    <nav id="seasons" class="season-tabs" aria-label="历史与逐局战报">
+      <a data-season="s1">S1 固定卡组</a>
+      <a data-season="s2">S2 决斗档案（暂未开放）</a>
+    </nav>
     <nav id="tracks" class="tracks" aria-label="评测赛道">
       <a data-track="all" href="?track=all">全部赛道</a>
       <a data-track="code" href="?track=code">手写 C++</a>
@@ -184,20 +454,22 @@
       <a data-track="cross" href="?track=cross">跨赛道对照</a>
       <a data-track="legacy" href="?track=legacy">历史与未分类</a>
     </nav>
-    <fieldset>
+    <fieldset class="archive-filters">
       <legend>筛选结果</legend>
       <label class="check"><input type="checkbox" id="replays-only">仅看有回放的对局</label>
-
       <label>开发方式 <select id="method"><option value="">全部</option></select></label>
       <label>BOT 档案 <select id="bot"><option value="">全部</option></select></label>
-      <label>名称、PR 或版本
-        <input id="query" type="search" placeholder="例如作品名或 SHA" autocomplete="off">
+      <label>搜索名称、PR 或 SHA
+        <input id="query" type="search" placeholder="例如作品名、PR 或 SHA" autocomplete="off">
       </label>
     </fieldset>
     <p id="match-summary"></p>
+
     <section id="profile" hidden>
-      <button type="button" id="clear-bot">退出档案 ×</button>
-      <h2 id="profile-title">BOT 档案</h2>
+      <div class="profile-bar">
+        <h2 id="profile-title">BOT 档案</h2>
+        <button type="button" id="clear-bot" class="btn btn-ghost btn-sm">退出档案 ×</button>
+      </div>
       <p id="profile-description" hidden></p>
       <details id="profile-notes" hidden><summary>参赛者说明 · NOTES.md</summary><div id="notes-text"></div></details>
       <div id="profile-competition" class="table"></div>
@@ -207,26 +479,81 @@
         <div id="profile-opponents" class="table"></div>
       </div>
     </section>
+
     <section id="versions-section">
-      <h2>投稿版本</h2>
+      <h3>投稿版本</h3>
       <div id="versions" class="table"></div>
     </section>
+
     <section>
-      <h2>对阵矩阵</h2>
-      <p>每行按该 BOT 的视角计胜／负／平，场次计入已完成且有效的结果。</p>
+      <h3>对阵互克矩阵</h3>
+      <p class="section-sub">每行按该 BOT 视角计「胜 ／ 负 ／ 平」，仅计入已完成且未被撤榜的有效对局。</p>
       <div id="matrix" class="table"></div>
     </section>
+
     <section id="games">
-      <h2>逐局结果</h2>
+      <h3>逐局结果</h3>
       <div id="matches" class="table"></div>
     </section>
   </section>
+
   <section class="panel">
-    <h2>赛季变更与运营记录</h2>
+    <div class="heading">
+      <h2 class="sec-title">
+        <span class="title-bar" aria-hidden="true"></span>
+        <span>赛季变更与运营记录</span>
+      </h2>
+    </div>
     <div id="operations" class="table"></div>
   </section>
 </main>
-<footer>CR ARENA <a href="https://github.com/Sterling-Wong/CR-online-benchmark">GitHub ↗</a></footer>
+
+<dialog id="replay-panel" aria-label="公开回放">
+  <nav class="dialog-bar" aria-label="回放操作">
+    <div class="dialog-title-wrap">
+      <span class="dialog-badge">2D REPLAY</span>
+      <strong id="replay-title"></strong>
+    </div>
+    <div class="dialog-actions">
+      <a class="btn btn-blue btn-sm" id="replay-open" target="_blank" rel="noopener">新窗口打开 ↗</a>
+      <button class="btn btn-ghost btn-sm" id="replay-close" type="button">关闭 ×</button>
+    </div>
+  </nav>
+  <iframe id="replay-frame" allowfullscreen title="对局回放"></iframe>
+</dialog>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <strong>CR ARENA · Online Benchmark</strong>
+      <p>开源《皇室战争》AI 实时策略竞技评测平台。全部评测运行于锁定版本的离线模拟器 CRForge，与 Supercell 官方游戏相互独立。</p>
+    </div>
+    <div class="footer-cols">
+      <div>
+        <h4>竞技入口</h4>
+        <a href="#rankings">实力总榜</a>
+        <a href="#highlights">精选回放</a>
+        <a href="viewer.html">本地回放器</a>
+        <a href="finals/index.html">决赛矩阵</a>
+      </div>
+      <div>
+        <h4>参赛文档</h4>
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md" target="_blank" rel="noopener">Coding Agent 入口 ↗</a>
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/reference/RULES.md" target="_blank" rel="noopener">正式规则与评分 ↗</a>
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/reference/GAME_AND_PROTOCOL.md" target="_blank" rel="noopener">游戏机制与协议 ↗</a>
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/submissions/README.md" target="_blank" rel="noopener">投稿指南 ↗</a>
+      </div>
+      <div>
+        <h4>开放数据</h4>
+        <a href="matches.csv">逐局 CSV ↓</a>
+        <a href="versions.json">版本 JSON ↓</a>
+        <a href="LEADERBOARD.md">榜单 Markdown ↓</a>
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark" target="_blank" rel="noopener">GitHub 源码仓库 ↗</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
 <script type="application/json" id="portal-data"><!--data--></script>
 </body>
 </html>

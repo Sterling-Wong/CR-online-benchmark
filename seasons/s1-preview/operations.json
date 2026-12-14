@@ -31,7 +31,7 @@
     "id": "s1-participant-deadline-20261214",
     "date": "2026-12-14",
     "kind": "referee_change",
-    "summary": "S1 横评须在有效时间归零前封箱。本地与云端统一事件 ID 格式。横评源码摘要由 ba0a45f2636b 更新至 5d4ff74babf6，对局和计分规则不变，无需重评。历史定标回执仍使用原版裁判。",
+    "summary": "S1 横评须在有效时间归零前封箱。本地与云端统一事件 ID 格式。横评源码摘要由 ba0a45f2636b 更新至 a0cde9f4bb97，对局和计分规则不变，无需重评。历史定标回执仍使用原版裁判。",
     "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/participant/CONDITIONS.md"
   }
 ]
