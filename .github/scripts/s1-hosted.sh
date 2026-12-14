@@ -11,19 +11,29 @@ name="s1-$EVENT-$LABEL-$INDEX-of-$COUNT"
 case "$1" in
   restore)
     for run in $RESUME; do
-      test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$GITHUB_SHA"
+      original=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)
+      [[ $original =~ ^[0-9a-f]{40}$ ]]
+      if [[ $original != "$GITHUB_SHA" ]]; then
+        # A recovery-only commit can repair log retrieval without changing the frozen inputs.
+        git merge-base --is-ancestor "$original" "$GITHUB_SHA"
+        git diff --quiet "$original" "$GITHUB_SHA" -- . ':(exclude).github/scripts/s1-hosted.sh'
+      fi
       # Partial runs list only their chosen matrix rows. Absence from that
       # list is different from an expected job returning damaged evidence.
-      jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[].name')
       job="$LABEL · $shard"
-      if ! grep -Fxq "$job" <<<"$jobs" && ! grep -Fxq "$job" < <(sed 's@^.* / @@' <<<"$jobs"); then
+      job_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+        --jq '.jobs[] | [.id,.name] | @tsv' |
+        awk -F '\t' -v wanted="$job" '{sub(/^.* \/ /, "", $2); if ($2 == wanted) print $1}')
+      if [[ -z $job_id ]]; then
         echo "No $job job in run $run"
         continue
       fi
+      [[ $job_id =~ ^[1-9][0-9]*$ ]]
       prior="$stage/restore-$run"
       mkdir -p "$prior"
       if ! gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "$prior"; then
-        gh run view "$run" -R "$GITHUB_REPOSITORY" --log | python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz"
+        gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job_id/logs" |
+          python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz"
       fi
       python3.12 -c 'import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")' "$prior/evidence.tar.gz" "$prior"
       if [[ -e "$prior/plan.json" ]]; then
