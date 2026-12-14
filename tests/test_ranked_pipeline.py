@@ -99,8 +99,8 @@ class RankedPipelineTests(unittest.TestCase):
 
     def cross_season_fixture(self, config):
         scores = config["cross_season_ratings"]
-        return {entry["id"]: {**entry, "rating": scores[entry["id"]]}
-                for entry in self.anchor_config_fixture(S1)["anchors"]}
+        entries = {entry["id"]: entry for entry in self.anchor_config_fixture(S1)["anchors"]}
+        return {name: {**entries[name], "rating": scores[name]} for name in config["cross_season_anchors"]}
 
     def fake_worker(self, attempt):
         spec = json.loads((attempt / "job.json").read_bytes())["spec"]

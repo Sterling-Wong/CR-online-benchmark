@@ -41,7 +41,7 @@ python workspace/inspect_replay.py "$replay_path" --window 1500:1850  # set repl
 ```
 
 - **ONNX training**: Install `engine/requirements.txt`, `requirements-bot.lock`, and `onnx==1.18.0`; run `python workspace/templates/onnx/train_example.py --workers 2 --output .runtime/scratch/onnx-example` (then copy trained `bot.py` and `.onnx` into your scaffolded submission directory), and use `PublicEnv` / `VectorPublicEnv` in [workspace/training.py](../../workspace/training.py).
-- **S1 sparring**. Expert E24 and Master M169 are frozen for the 9,000-game calibration. Until the ratings are published, `challenge.py` defaults to four rated anchors. Use `--candidate` for all six.
+- **S1 sparring**. Local `challenge.py` runs against all six official anchors by default, including Expert E24 and Master M169. The fast, standard, and full tiers allocate 4, 24, and 100 games per anchor, respectively. See [S1 season rules and ratings](../../seasons/s1-preview/README.md).
 - **S2 custom decks**: Pass `--season s2 --deck-a 0 --deck-b p02` (or `0..4` for lineup slots) to `play.py`.
 - **Local execution**: `check.py` accepts `--local` only with `--smoke`. `challenge.py` also accepts `--local` for your own trusted code.
 - **Workspace hygiene**: Keep strategy development inside this repository workspace without reading unrelated external files; do not modify referee, engine, SDK, official bots, or season configs.

@@ -12,5 +12,12 @@
     "kind": "referee_change",
     "summary": "固定牌池试跑赛季更名为 S1。新回执记录 s1-preview，原 S0 对局按原场次 ID 在同一门户查询。",
     "reference": "阶段 2.5 双赛道发布"
+  },
+  {
+    "id": "s1-six-anchors-20261214",
+    "date": "2026-12-14",
+    "kind": "referee_change",
+    "summary": "S1 正式启用 Expert E24 与 Master M169。六位陪练完成 9,000 局联合定标，Strong 固定为 0。Strong 对 Expert 的一组换边对局因引擎异常改用种子 46848。",
+    "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s1-anchors-e24-m169-v1"
   }
 ]

@@ -77,7 +77,7 @@
    - 用 `obs.own_y(y)` / `obs.is_own_side(y)` / `obs.own_row(row)` 处理 0/1 席纵向视角（`x`/`col` 不翻转）。
    - 手牌查 `cr::cards::find(id)` / `find_stats(id, form_code)`；场上单位用 `cr::cards::airborne(entity.name)` 与 `find_by_unit(entity.name)`（**切勿传 `native_data_global_id` 给 `find()`**）。
    - 调试日志一律写 `std::cerr`，**严禁向 `std::cout` 输出**；不要把官方 `cr_arena.hpp` / `cards.hpp` / `cr_main.cpp` 复制进投稿包，禁带模型权重。
-4. **编译、对战与迭代**：按 [TOOLS_AND_EVAL.md](docs/reference/TOOLS_AND_EVAL.md) 用 `build.py` 编译、用 `play.py --summary --no-publish` 跑单局、用 `arena.py` 快速多陪练抽测或新旧版本 A/B 对比、用 `challenge.py` 测强、用 `inspect_replay.py`（支持 `--tick` / `--window` 查帧态势）复盘负局持续优化。S1 的本地估分和正式榜以原版 `strong = 0` 为基准。S1 可用 `challenge.py --candidate` 测试包括 Expert、Master 的六锚点赛程，其估分使用已定标锚点。
+4. **编译、对战与迭代**：按 [TOOLS_AND_EVAL.md](docs/reference/TOOLS_AND_EVAL.md) 用 `build.py` 编译、用 `play.py --summary --no-publish` 跑单局、用 `arena.py` 快速多陪练抽测或新旧版本 A/B 对比、用 `challenge.py` 测强、用 `inspect_replay.py`（支持 `--tick` / `--window` 查帧态势）复盘负局持续优化。S1 的本地估分和正式榜以原版 `strong = 0` 为基准。S1 的 `challenge.py` 默认覆盖全部六个官方锚点，采用实测定标分估算 BT。
 
 ### 路径 2：从零训练 CPU ONNX 模型（`model`）
 1. **确认训练主机、检查环境并建包**：先向用户确认是在**本机**还是**云端主机**训练（云端须先获取连接方式），再在目标主机上执行：
