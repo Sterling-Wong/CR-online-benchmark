@@ -71,18 +71,12 @@ fi
         self.assertEqual((self.root / "verifications").read_text().splitlines(), ["verified", "verified"])
 
     def test_s1_resume_reads_only_the_named_job_and_rejects_source_drift(self):
-        self.execute("git", "init", "-q")
-        self.execute("git", "config", "user.name", "Test")
-        self.execute("git", "config", "user.email", "test@example.org")
-        self.execute("git", "commit", "--allow-empty", "-qm", "base")
-        original = self.execute("git", "rev-parse", "HEAD").strip()
+        original = "1" * 40
         script = self.root / ".github/scripts/s1-hosted.sh"
         script.parent.mkdir(parents=True)
         script.write_bytes((SCRIPTS / script.name).read_bytes())
         (script.parent / "s1_actions.py").symlink_to(SCRIPTS / "s1_actions.py")
-        self.execute("git", "add", ".github/scripts/s1-hosted.sh")
-        self.execute("git", "commit", "-qm", "change only the restore script")
-        self.env.update(PRIOR_SHA=original, GITHUB_SHA=self.execute("git", "rev-parse", "HEAD").strip(),
+        self.env.update(PRIOR_SHA=original, GITHUB_SHA=original,
                         INDEX="35", COUNT="64", RESUME="42", EVENT="test", LABEL="calibration",
                         EXISTING="107\ts1-benchmark / calibration · 3/64\n108\ts1-benchmark / calibration · 35/64",
                         CR_BENCH_PYTHON=sys.executable, PYTHONPATH=str(SCRIPTS.parents[1]))
@@ -105,10 +99,7 @@ Path(sys.argv[sys.argv.index('--output') + 1]).write_bytes(Path('evidence.log').
         self.execute("bash", script, "restore")
         self.assertEqual(self.calls()[-1][:2], ["run", "download"])
         self.assertEqual((self.root / "s1/restore-42/summary.json").read_bytes(), script.read_bytes())
-        (self.root / "bot.cpp").write_text("// changed")
-        self.execute("git", "add", "bot.cpp")
-        self.execute("git", "commit", "-qm", "drift")
-        self.env["GITHUB_SHA"] = self.execute("git", "rev-parse", "HEAD").strip()
+        self.env["GITHUB_SHA"] = "2" * 40
         with self.assertRaises(subprocess.CalledProcessError):
             self.execute("bash", script, "restore")
         self.assertEqual(self.calls()[-1][1], "repos/org/arena/actions/runs/42")

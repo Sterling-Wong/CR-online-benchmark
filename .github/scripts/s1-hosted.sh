@@ -11,13 +11,7 @@ name="s1-$EVENT-$LABEL-$INDEX-of-$COUNT"
 case "$1" in
   restore)
     for run in $RESUME; do
-      original=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)
-      [[ $original =~ ^[0-9a-f]{40}$ ]]
-      if [[ $original != "$GITHUB_SHA" ]]; then
-        # A recovery-only commit can repair log retrieval without changing the frozen inputs.
-        git merge-base --is-ancestor "$original" "$GITHUB_SHA"
-        git diff --quiet "$original" "$GITHUB_SHA" -- . ':(exclude).github/scripts/s1-hosted.sh'
-      fi
+      test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$GITHUB_SHA"
       # Partial runs list only their chosen matrix rows. Absence from that
       # list is different from an expected job returning damaged evidence.
       job="$LABEL · $shard"

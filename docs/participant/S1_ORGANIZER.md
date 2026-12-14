@@ -33,12 +33,20 @@ label=expert-master
 name=s1-$event-$label-0-of-1
 out=.runtime/s1-evidence/$RUN_ID/$name
 mkdir -p "$out"
-gh run view "$RUN_ID" -R "$repo" --log |
-  python workspace/s1_evidence.py "$name" "$out/evidence.tar.gz"
+GH_TOKEN="$(gh auth token)" PYTHONPATH=.github/scripts python - "$repo" "$RUN_ID" "$label" "$out" <<'PY'
+from pathlib import Path
+import sys
+from s1_actions import download_job_log, run_jobs
+
+repo, run, label, out = sys.argv[1:]
+job, _ = run_jobs(repo, run)[f"{label} · 0/1"]
+download_job_log(repo, job, Path(out) / "job.log")
+PY
+python workspace/s1_evidence.py "$name" "$out/evidence.tar.gz" < "$out/job.log"
 tar -xzf "$out/evidence.tar.gz" -C "$out"
 ```
 
-冒烟证据的 label 为 `smoke`。若使用 artifact，改为 `gh run download "$RUN_ID" -R "$repo" -n "$name" -D "$out"`，再解压。每片仅包含已校验回执、指定回放和相应报告或计划。
+上例只下载单个作业的日志，避免大矩阵整批取回失败。多分片任务请同步修改证据名称中的 `0-of-1` 和作业名称中的 `0/1`。冒烟证据的 label 为 `smoke`。若使用 artifact，改为 `gh run download "$RUN_ID" -R "$repo" -n "$name" -D "$out"`，再解压。每片仅包含已校验回执、指定回放和相应报告或计划。
 
 ## 历史调优记录与跨牌组对照
 
