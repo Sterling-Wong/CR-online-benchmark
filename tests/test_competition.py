@@ -10,7 +10,7 @@ from referee import anchors, battle, packages, rating, schedule
 from referee.evaluate import evaluate_many
 from referee.records import ROOT
 from referee.runner import BotFault, Seat
-from workspace.challenge import practice_summary
+from workspace.challenge import practice_summary, report
 
 
 DECKS = [f"p{i:02}" for i in range(1, 25)]
@@ -236,6 +236,21 @@ class RoundTests(unittest.TestCase):
 
 
 class PracticeSummaryTests(unittest.TestCase):
+    def test_s2_report_uses_cli_slots_at_both_ends(self):
+        receipts = [
+            dict(spec=dict(season=schedule.S2, deck_ids=["p01", f"custom-{slot}"],
+                           competition=dict(challenger_seat=1, deck_ids=["p01", slot],
+                                            opponent="weak", category="gauntlet")),
+                 metrics=[{}, {"timeouts": 0}], match_id=str(slot), status="completed", result={"winner": 1})
+            for slot in (0, 4)
+        ]
+        with TemporaryDirectory() as temp:
+            summary = report(receipts, {"weak": 0}, Path(temp), practice=True)
+        for slot in (0, 4):
+            self.assertIn(f"| {slot} | 1 | 0 | 0 | 100.0% |", summary)
+            self.assertIn(f"| CLI 槽位 {slot} |", summary)
+        self.assertIn("| p01 | 2 | 0 | 0 | 100.0% |", summary)
+
     def test_uses_challenger_seat_and_links_existing_representative_loss(self):
         receipts = []
         with TemporaryDirectory() as temp:
@@ -270,7 +285,7 @@ class PracticeSummaryTests(unittest.TestCase):
                     for slot in (0, 1)]
         summary = practice_summary(receipts, ROOT)
         self.assertIn("没有可统计的决策步", summary)
-        self.assertIn("| 阵容位 1/2 | 0 / 2 | 0.0% | 无回放", summary)
+        self.assertIn("| CLI 槽位 0/1 | 0 / 2 | 0.0% | 无回放", summary)
 
 
 class TimeoutTests(unittest.TestCase):

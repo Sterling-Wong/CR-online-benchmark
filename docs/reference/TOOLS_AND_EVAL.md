@@ -18,9 +18,9 @@
 | **单局本地对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1 --summary --no-publish` |
 | **轻量对称批测 / A-B 对比** | `python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2`（也可传本地旧版目录如 `--opponent .runtime/scratch/v1 --mirror`） |
 | **四局对称体检** | `python workspace/check.py "$pkg" --author alice --smoke`（打印逐局胜负、皇冠、P95 延迟与回放路径） |
-| **本地测强与诊断** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice` |
+| **本地测强与诊断** | `python workspace/challenge.py "$pkg" --fast --workers 2` |
 | **终端复盘与帧态势查看** | `python workspace/inspect_replay.py <replay.json.gz 或 receipt.json> [--all-events \| --tick 1800 \| --window 1500:1850 --step 50]` |
-| **计时器（可选/横评必用）** | `python workspace/timer.py start "$pkg"` · `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
+| **计时器** | 社区可选 `python workspace/timer.py start "$pkg"`。正式横评按[横评手册](../../AGENT_PROMPT_PARTICIPANT.md)使用 `python workspace/timer.py start "$pkg" --participant --track "$track" --budget "$budget"`。共用操作有 `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
 
 - **S2 单局对战参数**：己方用第 1 套阵容打固定陪练时加 `--season s2 --deck-a 0 --deck-b p02`；双方均有阵容时各传 `0..4` 槽位。`play.py` 传入 `--no-publish` 或 `--output <目录>` 可跳过刷新本地 `results/s1-preview/` 门户页，便于并发脚本安全调用；加 `--summary` 输出精简胜负与回放路径。
 - **静态预检**：`python workspace/check.py "$pkg" --author alice` 校验目录、包体上限、`meta.json` 与 S2 阵容格式。`check.py` 的 `--local` 必须与 `--smoke` 同用。
@@ -55,7 +55,7 @@
 | **标准档** | 默认（省略标志） | **144 局**（覆盖全部 24 套牌与 4 位陪练） | **120 局**（固定 60 局 S1 流派，另有 6 组各 10 局对已定标的 S2 官方守门员，缺位用 S1 流派补足。目前 4 位对应 80+40） | 逐局录制 | 中后期核心定标、检验全卡组与强对手表现、最终验收 |
 | **全量档** | `--full` | **600 局**（覆盖全部 276 组跨卡组组合） | **300 局**（5 套阵容各打满 60 局） | 每 `11` 局录 1 局 | 发布前高精度估分与长尾卡组压力测试 |
 
-默认输出目录为 `.runtime/challenge/<season>/<包名>/<包sha256>/`，生成 `summary.md`、`match-ids.json` 与 `matches/<match_id>/{receipt.json, replay.json.gz}`。**对比不同迭代时建议显式指定 `--output .runtime/exp/<版本名>`**，保留各版结果便于横向复盘。
+默认输出目录为 `.runtime/challenge/<season>/<包名>/<包sha256>/`，生成 `summary.md`、`match-ids.json` 与 `matches/<match_id>/{receipt.json, replay.json.gz}`。不同作品版本默认分目录保存。同一版本重复运行会更新该目录下的汇总和场次索引。要同时保留多个档位或轮次的报告，可分别指定 `--output .runtime/exp/<轮次名>`。S2 报告中的槽位 `0..4` 与 `play.py --deck-a`、`--deck-b` 直接对应。
 
 S1 表中的默认对手是四位已定标陪练。使用 `--candidate` 可切换到六锚点赛程，保持总局数不变。
 
@@ -67,11 +67,14 @@ python workspace/challenge.py "$pkg" --candidate --fast --workers 2
 - 标准档 144 局，每锚点各 24 局（8 镜像和 16 跨卡组），合计覆盖 24 套牌。
 - 全量档 600 局，每锚点各 100 局，保留标准档并补齐 24 组镜像及 276 组无序跨卡组组合，每组打两席。
 
-候选锚点会出现在分对手战绩中，估分只使用已定标对手。快速档每个对手只有 4 局，牌组覆盖按所有对手合计。横评最终验收至少做一次有效快速档，推荐标准档。
+候选锚点会出现在分对手战绩中，估分只使用已定标对手。快速档每个对手只有 4 局，牌组覆盖按所有对手合计。横评由 Agent 自主选择测强档位，封箱检查见[横评手册](../../AGENT_PROMPT_PARTICIPANT.md)。
 
 本地测强绑定作品包摘要和练习种子。线上 PR 资格赛绑定提交 commit 和线上种子，S2 还可从在榜作品中选守门员。合并后复用资格赛回执并补赛，按全图联合拟合更新正式榜。赛程见 [S2 赛季说明](../../seasons/s2-deckbuild/README.md#二赛程与对手构成)。
 
 ### 2. 版本 A/B 对照与防误判要点
+
+`arena.py` 默认根据双方作品内容和对战参数区分输出目录。显式指定 `--output` 时始终写入指定目录，复用该目录会更新 `summary.md` 和 `match-ids.json`。
+
 - **镜像换边 A/B 对比（推荐 `workspace/arena.py`）**：
   - 备份旧版到 `.runtime/scratch/v_prev` 后，一条命令即可在固定种子与互换 A/B 席下跑对称 A/B 对比，并输出净胜率、净皇冠、满费占比、延迟分位数与代表性负局回放：
     ```bash

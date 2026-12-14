@@ -25,7 +25,7 @@ PUBLIC_SPEC = {
     "competition", "lineups",
 }
 PUBLIC_BOT = {"track", "name", "entrypoint", "method", "sha256", "pr", "commit", "author", "slug", "official", "submission_path",
-              *packages.PROFILE_FIELDS}
+              "event_entrant", *packages.PROFILE_FIELDS}
 ASSET = re.compile(r"pr-([1-9][0-9]*)-([0-9a-f]{40})\.zip")
 
 
@@ -44,7 +44,7 @@ def _version(blob, pr, head, author, *, series=False):
     if not isinstance(value, dict) or value != portal.version_record(value):
         raise ValueError("expected a public version record")
     login = value.get("author")
-    if (type(value.get("pr")) is not int or value["pr"] != pr or value.get("commit") != head
+    if ("event_entrant" in value or type(value.get("pr")) is not int or value["pr"] != pr or value.get("commit") != head
             or not isinstance(login, str) or not packages.GITHUB_LOGIN.fullmatch(login)
             or (author is not None and login != author)
             or portal.published_season(value) not in portal.SEASONS
@@ -78,6 +78,23 @@ def _required_members(receipt):
     return {VERSION, RECEIPT} if receipt else {VERSION}
 
 
+def opening_opponent_matches(bot, game, season):
+    """Bind an opening entrant to the frozen S1 opponent assignment in a PR game."""
+    key = (game or {}).get("opponent", "")
+    frozen = (game or {}).get("opponent_version")
+    if "event_entrant" not in bot and not (isinstance(key, str) and key.startswith("entrant:")):
+        return not isinstance(frozen, dict) or "event_entrant" not in frozen
+    if season != portal.PREVIEW_SEASON or not isinstance(frozen, dict) or set(frozen) != {"event_entrant", "sha256"}:
+        return False
+    identifier, sha256 = frozen["event_entrant"], frozen["sha256"]
+    return (isinstance(identifier, str) and packages.BOT_SLUG.fullmatch(identifier) is not None
+            and key == "entrant:" + identifier
+            and isinstance(sha256, str) and SHA256.fullmatch(sha256) is not None
+            and bot.get("track") == "code"
+            and not any(field in bot for field in ("pr", "commit", "author", "slug", "submission_path", "official"))
+            and all(bot.get(field) == expected for field, expected in frozen.items()))
+
+
 def _receipt(path, version, *, game=None):
     value = records.read_receipt(path)
     required = {"schema", "match_id", "sha256", "spec", "status"}
@@ -89,6 +106,11 @@ def _receipt(path, version, *, game=None):
         raise ValueError("unexpected match specification fields")
     seat = 0 if game is None else game["challenger_seat"]
     submitter = spec["bots"][seat]
+    opponent_bot = spec["bots"][1 - seat]
+    if "event_entrant" in submitter:
+        raise ValueError("a PR submission cannot claim an S1 opening entrant identity")
+    if not opening_opponent_matches(opponent_bot, game, spec.get("season")):
+        raise ValueError("S1 opening opponent differs from the frozen assignment")
     fields = ("pr", "commit", "author", "slug", "sha256", "name", "method")
     expected = "completed" if version["status"] == "completed" else "bot_fault"
     # Season-free receipts predate S1. Bind their version to the original preview season.

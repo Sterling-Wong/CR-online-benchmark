@@ -247,10 +247,14 @@ def main(argv=None):
     except (ValueError, OSError) as error:
         parser.exit(1, f"{error}\n")
 
-    tag_src = json.dumps([args.package.name, [o[0] for o in opponents], args.pairs, args.decks,
-                          args.mirror, args.seed_start], ensure_ascii=False)
-    tag = hashlib.sha256(tag_src.encode()).hexdigest()[:10]
-    output = args.output or (RUNTIME / "arena" / season / args.package.name / tag)
+    output = args.output
+    if output is None:
+        versions = [(label, inspect(entry[0], allow_legacy=True)["sha256"])
+                    for label, entry in [(args.package.name, player), *opponents]]
+        tag_src = json.dumps([versions, args.pairs, args.decks, args.mirror, args.seed_start,
+                              args.local, args.no_replay], ensure_ascii=False)
+        tag = hashlib.sha256(tag_src.encode()).hexdigest()[:16]
+        output = RUNTIME / "arena" / season / args.package.name / tag
     try:
         receipts = evaluate_many(jobs, runtime=output, season=season, local=args.local, workers=args.workers)
     except (ValueError, OSError, RuntimeError) as error:

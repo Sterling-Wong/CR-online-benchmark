@@ -15,7 +15,6 @@ from .rating import seat_score
 from .runner import official_image
 
 ROSTER_SIZE = {S1: 8, S2: 12}
-VERSIONS = ("pr", "commit", "author", "slug", "sha256", "name", "track")
 SCHEMA = "cr.finals.v1"
 
 
@@ -25,8 +24,11 @@ def make_plan(runtime, season, event):
     board = portal.leaderboard(runtime, bootstrap=0)
     size = ROSTER_SIZE[season]
     standings = [row for row in board["s1" if season == S1 else "s2"] if row.get("rank", True) is not None]
-    versioned = [{key: entry["version"][key] for key in (*VERSIONS, "submission_path")
-                  if key != "submission_path" or key in entry["version"]} for entry in standings[:size]]
+    versioned = []
+    for entry in standings[:size]:
+        version = entry["version"]
+        identity = competition.opponent_origin(version)
+        versioned.append({**identity, **{key: version[key] for key in ("author", "sha256", "name", "track")}})
     plan = {"schema": SCHEMA, "season": season, "event": event, "roster": versioned, "games": []}
     if len(versioned) < size:
         plan.update(status="skipped", reason=f"{len(versioned)} ranked entrants; {size} required")
@@ -42,7 +44,7 @@ def _schedule(season, event, roster):
     for a, b in combinations(range(len(roster)), 2):
         one, two = roster[a], roster[b]
         opponent = competition.opponent_key(two)
-        identity = f"{one['commit']}/{two['commit']}"
+        identity = f"{_draw_identity(one)}/{_draw_identity(two)}"
         if season == S1:
             rows = schedule.s1_schedule(pool, [opponent], identity, salt=salt)
         else:
@@ -55,6 +57,12 @@ def _schedule(season, event, roster):
                           "series": f"{a}-{b}", "players": [a, b] if seat == 0 else [b, a],
                           "selected_replay": i < 2})
     return games
+
+
+def _draw_identity(version):
+    if "event_entrant" in version:
+        return f"{competition.opponent_key(version)}@{version['sha256']}"
+    return version["commit"]
 
 
 def _read_plan(path):
@@ -81,7 +89,8 @@ def _completed(plan, runtime):
                 or spec["season"] != plan["season"] or spec["seed"] != game["seed"]
                 or spec["replay_public"] != game["selected_replay"]):
             raise ValueError("finals receipt differs from the frozen assignment")
-        if any(any(bot.get(key) != expected.get(key) for key in ("pr", "commit", "slug", "sha256", "submission_path"))
+        fields = ("pr", "commit", "slug", "sha256", "submission_path", "event_entrant")
+        if any(any(bot.get(key) != expected.get(key) for key in fields)
                for bot, expected in zip(spec["bots"], (plan["roster"][i] for i in game["players"]), strict=True)):
             raise ValueError("finals receipt differs from the frozen entrant version")
         if schedule_id in receipts:

@@ -130,6 +130,6 @@
 ## 五、公开投稿（Pull Request）与社区合规
 
 1. **先汇报、获明确同意后再推送 PR**：
-   - 向用户完整展示：改动文件清单、`meta.json`、可选的 `deck.json`/`decks.json`、许可证、本地体检结果、`summary.md` 证据，以及按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 起草的 PR 标题与正文。
+   - 向用户完整展示：改动文件清单、`meta.json`、可选的 `deck.json`/`decks.json`、许可证、本地体检结果、`summary.md` 证据，以及按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 起草的 PR 标题与正文。PR 正文摘录本地体检和测强的数据，省略本机回放链接。
    - 获得用户明确同意后，仅提交这一个投稿目录，推送至用户的 Fork，向 `Sterling-Wong/CR-online-benchmark` 的 `main` 发起 PR（使用 `gh` 时用 `--body-file` 指向仓库外正文文件；若无 `gh`，给出创建 PR 链接、标题与正文供用户一键提交）。
-2. **回报与后续**：贴出 PR 地址，并说明 PR 打开后会先运行静态预检，维护者审核当前 commit 并打上 `benchmark-approved` 标签后自动触发云端隔离评测；评测结束后可按 commit 查询状态、回执与公开回放。评论与 Issue 也须经用户同意后发表。
+2. **回报与后续**：若向原 PR 推送新 commit，提醒维护者重新审核并添加 `benchmark-approved`（旧标签仍在时先移除）。合并前确认最新提交的资格赛已归档。贴出 PR 地址，并说明 PR 打开后会先运行静态预检，维护者审核当前 commit 并打上 `benchmark-approved` 标签后自动触发云端隔离评测；评测结束后可按 commit 查询状态、回执与公开回放。评论与 Issue 也须经用户同意后发表。

@@ -8,7 +8,7 @@
 
 当顶尖大模型、硬核手写算法与强化学习神经网络坐上同一张《皇室战争》牌桌，谁才是真正的竞技场之王？
 
-**CR Online Benchmark** 是一个面向所有人的开源《皇室战争》AI 对战与排位平台。无论你是亲自操刀手写 C++20 策略、派出 Coding Agent（Claude、Codex、Cursor 等）限时盲写代码，还是自己训练了一个 CPU ONNX 神经网络模型，都可以提交到这里——在锁定版本的 16 级平等排位引擎与完全不透视的公平视野里，和各路选手的 AI 正面交锋、记牌算费、拉扯斩杀、冲刺天梯，并在网页端直接逐帧回放每一场精彩对局。
+**CR Online Benchmark** 是一个面向所有人的开源《皇室战争》AI 对战与排位平台。无论你是亲自操刀手写 C++20 策略、派出 Coding Agent（Claude、Codex、Cursor 等）限时盲写代码，还是自己训练了一个 CPU ONNX 神经网络模型，都可以提交到这里——在锁定版本的 16 级平等排位引擎与完全不透视的公平视野里，和各路选手的 AI 正面交锋、记牌算费、拉扯斩杀、冲刺天梯，并在网页端查看逐局回执和抽样公开的 2D 回放。
 
 * **查看榜单与 2D 回放**：[线上结果门户](https://sterling-wong.github.io/CR-online-benchmark/) · [仓库内最新榜单](LEADERBOARD.md)
 * **核心文档**：[Coding Agent 社区入口](AGENT_PROMPT.md) · [正式规则与评分](docs/reference/RULES.md) · [机制与协议](docs/reference/GAME_AND_PROTOCOL.md) · [本地工具与实验](docs/reference/TOOLS_AND_EVAL.md) · [S1 横评主理人手册](docs/participant/S1_ORGANIZER.md) · [社区运营规则](docs/community/GOVERNANCE.md) · [English](docs/community/README_en.md)
@@ -134,9 +134,21 @@ python workspace/play.py --bot-a bots/weak --bot-b bots/mid
 
 > - 离线构建或数据表校验见 [engine/README.md](engine/README.md)。
 > - 训练 ONNX 模型需额外安装 `requirements-bot.lock` 与 `onnx==1.18.0`，可用 `python workspace/doctor.py --training` 检查。
-> - 查看已下载的 `.json.gz` 对局回放无需配环境，直接用浏览器打开 [site/viewer.html](site/viewer.html) 拖入即可播放。
+> - 社区资格赛和补赛每 24 局抽取 1 局公开回放。本地 `challenge.py` 快速档和标准档逐局录制，全量档每 11 局录 1 局。查看已下载的 `.json.gz` 对局回放无需配环境，直接用浏览器打开 [site/viewer.html](site/viewer.html) 拖入即可播放。
 
 ---
+
+### 环境自检没有通过怎么办
+
+从仓库根目录执行命令，修复后重跑 `python workspace/doctor.py`。默认 Docker 评测与自检都按仓库锁定的摘要查找 BOT 镜像。仅在本机实验需要其他镜像时使用 `play.py --image`。
+
+| 现象 | 恢复方法 |
+| --- | --- |
+| Python 版本不对或缺依赖 | 用 `python -V` 核对当前解释器。已有环境版本不对时，另建空目录中的环境，例如 `python3.12 -m venv .runtime/venv312`，再执行 `source .runtime/venv312/bin/activate` 并重装第 1 步依赖。新终端需重新激活。 |
+| CRForge 校验失败，构建提示目录已存在 | 保留旧目录，选一个尚不存在的路径，执行 `export CR_ARENA_CRFORGE_RUNTIME="$PWD/.runtime/crforge-rebuilt"`，再执行第 2 步。新终端需重新导出该路径。 |
+| Docker 无法连接 | 先运行 `docker info`。使用 Docker Desktop 的 WSL2 用户请启动 Desktop 并开启当前发行版的 WSL 集成。Linux 使用 systemd 时用 `systemctl status docker` 检查服务，按需请管理员启动。权限错误请检查当前用户的 Docker 访问权限。 |
+| 镜像下载、校验或加载失败 | 第 4 步使用 `curl`，无需 `gh`。下载失败先检查网络和 Release 地址。校验失败时重新下载压缩包及同一版本的校验文件，校验通过后再加载。加载失败检查 `docker info` 和磁盘空间。 |
+| 本地有 `g++` 但静态链接失败 | 用 `python workspace/cpp/build.py bots/weak --local --output .runtime/bot-check` 检查完整构建。缺静态库时补齐系统的 C++ 和 libc 开发包，或用默认 Docker 编译。 |
 
 ## 如何投稿
 
@@ -167,12 +179,12 @@ python workspace/check.py submissions/s1/alice__first --author alice --smoke
 python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 ```
 
-4. **发起 PR**：将作品目录推送到自己 Fork 的仓库，向本仓库 `main` 提交 PR 并贴入 `summary.md`。
+4. **发起 PR**：将作品目录推送到自己 Fork 的仓库，向本仓库 `main` 提交 PR，按[模板](.github/PULL_REQUEST_TEMPLATE.md)摘录本地测强结果并省略本机回放链接。
 
 > - 模型赛道起步参考 [ONNX 模板说明](workspace/templates/onnx/README.md)，跑 `python workspace/templates/onnx/train_example.py --workers 2 --output submissions/s1/alice__model` 即可生成可运行起步包。
 > - 本机无 Docker 时，可为可信代码的 `check.py --smoke` 或 `challenge.py` 加 `--local`。静态预检须省略 `--local`。冻结后如有包内改动，重新执行预检、smoke 和 challenge 再发 PR。
 > - S1 卡牌速查见 [CARDS.md](seasons/s1-preview/CARDS.md)。
-> - 提交后 GitHub 会先跑格式预检；维护者审核并打上 `benchmark-approved` 标签后云端自动并行评测，合并即更新正式榜与网页门户。
+> - GitHub 先做格式预检，维护者审核当前提交后添加 `benchmark-approved` 触发资格赛。推送新 commit 后需重新审核。若旧标签仍在，维护者须移除再添加。合并前确认资格赛归档对应最新提交。
 
 ### 投稿规则与数量限制
 
@@ -182,22 +194,30 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 
 ### 标准评测推荐时间与官方计时器
 
-如果要完成一次标准评测或参与社区限时横评，建议预留以下时间，并在配好环境后用 `workspace/timer.py` 记录有效开发耗时与里程碑：
+社区投稿不限开发时间，可选用普通计时记录里程碑。正式横评按主理人给定的赛季、赛道和预算执行，开表须加 `--participant`。
 
 |赛道|推荐时间|`timer.py` 默认预算|说明|
 |-|-|-|-|
 |**手写 C++ 赛道（`code`）**|**3–4 小时**|`180 分钟`（3 小时）|覆盖读文档、搭原型、多轮 `challenge.py` 测强与回放复盘优化|
 |**ONNX 模型赛道（`model`）**|**8–16 小时**|`480 分钟`（8 小时）|覆盖并行采样、训练收敛、导出校验与多轮调优（自由打榜不限离线训练时长）|
 
+两种开表方式只选一种。开表和查表时请核对输出的计时模式。
+
+| 用途 | 开表示例 |
+| --- | --- |
+| 社区自愿记录 | `python workspace/timer.py start submissions/s1/alice__first` |
+| 正式横评 | `python workspace/timer.py start submissions/s1/alice__first --participant --budget 180` |
+
+常用操作如下，按需单独执行。
+
 ```bash
-python workspace/timer.py start submissions/s1/alice__first --participant --budget 180
 python workspace/timer.py check                    # 随时查余时与阶段提示
 python workspace/timer.py pause --reason api_rate_limit
 python workspace/timer.py resume
 python workspace/timer.py finish                   # 导出 timeline.json 与 conditions-draft.md 到 .runtime/timer/
 ```
 
-> 横评赛季、赛道和预算由主理人指定。横评参赛按 [参赛手册](AGENT_PROMPT_PARTICIPANT.md) 开表和封箱，社区投稿可选用普通计时方式。计时运行期间，`check.py --smoke` 与 `challenge.py` 会自动向时间线追加估分与代码快照；所有计时产物留在 `.runtime/timer/`，不污染投稿包。
+> 横评开表和封箱以[参赛手册](AGENT_PROMPT_PARTICIPANT.md)为准。计时运行期间，`check.py --smoke` 与 `challenge.py` 会自动向时间线追加估分与代码快照；所有计时产物留在 `.runtime/timer/`，不污染投稿包。
 
 ---
 

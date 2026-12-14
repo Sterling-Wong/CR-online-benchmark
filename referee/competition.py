@@ -20,6 +20,8 @@ from .runner import official_image
 
 
 def opponent_key(version):
+    if "event_entrant" in version:
+        return f"entrant:{version['event_entrant']}"
     return f"pr/{version['pr']}/{version['commit']}/{version['slug']}"
 
 
@@ -81,7 +83,8 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
     if archived:
         return archived
     table = portal.leaderboard(runtime, bootstrap=0)["s1" if season == S1 else "s2"]
-    peers = {opponent_key(r["version"]): r for r in table if r["version"].get("pr")
+    peers = {opponent_key(r["version"]): r for r in table
+             if (r["version"].get("pr") or (season == S1 and "event_entrant" in r["version"]))
              and portal.bot_id(r["version"]) != portal.bot_id(version)}
     ranked = {key: r["rating"] for key, r in peers.items() if r["rating"] is not None}
     pool = list(json.loads((ROOT / "seasons" / S1 / "decks.json").read_bytes())["decks"])
@@ -122,9 +125,9 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
         key = row["opponent"]
         row["opponent_rating"] = opponent_ratings.get(key)
         row["rating_basis"] = S1_BASIS if season == S1 else S2_BASIS
-        if key.startswith("pr/"):
+        if key in peers:
             peer = peers[key]["version"]
-            row["opponent_version"] = {**_origin(peer), "sha256": peer["sha256"]}
+            row["opponent_version"] = {**opponent_origin(peer), "sha256": peer["sha256"]}
         else:
             entry = duel_config[key] if row["category"] == "duel" else gate_config[key]
             row["opponent_version"] = {"official": key}
@@ -142,7 +145,25 @@ def _origin(version):
     return origin
 
 
+def opponent_origin(version):
+    if "event_entrant" in version:
+        return {"event_entrant": version["event_entrant"]}
+    return _origin(version)
+
+
 def load_opponent(key, season, *, duel, frozen=None):
+    if key.startswith("entrant:"):
+        identifier = key.removeprefix("entrant:")
+        sha256 = (frozen or {}).get("sha256")
+        if (season != S1 or duel or not packages.BOT_SLUG.fullmatch(identifier)
+                or (frozen or {}).get("event_entrant") != identifier
+                or not isinstance(sha256, str) or not history.SHA256.fullmatch(sha256)):
+            raise ValueError("S1 opening opponent differs from the frozen assignment")
+        from .s1_opening import load_entrant
+
+        return load_entrant(identifier, sha256)
+    if "event_entrant" in (frozen or {}):
+        raise ValueError("S1 opening opponent differs from the frozen assignment")
     if not key.startswith("pr/"):
         # S2 official duel anchors can have custom lineups. S1 breadth games always use presets.
         group = cross_season_anchors(load_anchors(S2)) if season == S2 and not duel else anchors(season)
@@ -198,9 +219,12 @@ def evaluate_shard(document, shard, workers, runtime=RUNTIME):
         mid = entry.pop("match_id", None)
         if mid:
             receipt = read_receipt(runtime / "matches" / mid / "receipt.json")
-            bot = receipt["spec"]["bots"][entry["challenger_seat"]]
+            seat = entry["challenger_seat"]
+            bot = receipt["spec"]["bots"][seat]
             if (bot["sha256"] != actual["sha256"] or bot.get("commit") != version["commit"]
                     or bot.get("submission_path") != version.get("submission_path")
+                    or "event_entrant" in bot
+                    or not history.opening_opponent_matches(receipt["spec"]["bots"][1 - seat], entry, season)
                     or receipt["spec"].get("competition") != entry):
                 raise ValueError("restored receipt differs from frozen assignment")
             reused.append((entry, receipt))

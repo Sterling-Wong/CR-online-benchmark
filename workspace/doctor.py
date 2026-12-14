@@ -26,6 +26,14 @@ PPO_BUNDLE_FIX = (
     f"echo \"{PPO_BUNDLE_SHA256}  .runtime/downloads/moonlight-ppo-basic-128-onnx-cpu.tar.gz\" | sha256sum -c - && "
     "tar -xzf .runtime/downloads/moonlight-ppo-basic-128-onnx-cpu.tar.gz -C bots/moonlight_ppo_basic_128"
 )
+BOT_IMAGE_URL = "https://github.com/Sterling-Wong/CR-online-benchmark/releases/download/cr-hosted-runtime-v1"
+BOT_IMAGE_FIX = (
+    "mkdir -p .runtime/downloads && (cd .runtime/downloads && "
+    f"curl -fLO {BOT_IMAGE_URL}/bot-image.tar.gz && curl -fLO {BOT_IMAGE_URL}/SHA256SUMS && "
+    "sha256sum -c SHA256SUMS && docker load -i bot-image.tar.gz) && "
+    "cr_bot_image=$(python -c 'from referee.runner import official_image; print(official_image())') && "
+    'docker tag "$cr_bot_image" cr-benchmark-bot:s1'
+)
 
 
 def ppo_anchor_ready():
@@ -55,16 +63,16 @@ def jdk_ready():
 
 def check(*, local=False, training=False):
     checks = [
-        ("Python 3.12", lambda: sys.version_info[:2] == (3, 12), "python3.12 -m venv .venv"),
+        ("Python 3.12", lambda: sys.version_info[:2] == (3, 12), "python3.12 -m venv .runtime/venv312 && source .runtime/venv312/bin/activate"),
         ("Referee Python packages", lambda: all(importlib.util.find_spec(x) for x in
          ("jpype", "numpy", "gymnasium", "pettingzoo")), "python -m pip install -r engine/requirements.txt"),
         ("JDK 21", jdk_ready, "export JAVA_HOME=/path/to/jdk-21"),
         ("Local C++ compiler", lambda: shutil.which("g++") and command(["g++", "--version"]), "sudo apt install g++"),
-        ("Docker Engine", lambda: command(["docker", "version", "--format", "{{.Server.Version}}"]), "sudo systemctl start docker  # then check docker info"),
+        ("Docker Engine", lambda: command(["docker", "version", "--format", "{{.Server.Version}}"]), "docker info  # Linux / WSL2: see README.md for startup steps"),
         ("CRForge 16.635.8", lambda: runtime_identity(distribution_path()), "python -m engine.build --assets cdn"),
         ("PPO_BASIC_128 anchor", ppo_anchor_ready, PPO_BUNDLE_FIX),
-        ("BOT image", official_image, "gh release download cr-hosted-runtime-v1 -p bot-image.tar.gz && docker load -i bot-image.tar.gz"),
-        ("Compiler image", lambda: image_id(COMPILER_TAG), "docker build -f Dockerfile.compiler -t cr-benchmark-compiler:s1 ."),
+        ("BOT image", official_image, BOT_IMAGE_FIX),
+        ("Compiler image", lambda: image_id(COMPILER_TAG), "docker build --platform linux/amd64 -f Dockerfile.compiler -t cr-benchmark-compiler:s1 ."),
         ("Local ONNX inference", lambda: importlib.util.find_spec("onnxruntime"), "python -m pip install -r requirements-bot.lock"),
         ("Training export", lambda: importlib.util.find_spec("onnx"), "python -m pip install onnx==1.18.0"),
     ]

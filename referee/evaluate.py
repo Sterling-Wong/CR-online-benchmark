@@ -20,7 +20,7 @@ from .compiler import COMPILER_TAG, BuildFault, compile_bot, compiler_identity
 from .deckbuild import S1, match_decks
 from .records import ROOT, RUNTIME, digest, lock, read_receipt, seal, write
 from .replay import finalize_replay
-from .runner import IMAGE_TAG, LIMITS, image_id, limits_for, remove_container
+from .runner import LIMITS, image_id, limits_for, official_image, remove_container
 
 
 def source_hash(root=ROOT):
@@ -95,9 +95,13 @@ def _local_runtime():
 def _environment(local, image):
     from engine.runtime import distribution_path, runtime_identity
 
+    if local:
+        image = None
+    else:
+        image = official_image() if image is None else image_id(image)
     return {"referee_sha256": source_hash(), "crforge_lock": json.loads(
                 (ROOT / "engine/assets.lock.json").read_bytes()),
-            "image": None if local else image_id(image),
+            "image": image,
             "engine_build": runtime_identity(distribution_path()),
             "runtime": "local" if local else "docker", "limits": LIMITS,
             **({"local_runtime": _local_runtime()} if local else {})}
@@ -160,7 +164,7 @@ class RoundPackages:
             job["prepared"][index] = True
 
 
-def evaluate(inputs, deck_ids, seed, *, local=False, image=IMAGE_TAG, runtime=RUNTIME,
+def evaluate(inputs, deck_ids, seed, *, local=False, image=None, runtime=RUNTIME,
              on_start=None, season=S1, replay_public=True, compiler_image=COMPILER_TAG,
              competition=None, prepared=None):
     if competition is None:
@@ -257,7 +261,7 @@ def evaluate_many(jobs, *, workers=2, container_compiler=False, stable_compiler=
     bundle = os.environ.get("CR_BENCH_PREBUILT")
     if local and bundle:
         raise ValueError("prebuilt candidates require Docker isolation")
-    environment = _environment(local, kwargs.get("image", IMAGE_TAG))
+    environment = _environment(local, kwargs.get("image"))
     with tempfile.TemporaryDirectory(prefix="crbench-round-") as folder:
         prepared = RoundPackages(Path(folder), environment, None, entries, container_compiler=container_compiler)
         if any(v.get("track") == "code" for v in prepared.versions.values()):

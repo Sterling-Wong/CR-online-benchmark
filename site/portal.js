@@ -181,11 +181,11 @@ function renderVersions(versions) {
     const pr = version.pr ? link(
       `https://github.com/Sterling-Wong/CR-online-benchmark/pull/${version.pr}`,
       `#${version.pr}`
-    ) : "—";
+    ) : version.event_entrant ? "S1 横评" : "—";
     const match = matchesById.get(version.match_id);
-    const stage = {preview: "标准档已完成", merged: "完整档已归档"}[version.stage];
+    const stage = {preview: "标准档已完成", merged: "完整档已归档", opening: "横评已归档"}[version.stage];
     const state = stage || compileStates[match?.fault] || states[version.status] || version.status;
-    rows.push([pr, botButton(version), version.slug || "—", version.method || "未记录",
+    rows.push([pr, botButton(version), version.slug || version.event_entrant || "—", version.method || "未记录",
       shaLink(version.commit), match?.withdrawn ? `${state} · 已撤榜` : state,
       receiptLink(version.match_id)]);
   }
@@ -384,7 +384,7 @@ function ratingText(row) {
 function profileLink(row, board) {
   const season = board === "overall" ? (row.s2 ? "s2" : "s1") : board;
   const version = row[season]?.version || row.version;
-  const params = new URLSearchParams({board, track: "all", bot: row.id, version: version.commit});
+  const params = new URLSearchParams({board, track: "all", bot: row.id, version: version.commit || version.sha256});
   return link(seasonLocation(season) + "?" + params + "#profile", botName(version));
 }
 

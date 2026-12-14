@@ -28,7 +28,7 @@ class EventScheduleTests(unittest.TestCase):
     def test_size_exam_and_symmetric_pairs(self):
         deck_ids = list(load_season()["decks"])
         anchor_ids = ["official:" + key for key in s1_event_plan.ANCHORS]
-        for count, total in ((3, 864), (12, 11232), (16, 19584)):
+        for count, total in ((3, 864), (9, 6480), (10, 7920), (12, 11232), (16, 19584)):
             with self.subTest(entrants=count):
                 entrants = [f"entrant:{i:02}" for i in range(count)]
                 games = s1_event_plan.games_for("test-event", "rehearsal", entrants, anchor_ids, deck_ids)
@@ -149,7 +149,30 @@ class EventCollectionTests(unittest.TestCase):
             self.collect([one, two])
 
 
-class EventLedgerTests(unittest.TestCase):
+class SyntheticReceipts:
+    def write_receipt(self, runtime, game, *, fault=None, changed_seed=False, scored_win=False):
+        versions = [self.versions[key] for key in game["players"]]
+        spec = s1_event._spec(self.plan, game, versions, self.pool)
+        if changed_seed:
+            spec["seed"] += 1
+        mid = records.digest(spec)
+        path = runtime / "matches" / mid
+        metrics = [{"timeouts": int(fault == i)} for i in range(2)]
+        result = {"winner": 0 if scored_win else None, "tick": 5,
+                  "crowns": [1, 0] if scored_win else [0, 0], "finish": "terminal"}
+        outcome = {"status": "completed", "metrics": metrics, "result": result}
+        if fault is not None:
+            outcome = {"status": "bot_fault", "metrics": metrics,
+                       "fault": {"seat": fault, "code": "timeout_limit", "tick": 5}}
+        elif game["selected_replay"]:
+            raw = gzip.compress(records.canonical(_replay_data(mid, result)), mtime=0)
+            records.atomic(path / replay.FILE, raw)
+            outcome["replay"] = {"schema": replay.SCHEMA, "sha256": hashlib.sha256(raw).hexdigest()}
+        records.write(path / "receipt.json", records.seal(spec, outcome))
+        return path / "receipt.json"
+
+
+class EventLedgerTests(SyntheticReceipts, unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -173,27 +196,6 @@ class EventLedgerTests(unittest.TestCase):
                 "environment": {"runtime": "docker", "compiler": "mock compiler"},
                 "calibration": {"status": "test-only", "games": 0}, "games": games}
         self.plan = {**plan, "plan_id": records.digest(plan)}
-
-    def write_receipt(self, runtime, game, *, fault=None, changed_seed=False, scored_win=False):
-        versions = [self.versions[key] for key in game["players"]]
-        spec = s1_event._spec(self.plan, game, versions, self.pool)
-        if changed_seed:
-            spec["seed"] += 1
-        mid = records.digest(spec)
-        path = runtime / "matches" / mid
-        metrics = [{"timeouts": int(fault == i)} for i in range(2)]
-        result = {"winner": 0 if scored_win else None, "tick": 5,
-                  "crowns": [1, 0] if scored_win else [0, 0], "finish": "terminal"}
-        outcome = {"status": "completed", "metrics": metrics, "result": result}
-        if fault is not None:
-            outcome = {"status": "bot_fault", "metrics": metrics,
-                       "fault": {"seat": fault, "code": "timeout_limit", "tick": 5}}
-        elif game["selected_replay"]:
-            raw = gzip.compress(records.canonical(_replay_data(mid, result)), mtime=0)
-            records.atomic(path / replay.FILE, raw)
-            outcome["replay"] = {"schema": replay.SCHEMA, "sha256": hashlib.sha256(raw).hexdigest()}
-        records.write(path / "receipt.json", records.seal(spec, outcome))
-        return path / "receipt.json"
 
     def test_validate_resume_conflicts_and_environment_drift(self):
         first = self.plan["games"][0]

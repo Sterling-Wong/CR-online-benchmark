@@ -61,8 +61,9 @@ python workspace/inspect_replay.py "$replay_path" --window 1500:1850  # set repl
 ## 4. Submitting a Pull Request
 
 1. Place your package in `submissions/<s1|s2>/<GitHub-login>__<bot-slug>/` and fill out all required `meta.json` fields (`written_by` in `human`/`ai`/`human+ai`, plus accurate `code_source`, `weights_source`, `license`, and `based_on`). Optional UTF-8 `NOTES.md` is capped at `64 KiB`. In S2, ordinary authors keep at most one active entry per track (update the same directory to replace it).
-2. After any package change, freeze it again and rerun static preflight, smoke, and challenge in order. Show the user the diff, `meta.json`, smoke test, and `challenge.py` `summary.md` evidence for explicit approval before pushing and opening a PR touching only your single submission directory.
-3. Approved PR heads run `144` (S1) or `120` (S2) qualification games; merged versions reuse those receipts and complete `600` (S1) or `300` (S2) games for the official joint Bradley–Terry leaderboard.
+2. After any package change, freeze it again and rerun static preflight, smoke, and challenge in order. Show the user the diff, `meta.json`, smoke test, and `challenge.py` `summary.md` evidence for explicit approval before pushing and opening a PR touching only your single submission directory. In the PR, summarize the smoke and challenge results with the estimated BT rating, faults, timeouts, and latency. Say whether you used the host or Docker, and omit links to local replay files.
+3. Each new commit needs fresh approval. If the PR already has `benchmark-approved`, a maintainer must remove and reapply it after review. Confirm that the archived qualification matches the latest head before merging.
+4. Approved PR heads run `144` (S1) or `120` (S2) qualification games; merged versions reuse those receipts and complete `600` (S1) or `300` (S2) games for the official joint Bradley–Terry leaderboard.
 
 ---
 

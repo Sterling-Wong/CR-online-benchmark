@@ -28,13 +28,16 @@ def bot_id(bot):
         # Match the GitHub username case-insensitively. The project path is case-sensitive.
         slug = bot["slug"][len(bot["author"]) + 2:]
         return f'pr:{bot["author"].lower()}__{slug}'
+    if bot.get("event_entrant"):
+        return "entrant:" + bot["event_entrant"]
     if bot.get("official"):
         return "official:" + bot["official"]
     return "digest:" + bot["sha256"]
 
 
 def version_record(job):
-    return {key: job[key] for key in VERSION_FIELDS if key in job and
+    fields = VERSION_FIELDS if "pr" in job else (*VERSION_FIELDS, "event_entrant")
+    return {key: job[key] for key in fields if key in job and
             (key != "notes" or isinstance(job[key], str) and len(job[key].encode()) <= 64 * 1024)}
 
 
@@ -158,7 +161,7 @@ def html_data(season, matches, jobs, entries, boards=None):
         "season": season, "title": SEASONS[season], "matches": matches, "operations": entries,
         "leaderboard": boards or {}, "benchmarks": official_benchmarks(candidate=True),
         "versions": [
-            {**job, "id": bot_id(job) if job.get("slug") else None} for job in jobs
+            {**job, "id": bot_id(job) if job.get("slug") or job.get("event_entrant") else None} for job in jobs
         ],
     }
     # An entrypoint or display name may include </script>. Preserve it as JSON text.
@@ -247,6 +250,45 @@ def _season_board(runtime, season, series, bootstrap):
     graph = []
     profiles = defaultdict(list)
     excluded = withdrawn_matches(operations(records.ROOT / "seasons" / season / "operations.json"))
+    opening_ids = {}
+    if s1 and (runtime / "s1-opening").exists():
+        from . import s1_opening
+
+        plan, receipts, calibration, updated = s1_opening.read(runtime)
+        graph.extend(calibration)
+        opening_ids = {(row["id"], row["sha256"]): row["id"] for row in plan["roster"] + plan["anchors"]}
+        for row in plan["roster"]:
+            identifier = row["id"]
+            active[identifier, "code"] = {
+                **{key: row[key] for key in ("name", "model", "tool", "track", "sha256")},
+                "event_entrant": identifier.removeprefix("entrant:"), "author": "S1 横评",
+                "season": season, "updated_at": updated, "stage": "opening", "status": "completed",
+            }
+        for game in plan["games"]:
+            receipt = receipts[game["id"]]
+            if receipt["match_id"] in excluded:
+                continue
+            a, b = game["players"]
+            score = rating.seat_score(receipt, 0)
+            graph.append((a, b, score))
+            for seat, (key, value) in enumerate(((a, score), (b, 1 - score))):
+                if (key, "code") not in active:
+                    continue
+                if not profiles[key]:
+                    # Preserve the package profile while giving the frozen roster display priority.
+                    active[key, "code"] = {
+                        **version_record(receipt["spec"]["bots"][seat]), **active[key, "code"],
+                        "match_id": receipt["match_id"],
+                    }
+                profiles[key].append((game, receipt, value))
+
+    def node(bot):
+        # The opening graph uses the original event IDs for these exact frozen versions.
+        key = (bot_id(bot), bot["sha256"])
+        if bot.get("event_entrant") and key not in opening_ids:
+            raise ValueError("ranked opponent missing from the approved S1 opening")
+        return opening_ids.get(key) or _fit_id(bot, strong_sha)
+
     maintainers = set()
     if season != PREVIEW_SEASON:
         path = records.ROOT / "seasons" / season / "maintainers.json"
@@ -271,7 +313,7 @@ def _season_board(runtime, season, series, bootstrap):
             seat = row["challenger_seat"]
             score = rating.seat_score(receipt, seat)
             profiles[version_key].append((row, receipt, score))
-            a, b = (_fit_id(bot, strong_sha) for bot in receipt["spec"]["bots"])
+            a, b = (node(bot) for bot in receipt["spec"]["bots"])
             graph.append((a, b, score if seat == 0 else 1 - score))
 
     weak_id = "official:weak"
@@ -286,9 +328,9 @@ def _season_board(runtime, season, series, bootstrap):
     rows = []
     for version in active.values():
         identifier = bot_id(version)
-        fit_id = _fit_id(version, strong_sha)
+        fit_id = node(version)
         estimate = estimates.get(fit_id)
-        scored = profiles[version["pr"], version["commit"]]
+        scored = profiles[identifier if version.get("event_entrant") else (version["pr"], version["commit"])]
         if not scored or (not s1 and estimate is None):
             continue
         count = _score_line()

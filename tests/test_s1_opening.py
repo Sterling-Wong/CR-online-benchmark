@@ -1,0 +1,128 @@
+"""Synthetic S1 opening. No evaluator, timer, Docker or network access."""
+from datetime import date
+from itertools import combinations
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from engine.season import load_season
+from referee import anchors, history, packages, portal, rating, records, s1_event, s1_event_plan, s1_opening
+from referee.deckbuild import S1
+from referee.evaluate import _version
+from tests import test_s1_event
+
+
+class OpeningTests(test_s1_event.SyntheticReceipts, unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.runtime = self.root / "community"
+        self.source = self.root / "event"
+        self.output = self.root / "public"
+        self.enterContext(patch.object(s1_opening, "OPENING", self.output / "opening"))
+        roster, entries = s1_event_plan.fixtures()
+        roster = [dict(row, seal_sha256="a" * 64, commit="b" * 40) for row in roster[:2]]
+        self.versions = {}
+        for row in roster:
+            files, origin = entries[row["id"]]
+            packages.materialize(files, self.root / "entrants" / origin["event_entrant"])
+            self.versions[row["id"]] = _version((files, origin))
+        config = {"anchors": [{"id": name, "rating": 0} for name in s1_event_plan.ANCHORS]}
+        self.enterContext(patch.object(anchors, "load_anchors", return_value=config))
+        self.enterContext(patch.object(anchors, "anchor_opponent", side_effect=lambda row: (files, {"official": row["id"]})))
+        gates, official = s1_event_plan.official_anchors(config)
+        self.versions.update({key: _version(entry) for key, entry in official.items()})
+        self.pool = load_season()
+        games = s1_event_plan.games_for("first", "official", [row["id"] for row in roster],
+                                        list(official), list(self.pool["decks"]))
+        env = {"runtime": "docker", "referee_sha256": "e" * 64}
+        provenance = {"status": "audited", "games": 9000, "sha256": "f" * 64}
+        self.calibration = [(a, b, 0.5) for a, b in combinations(official, 2)] * 600
+        self.enterContext(patch.object(s1_event_plan, "calibration", return_value=(provenance, self.calibration)))
+        self.enterContext(patch.object(s1_event_plan, "_calibrated_environment", return_value=env))
+        plan = {"event": "first", "season": S1, "mode": "official", "schema": s1_event_plan.SCHEMA,
+                "schedule": s1_event_plan.SCHEDULE, "roster": roster, "anchors": gates,
+                "deck_pool_sha256": records.digest(self.pool), "reference": "official:strong",
+                "anchor_config_sha256": records.digest(config), "referee_sha256": env["referee_sha256"],
+                "environment": env, "calibration": provenance, "games": games}
+        self.plan = {**plan, "plan_id": records.digest(plan)}
+        records.write(self.root / "plan.json", self.plan)
+
+    def pack(self):
+        return s1_opening.pack(self.root / "plan.json", self.source, self.root / "entrants",
+                               None, None, date(2026, 1, 1), self.output)
+
+    def test_only_complete_official_events(self):
+        for mode in ("smoke", "rehearsal"):
+            with self.assertRaisesRegex(ValueError, "official"):
+                s1_opening._check_plan({**self.plan, "mode": mode})
+        with self.assertRaisesRegex(ValueError, "schedule"):
+            s1_opening._check_plan({**self.plan, "games": self.plan["games"][:-1]})
+        with self.assertRaisesRegex(ValueError, "missing official"):
+            self.pack()
+        self.assertFalse(self.output.exists())
+        self.assertFalse(portal.leaderboard(self.runtime)["s1"])
+
+    def test_restore_scores_and_publish_once_then_join_pr(self):
+        for i, game in enumerate(self.plan["games"]):
+            self.write_receipt(self.source, game, fault=0 if i == 0 else None, scored_win=i % 3 == 0)
+        bundle = self.pack()
+        receipts = s1_event.completed(self.plan, self.source)
+        report, _ = s1_event.summarize(self.plan, receipts, self.calibration)
+        with patch.object(s1_event, "evaluate", side_effect=AssertionError):
+            s1_opening.restore(self.runtime, bundle)
+            s1_opening.restore(self.runtime, bundle)
+        with patch.object(rating, "fit_rating", wraps=rating.fit_rating) as fit:
+            boards = portal.leaderboard(self.runtime)
+        self.assertEqual(len(fit.call_args_list[0].args[0]), 9000 + 432)
+        self.assertEqual(len(boards["s1"]), 2)
+        self.assertEqual(boards["s2"], [])
+        for row, expected in zip(boards["s1"], report["ranking"], strict=True):
+            self.assertEqual(row["id"], expected["id"])
+            self.assertEqual(row["version"]["method"], self.versions[row["id"]]["method"])
+            self.assertNotIn("pr", row["version"])
+            self.assertNotIn("commit", row["version"])
+            self.assertEqual({key: row[key] for key in ("rating", "low", "high")}, expected["joint_bt"])
+            self.assertEqual(row["wins"] + row["losses"] + row["draws"], 288)
+            self.assertEqual(row["losses"], expected["results"]["loss"])
+        site = self.root / "site"
+        with patch.object(portal, "official_benchmarks", return_value={}):
+            records.publish(self.runtime, site, boards=boards)
+        self.assertEqual(len(list((site / "receipts").glob("*.json"))), 432)
+        self.assertEqual(len(list((site / "replays").glob("*.json.gz"))), 1)
+        self.assertEqual(len(json.loads((site / "versions.json").read_bytes())), 2)
+        self.assertIn("entrant:cycle", (site / "index.html").read_text())
+
+        challenger = {"pr": 1, "commit": "c" * 40, "author": "user", "slug": "user__cycle", "track": "code",
+                      "season": S1, "updated_at": 100, "sha256": self.versions["entrant:cycle"]["sha256"]}
+        games = []
+        for peer in ("entrant:cycle", "official:mid"):
+            spec = {"season": S1, "bots": [challenger, self.versions[peer]]}
+            receipt = records.seal(spec, {"status": "completed", "result": {"tick": 5, "winner": 0}})
+            records.write(self.runtime / "matches" / receipt["match_id"] / "receipt.json", receipt)
+            games.append({"challenger_seat": 0, "match_id": receipt["match_id"]})
+        with (patch.object(history, "series_for", return_value=[{"version": challenger, "games": games}]),
+              patch.object(rating, "fit_rating", wraps=rating.fit_rating) as fit):
+            joined = portal.leaderboard(self.runtime, bootstrap=0)
+        self.assertEqual(len(joined["s1"]), 3)
+        graph = fit.call_args_list[0].args[0]
+        self.assertEqual([b for a, b, score in graph[-2:]], ["entrant:cycle", "official:mid"])
+        self.assertNotEqual(graph[-2][0], "entrant:cycle")
+        self.assertEqual(len(graph), 9434)
+
+        # A withdrawn head-to-head removes one graph edge and one result for each side.
+        last = receipts[self.plan["games"][-1]["id"]]
+        with patch.object(portal, "operations", return_value=[{"kind": "withdrawal", "matches": [last["match_id"]]}]):
+            revised = portal.leaderboard(self.runtime, bootstrap=0)
+        self.assertEqual([r["wins"] + r["losses"] + r["draws"] for r in revised["s1"]], [287, 287])
+
+        changed = self.runtime / "s1-opening/calibration.json"
+        records.write(changed, [("official:weak", "official:strong", 1), *self.calibration[1:]])
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            portal.leaderboard(self.runtime, bootstrap=0)
+        bundle.write_bytes(b"broken")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            s1_opening.restore(self.runtime, bundle)

@@ -94,14 +94,13 @@ def report(receipts, anchors, runtime, *, practice=False):
         latency = [f"{ns / 1e6:.3f}" for ns in decision_percentiles(timings[opponent]).values()]
         lines.append(f"| {opponent} | {counts[1]} | {counts[0.5]} | {counts[0]} | {timeouts[opponent]} | "
                      + " | ".join(latency) + " |")
-    for title, table in (("S2 阵容席位", slots), ("S1 固定卡组", archetypes)):
+    for title, table in (("S2 阵容槽位（CLI 0–4）", slots), ("S1 固定卡组", archetypes)):
         if table:
             lines += ["", f"### {title}", "", "| 卡组 | 胜 | 平 | 负 | 胜率 |",
                       "| --- | ---: | ---: | ---: | ---: |"]
             for key, counts in sorted(table.items()):
                 wins, draws, losses_count = counts[1], counts[0.5], counts[0]
-                label = str(key + 1) if type(key) is int else key
-                lines.append(f"| {label} | {wins} | {draws} | {losses_count} | "
+                lines.append(f"| {key} | {wins} | {draws} | {losses_count} | "
                              f"{wins / sum(counts.values()):.1%} |")
     if losses:
         lines += ["", "本方故障 " + "，".join(f"`{code}` {n} 局" for code, n in sorted(losses.items()))]
@@ -120,7 +119,7 @@ def practice_summary(receipts, runtime):
         totals.update(receipt["metrics"][seat].get("practice", {}))
         deck = spec["deck_ids"][seat]
         if spec["season"] == S2:
-            slots[deck].add(spec["competition"]["deck_ids"][seat] + 1)
+            slots[deck].add(spec["competition"]["deck_ids"][seat])
         score = seat_score(receipt, seat)
         decks[deck][score] += 1
         replay = Path("matches") / receipt["match_id"] / REPLAY_FILE
@@ -144,7 +143,7 @@ def practice_summary(receipts, runtime):
         return decks[deck][1] / decks[deck].total()
 
     for deck in sorted(decks, key=lambda key: (win_rate(key), key))[:3]:
-        name = "阵容位 " + "/".join(map(str, sorted(slots[deck]))) if deck in slots else deck
+        name = "CLI 槽位 " + "/".join(map(str, sorted(slots[deck]))) if deck in slots else deck
         link = "无回放"
         if deck in examples:
             score, replay = examples[deck]

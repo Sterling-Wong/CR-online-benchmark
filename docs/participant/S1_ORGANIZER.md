@@ -155,3 +155,33 @@ python -m referee.s1_event publish --plan "$stage/plan.json" --runtime "$stage/l
 ```
 
 打开 `site/<event>/index.html` 查看本场排名、互克矩阵和回放。逐对手与逐卡组统计在同目录的 `ranking.json`。正式结果为校准回执、选手对锚点、选手互打各计一次的联合 BT；页面另外列出锚点冻结定标分。重新发布可从同一计划及 ledger 重建。
+
+## 将首期正式横评归档到 S1 社区榜
+
+独立横评发布后，先核对名单、参赛包公开许可和正式报告，再决定是否启用这一届。社区池只接入一份已批准的正式归档。试战、彩排及只发布了独立榜的活动不会自动入池。按上节准备的目录操作，`OPENING_DAY` 填公开日期（UTC，`YYYY-MM-DD`）。
+
+```bash
+python -B -m referee.s1_opening pack --plan "$stage/plan.json" \
+  --runtime "$stage/ledger" --entrants "$stage/entrants" \
+  --calibration "$cal/audit/report.json" --calibration-runtime "$cal/ledger" \
+  --date "$OPENING_DAY" --output "$stage/community"
+```
+
+打包器核验正式计划、冻结包、六锚点定标、完整回执和抽样回放。它从已审计的 9,000 局定标回执提取对手和赛果，连同计划、横评逐局回执及精选回放写入 `s1-opening-<SHA256>.zip`。保留原始定标报告与账本供复核。公开的 `opening/` 仅含索引和冻结参赛包，原始对话、计时素材、私有诊断留在收卷目录。
+
+在已包含新版恢复脚本的干净发布分支上，本地检查所选归档。目标目录须为空缺，避免覆盖已有赛季记录。
+
+```bash
+test ! -e seasons/s1-preview/opening && cp -R "$stage/community/opening" seasons/s1-preview/
+verify=$(mktemp -d)
+python -B -m referee.s1_opening restore --runtime "$verify/ledger" --bundle "$stage"/community/s1-opening-*.zip
+CR_BENCH_RUNTIME="$verify/ledger" python -B -m referee.records --site "$verify/site"
+```
+
+核对 `$verify/site/leaderboard.json` 的 S1 名次、BT 和区间与独立榜相同。9 人时应有 6,480 份横评回执，10 人时为 7,920 份，定标局另算。重复恢复相同归档不会增加局数，冲突或缺片须回查原件。
+
+发布顺序如下。
+
+1. 先确保默认分支已包含支持该文件名的 [历史恢复脚本](../../.github/scripts/restore-history.sh)。确认本届作品可公开后，将生成的 ZIP 按原名上传到已有的 `cr-benchmark-history-v1` Release。此时尚未入榜。
+2. 只将 `seasons/s1-preview/opening/` 作为开榜数据合入默认分支。检查 Git 中的参赛包文件与本地一致。全量恢复只接受索引指定的归档，若文件缺失或校验失败，发布和排赛会中止。
+3. 按原有发布流程重建结果页。后续资格赛、补赛和决赛分片从受信任的仓库提交读取选手包，校验作品摘要。无需为横评选手另开投稿 PR，也无需再跑社区的 600 局。

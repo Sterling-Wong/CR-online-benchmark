@@ -12,7 +12,6 @@ from referee.evaluate import evaluate
 from referee.packages import check_submission_path, directory, inspect
 from referee.records import RUNTIME, publish_site
 from referee.replay import FILE as REPLAY_FILE
-from referee.runner import IMAGE_TAG
 
 
 def deck_choice(value):
@@ -54,7 +53,7 @@ def main(argv=None):
     p.add_argument("--deck-a", type=deck_choice, default="p01")
     p.add_argument("--deck-b", type=deck_choice, default="p02")
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--image", default=IMAGE_TAG)
+    p.add_argument("--image", help="override the frozen BOT image for local Docker experiments")
     p.add_argument("--compiler-image", default=COMPILER_TAG)
     p.add_argument("--local", action="store_true", help="use host Python or g++ for trusted bots")
     p.add_argument("--season", type=lambda value: {**SUBMISSION_SEASONS, "s0-preview": S1}.get(value, value),

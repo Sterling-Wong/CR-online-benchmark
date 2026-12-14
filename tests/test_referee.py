@@ -128,7 +128,7 @@ class LedgerTests(unittest.TestCase):
         for failed_worker in (False, True):
             with (self.subTest(failed_worker=failed_worker), tempfile.TemporaryDirectory() as tmp,
                   patch("engine.runtime.runtime_identity", return_value={}),
-                  patch("referee.evaluate.image_id", return_value="test-image"),
+                  patch("referee.evaluate.official_image", return_value="test-image"),
                   patch("referee.evaluate.run_worker", return_value=outcome) as run,
                   patch("referee.evaluate.remove_container") as remove):
                 runtime = Path(tmp)
@@ -164,7 +164,7 @@ class LedgerTests(unittest.TestCase):
         outcome = {"status":"completed", "result":{"winner":1, "tick":200}, "metrics":[]}
         with (tempfile.TemporaryDirectory() as tmp,
               patch("engine.runtime.runtime_identity", return_value={}),
-              patch("referee.evaluate.image_id", return_value="test-image"),
+              patch("referee.evaluate.official_image", return_value="test-image"),
               patch("referee.evaluate.run_worker", return_value=outcome),
               patch("referee.evaluate.remove_container")):
             args = ([(fixture(), {}), (fixture(), {})], ["p01", "p02"], 3)
@@ -203,6 +203,17 @@ class LedgerTests(unittest.TestCase):
 
 
 class OfficialImageTests(unittest.TestCase):
+    def test_default_uses_lock_and_explicit_override_keeps_its_tag(self):
+        from referee.evaluate import _environment
+        with (patch("engine.runtime.runtime_identity", return_value={}),
+              patch("referee.evaluate.official_image", return_value="locked") as locked,
+              patch("referee.evaluate.image_id", return_value="custom") as lookup):
+            self.assertEqual(_environment(False, None)["image"], "locked")
+            self.assertEqual(_environment(False, "test:custom")["image"], "custom")
+            self.assertIsNone(_environment(True, None)["image"])
+            locked.assert_called_once_with()
+            lookup.assert_called_once_with("test:custom")
+
     def test_classic_store_uses_frozen_config(self):
         from referee.runner import ROOT, official_image
         config = (ROOT / "seasons/s1-preview/bot-image-config.txt").read_text().strip()

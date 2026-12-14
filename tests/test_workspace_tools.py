@@ -112,6 +112,24 @@ class PlayAndArenaTests(unittest.TestCase):
         self.assertIn(str(r1), md)
         self.assertNotIn(str(r0), md)
 
+    def test_default_arena_output_tracks_both_package_versions(self):
+        player, opponent = self.tmp / "player", self.tmp / "opponent"
+        for path in (player, opponent):
+            copytree(ROOT / "submissions/_example/s1/code", path)
+        with (patch.object(arena, "RUNTIME", self.tmp),
+              patch.object(arena, "evaluate_many", return_value=[]) as evaluate,
+              redirect_stdout(io.StringIO())):
+            def run():
+                arena.main([str(player), "--opponent", str(opponent)])
+                return evaluate.call_args.kwargs["runtime"]
+
+            original = run()
+            self.assertEqual(run(), original)
+            (player / "bot.cpp").write_text("// new player")
+            second = run()
+            (opponent / "bot.cpp").write_text("// new opponent")
+            self.assertEqual(len({original, second, run()}), 3)
+
     def test_arena_cli_end_to_end_with_mock_evaluator(self):
         pkg = self.tmp / "mybot"
         copytree(ROOT / "submissions/_example/s1/code", pkg)
