@@ -30,16 +30,16 @@
 
 ## 二、官方陪练基线（测试、诊断与定标）
 
-以下官方 BOT 均可作为 `play.py --bot-b <目录>` 的对手。S1 以原版 Strong 为零点，S2 表内分数沿用历史口径。
+以下官方 BOT 均可作为 `play.py --bot-b <目录>` 的对手。S1 以原版 Strong 为零点，当前已定标锚点的分数与区间见 [S1 赛季规则与定标结果](../../seasons/s1-preview/README.md)。S2 决斗锚点分数见 [S2 赛季规则](../../seasons/s2-deckbuild/README.md)。
 
-| 陪练 | 目录 | S1 锚点 BT 分 | S2 决斗锚点 BT 分 | 定位 |
-| --- | --- | ---: | ---: | --- |
-| `weak` | `bots/weak` | `−444.1` | `-93.2`（`weak-duel`） | 入门手写 C++ |
-| `mid` | `bots/mid` | `−237.2` | `+212.9`（`mid-duel`） | 中档手写 C++；`check.py --smoke` 默认对手 |
-| `strong` | `bots/strong` | `0.0`（零点） | `+490.9`（`strong-duel`） | 强档手写 C++ 参照 |
-| `expert`（候选） | `bots/expert` | 待定标 | — | 公开事件记牌估费与战术选点 |
-| `master`（候选） | `bots/master` | 待定标 | — | 短期推演落点与对手应对 |
-| `PPO_BASIC_128` | `bots/moonlight_ppo_basic_128` | `+163.8` | `+497.7`（`ppo-duel`） | 强化学习 ONNX 参照模型 |
+| S1 锚点 | 目录 | S2 决斗锚点 | 定位 |
+| --- | --- | --- | --- |
+| `weak` | `bots/weak` | `weak-duel` | 入门手写 C++ |
+| `mid` | `bots/mid` | `mid-duel` | 中档手写 C++，也是 `check.py --smoke` 默认对手 |
+| `strong` | `bots/strong` | `strong-duel` | 强档手写 C++，S1 的零点 |
+| `expert`（E24） | `bots/expert` | — | 公开事件记牌估费与战术选点 |
+| `master`（M169） | `bots/master` | — | 短期推演落点与对手应对 |
+| `PPO_BASIC_128` | `bots/moonlight_ppo_basic_128` | `ppo-duel` | 强化学习 ONNX 参照模型 |
 
 > 官方陪练仅用于**开发测试、策略诊断与实力定标**，不代表正式赛程与赛季决赛中的未知对手分布。优化时请面向目标赛季全卡组、双席位与通用对抗能力，避免针对固定陪练行为过拟合。
 
@@ -80,7 +80,7 @@ python workspace/challenge.py "$pkg" --candidate --fast --workers 2
     ```bash
     python workspace/arena.py "$pkg" --opponent .runtime/scratch/v_prev --pairs 6 --mirror --workers 2
     ```
-  - 也可一次指定多位官方陪练别名（`weak`、`mid`、`strong`、`ppo`，S1 候选另可选 `expert`、`master`，默认 `mid strong ppo` 每位 `4` 组共 `24` 局对称赛；S2 自动加载对应官方 5 套决斗阵容），快速填补 `--fast` 与 144 局标准档之间的评测空档：
+  - 也可一次指定多位官方陪练别名（`weak`、`mid`、`strong`、`ppo`，S1 还可选 `expert`、`master`，默认 `mid strong ppo` 每位 `4` 组共 `24` 局对称赛；S2 自动加载对应官方 5 套决斗阵容），快速填补 `--fast` 与 144 局标准档之间的评测空档：
     ```bash
     python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2
     ```
@@ -121,7 +121,7 @@ python workspace/doctor.py --training
     with PublicEnv(fast=True) as env:
         obs_a, obs_b = env.reset(deck, "p02", seed=1)
     ```
-- **在 Python 脚本中调用官方 C++ 陪练（`workspace/baselines.py`）**：可用 `compiled_baseline(level, local=...)` 与 `baseline_policy(exe_dir, owner, local=...)` 在训练或评估循环中直接与 `weak` / `mid` / `strong` 对弈。
+- **在 Python 脚本中调用官方 C++ 陪练（`workspace/baselines.py`）**：可用 `compiled_baseline(level, local=...)` 与 `baseline_policy(exe_dir, owner, local=...)` 在训练或评估循环中直接与 `weak` / `mid` / `strong` / `expert` / `master` 对弈。
 - **S2 多卡组路由约定**：模板 `workspace/templates/onnx/bot.py` 支持在同目录按己方 8 张基础卡 ID 升序命名专用权重 `deck-<id1>-...-<id8>.onnx`，对局时自动路由，其余卡组回退 `policy.onnx`。
 
 ---

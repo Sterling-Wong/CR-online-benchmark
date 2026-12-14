@@ -240,8 +240,8 @@ def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False, ca
                       replay_interval=FULL_REPLAY_INTERVAL if mode == "full" else 1)
     receipts = evaluate_many(jobs, runtime=runtime, season=season, local=local, workers=workers)
     summary = report(receipts, ratings, runtime, practice=True)
-    if candidate:
-        summary += "\n本次使用六锚点候选赛程。预估 BT 仅使用已有定标记录的锚点。\n"
+    if candidate and any(value is None for value in ratings.values()):
+        summary += "\n本次使用候选赛程。预估 BT 仅使用已有定标记录的锚点。\n"
     if season == S1 and mode == "fast":
         counts = Counter(row["opponent"] for row in rows)
         summary += (f"\n快速档每位对手 {min(counts.values())}–{max(counts.values())} 局，"
@@ -259,7 +259,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="directory for summary.md and match ledger")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--local", action="store_true", help="run trusted code using the host toolchain")
-    parser.add_argument("--candidate", action="store_true", help="use S1's six-anchor candidate pool")
+    parser.add_argument("--candidate", action="store_true", help="use a pending S1 roster if available, otherwise the official roster")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--fast", action="store_true",
                        help="run stratified 24 S1 or 20 S2 practice games across all anchors")

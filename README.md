@@ -62,7 +62,7 @@ S2 本地 `challenge.py` 标准档用练习种子对官方陪练。目前 4 位�
 
 ## 官方陪练
 
-写完 BOT 后不用等线上排队，仓库提供四位已定标官方陪练和两位 S1 候选陪练。各包与参赛者走同一套公开协议。
+写完 BOT 后即可在本地对战六位 S1 官方锚点。各包与参赛者使用同一套公开协议。
 
 |官方陪练|目录|简要说明|
 |-|-|-|
@@ -70,10 +70,10 @@ S2 本地 `challenge.py` 标准档用练习种子对官方陪练。目前 4 位�
 |`mid`|[`bots/mid/`](bots/mid/)|中档手写 C++ 陪练，懂得基础防守与进攻弱塔；也是本地 4 局体检（`--smoke`）默认对手|
 |`strong`|[`bots/strong/`](bots/strong/)|强档手写 C++ 陪练，综合评估两路压力、法术覆盖、友军支援与主动技能，是 **S1 的 0 分基准点**|
 |`PPO_BASIC_128`|[`bots/moonlight_ppo_basic_128/`](bots/moonlight_ppo_basic_128/)|强化学习训练的神经网络参考模型（ONNX CPU 版，[下载推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)），用于跨赛道切磋|
-|`expert`（候选）|[`bots/expert/`](bots/expert/)|使用公开信息估费记牌，按两路战况比较攻防、法术和技能|
-|`master`（候选）|[`bots/master/`](bots/master/)|用有时间上限的局势推演比较等待、落点和对手应对|
+|`expert`（E24）|[`bots/expert/`](bots/expert/)|使用公开信息估费记牌，按两路战况比较攻防、法术和技能|
+|`master`（M169）|[`bots/master/`](bots/master/)|用有时间上限的局势推演比较等待、落点和对手应对|
 
-S1 默认测强使用四位已定标陪练。加 `--candidate` 可试用六锚点赛程，快速、标准、全量仍为 24、144、600 局。候选档位的 BT 分在完整定标通过后发布。
+Expert E24 和 Master M169 已冻结，正在进行 [9,000 局正式校准](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49187518689)。校准结果发布前，S1 默认测强沿用四位已定标陪练。加 `--candidate` 可使用六锚点赛程，快速、标准、全量分别对每个锚点打 4、24、100 局。
 
 ---
 
@@ -230,7 +230,7 @@ python workspace/timer.py finish                   # 导出 timeline.json 与 co
    * **ONNX 模型（`model`）**：单席 `1 CPU / 768 MiB / 48 进程`，启动 `30 秒`，单步限时 **`2 秒`**，整局累计上限 **`75 秒`**。
    * **防误杀容错**：单步偶发超时降级为 `wait()` 继续推进，避免机器抖动误杀；单局同席累计超时满 **15 次** 直接判负。
 3. **严格隔离与防背板**：C++ 源码在断网只读容器编译一次并跨分片复用，对局双方各自运行在断网无特权容器；本地与线上种子段隔离，S1 抽签绑定提交 commit，S2 卡组按卡牌 ID 排序杜绝刷起手。
-4. **科学的排位算法（Bradley–Terry）**：S1 固定原版 `strong = 0`，S2 和跨季总榜沿用历史 weak 基准。**每高 400 分对应 10 倍胜负赔率（期望胜率约 91%）**，附 **95% Bootstrap 置信区间**；双赛道共尺排位，入榜后按同分段附近匹配并基于全量回执联合拟合。
+4. **科学的排位算法（Bradley–Terry）**：S1 固定原版 `strong = 0`，S2 和跨季总榜沿用历史 weak 基准。**高 200 分对应约 76% 的预期得分率，高 400 分对应 10:1 的胜负赔率**，附 **95% Bootstrap 置信区间**；双赛道共尺排位，入榜后按同分段附近匹配并基于全量回执联合拟合。
 5. **仅限离线模拟评测，请勿用于官方游戏本体**：本平台基于开源模拟器 CRForge 的结构化公开状态，与官方客户端存在明确区别；**不支持也不鼓励将任何代码、策略或权重用于《皇室战争》官方游戏本体或自动化外挂**，违规后果由使用者自行承担。
 
 ---
@@ -239,7 +239,7 @@ python workspace/timer.py finish                   # 导出 timeline.json 与 co
 
 |目录|作用|
 |-|-|
-|[`bots/`](bots/)|四位已定标官方陪练及 Expert、Master 两位 S1 候选陪练|
+|[`bots/`](bots/)|六位 S1 官方锚点，含 Expert E24 与 Master M169|
 |[`workspace/`](workspace/)|选手开发套件：C++/Python SDK、起步模板、`doctor.py`、`timer.py`、`play.py`、`check.py`、`challenge.py` 与离线训练接口 `training.py`|
 |[`submissions/`](submissions/README.md)|社区公开投稿区（外部 PR 唯一允许改动的目录）与 [`_example/`](submissions/_example/) 四份示范包|
 |[`seasons/`](seasons/)|各赛季规则配置：S1 的 24 套牌池与卡牌属性表、S2 全卡组牌规则、官方锚点配置|

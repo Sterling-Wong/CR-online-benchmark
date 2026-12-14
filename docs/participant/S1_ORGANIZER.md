@@ -1,14 +1,14 @@
 # S1 C++ 独立横评操作手册
 
-在仓库根目录使用 Python 3.12。六锚点横评以原版 strong 为零点。Expert 和 Master 在 9,000 局云端定标通过前使用候选身份，正式估分继续读取已验收的四个包。社区天梯、赛季前八决赛各有自己的入口。
+在仓库根目录使用 Python 3.12。六锚点横评以原版 strong 为零点。官方陪练包含 Expert E24 和 Master M169，分数发布前以四个已定标包估分，见 [S1 定标说明](../../seasons/s1-preview/README.md)。社区天梯、赛季前八决赛各有自己的入口。
 
-## 首批试战和进度
+## 试战和进度
 
 开发分支可以从默认分支已登记的手动工作流进入独立横评。独立工作流登记后也可直接触发。以下 Bash 命令只用仓库自有测试包。
 
 ```bash
 repo=Sterling-Wong/CR-online-benchmark
-ref=codex/s1-cpp-benchmark
+ref=main
 dispatch() { gh workflow run preview.yml -R "$repo" --ref "$ref" -f s1_settings="$1"; }
 dispatch '{"mode":"pilot","event":"s1-cpp-pilot-v1","workers":2}'
 gh run list -R "$repo" --workflow preview.yml --branch "$ref" --limit 3
@@ -40,7 +40,9 @@ tar -xzf "$out/evidence.tar.gz" -C "$out"
 
 冒烟证据的 label 为 `smoke`。若使用 artifact，改为 `gh run download "$RUN_ID" -R "$repo" -n "$name" -D "$out"`，再解压。每片仅包含已校验回执、指定回放和相应报告或计划。
 
-## 策略迭代和跨牌组对照
+## 历史调优记录与跨牌组对照
+
+以下记录用于复查研发过程。正式版本和当前评分见下文的六锚点定标。
 
 首批云端试战使用提交 `894042e`。Expert 对 Strong 为 3 胜 1 负，Expert 与 Master 各胜 2 局，两者对 PPO 均为 0 胜 4 负。这 16 局中两档候选 BOT 均无故障、无超时。14 局独立横评冒烟复用了已封存的前两局，补齐其余 12 局，成功重建矩阵和两份回放。[首批完整运行](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/48936491311)
 
@@ -84,7 +86,9 @@ Master 区分模拟终局与场面得分，修正应对单位出现时机，仅�
 
 ## 六锚点定标
 
-旧 3,600 局在本地运行，环境和裁判摘要与新版云端评测不同。本轮重跑 15 对 × 600 局。调优种子为 1–10000，最终定标沿用独立练习种子，正式横评在收卷后使用线上种子。以下分片数仅为命令示例，须按首批实测速率和压缩体积调整。
+### 组织新一轮校准
+
+本次正式输入为 [裁判提交 17f0eed](https://github.com/Sterling-Wong/CR-online-benchmark/commit/17f0eed810feab9c0f73e99099a97d27b6bcc8c9)，[云端校准](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49187518689) 使用 64 个分片，每片 2 个 worker。每对 600 局，共 15 对。历史 3,600 局仅用于版本对比。调优种子为 1–10000，最终定标沿用独立练习种子，正式横评在收卷后使用线上种子。以下分片数仅为命令示例，须按首批实测速率和压缩体积调整。
 
 ```bash
 dispatch '{"mode":"calibration","event":"cal-v1","shards":120,"only":[0],"storage":"log"}'
@@ -92,7 +96,7 @@ dispatch '{"mode":"calibration","event":"cal-v1","shards":120,"only":[0],"storag
 dispatch '{"mode":"calibration","event":"cal-v1","shards":120,"only":[1,2,3],"storage":"log"}'
 ```
 
-把各分片的 `evidence.tar.gz` 分别下载、解压到独立目录。按相同源码版本执行下列合并和复核。合并遇到同局冲突即停止，审计核对 9,000 局的输入、对手、种子、包和环境，重新拟合 200 次 Bootstrap。故障、超时、延迟、分差、相邻档胜率或跨卡组覆盖未通过时，保留候选配置及报告，调整策略后重测。
+把各分片的 `evidence.tar.gz` 分别下载、解压到独立目录。按相同源码版本执行下列合并和复核。合并遇到同局冲突即停止，审计核对 9,000 局的输入、对手、种子、包和环境，重新拟合 200 次 Bootstrap。回执须完整覆盖原赛程，所有对局使用同一套锁定环境。任一 BOT 故障、决策超时、C++ 档位的决策 P95 达到 15 ms 或 Strong 零点异常均会阻止发布。`difficulty_notes` 单列相邻档得分率、区间重叠、分差、各卡组表现和对 PPO 表现偏离目标的情况。
 
 ```bash
 cal=.runtime/s1-calibration
@@ -102,7 +106,7 @@ done
 python -m referee.s1_cloud audit --runtime "$cal/ledger" --output "$cal/audit"
 ```
 
-只有通过全部门槛，`audit/anchors.json` 才能作为 `seasons/s1-preview/anchors.json` 的下一版正式配置。保留 `report.json`、`manifest.json` 和 ledger，供正式横评冻结及赛后复核。历史 weak 零点配置存放在 [anchors.v1-weak.json](../../seasons/s1-preview/anchors.v1-weak.json)。
+只有通过完整性与运行检查，`audit/anchors.json` 才能作为 `seasons/s1-preview/anchors.json` 的下一版正式配置。保留 `audit/report.json`、`audit/manifest.json` 和 `ledger/`，供正式横评冻结及赛后复核。归档后移除本轮 `anchors.candidate.json`，常规测强、彩排和正式横评都读取六个冻结包。复算完整发布文件时使用定标提交，以便同时还原上一版分数和分数变化。历史 weak 零点配置存放在 [anchors.v1-weak.json](../../seasons/s1-preview/anchors.v1-weak.json)。
 
 ## 三人彩排与正式收卷
 

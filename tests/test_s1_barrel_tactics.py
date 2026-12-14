@@ -1,4 +1,4 @@
-"""S1 candidate barrel deployment geometry on a public pilot frame."""
+"""S1 Expert and Master barrel deployment geometry on a public pilot frame."""
 
 import json
 from pathlib import Path

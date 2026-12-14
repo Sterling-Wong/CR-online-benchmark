@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from referee.anchors import S1_CPP_TIERS
 from referee.compiler import BuildFault, compile_bot, compiler_identity
 from referee.protocol import PROTOCOL, validate_action
 from referee.runner import ROOT, Seat, official_image
@@ -12,7 +13,7 @@ from referee.runner import ROOT, Seat, official_image
 
 @contextmanager
 def compiled_baseline(level, *, local=False):
-    if level not in ("weak", "mid", "strong"):
+    if level not in S1_CPP_TIERS:
         raise ValueError(f"unknown official baseline: {level}")
     with TemporaryDirectory(prefix=f"crbench-{level}-") as temporary:
         folder = Path(temporary)

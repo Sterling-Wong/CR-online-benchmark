@@ -41,7 +41,7 @@
 1. **独立限时开发与本地封箱**：完成元数据并冻结作品包，先通过最终 smoke，再自选档位完成一次无本方故障的 challenge，最后执行 `timer.py finish`。按 [AGENT_PROMPT_PARTICIPANT.md](../../AGENT_PROMPT_PARTICIPANT.md) 把作品包 `$pkg` 与素材包 `$TIMEDIR` 交付主理人，由主理人统一上传。
 2. **主理人收齐核验后统一上传 GitHub**：主理人按当期名单收齐全部参赛包，统一核验静态合规（`check.py`）、`referee_package_sha256` 与条件记录表后，**统一上传至 GitHub 触发云端并行分片隔离对弈**（锁定 CRForge `16.635.8`、`cr-benchmark-bot:s1` 运行镜像与 `cr-benchmark-compiler:s1` 编译镜像，采用线上正式种子段 `61001..2^31-1`，按 `match_id` 支持续跑）。
 3. **正式对局赛程与全图算分**：
-   - **对官方锚点**：每位参赛模型均与冻结的六个 S1 锚点（`weak`、`mid`、`strong`、`expert`、`master`、`PPO_BASIC_128`）完成同一套标准 S1 对称题库，每锚点 24 局，共 144 局。正式冻结以完整六锚点定标通过为前提。
+   - **对官方锚点**：每位参赛模型均与冻结的六个 S1 锚点（`weak`、`mid`、`strong`、`expert`、`master`、`PPO_BASIC_128`）完成同一套标准 S1 对称题库，每锚点 24 局，共 144 局。收卷时核验六个官方包和定标回执摘要。
    - **模型间 144 局/对全循环**：全部 N 位横评选手两两配对（共 `N(N-1)/2` 对），每对按 S1 标准对称 144 局题库交锋（**1 轮 24 套全镜像 48 局 + 4 轮跨卡组互换 96 局**，严格成对换牌换边，覆盖全 24 套主流卡组与 0/1 席位）；
    - **联合 BT 排位与产物**：将全部官方锚点对局、模型间全循环对局与官方锚点校准图共同纳入**全图联合 Bradley–Terry（BT）拟合**（锁定原版 `strong = 0`，强 10 倍 = `+400`，200 次分层 Bootstrap 95% CI），统一发布大横评总榜、模型间 `N × N` 互克矩阵与精选 2D 回放。
 
@@ -63,24 +63,15 @@
 
 ## 三、官方锚点定标与可复现核验
 
-将通过体检的官方包登记在对应赛季的 `seasons/<season>/anchors.json`。S1 使用 24 套固定牌组，以原版 `strong = 0` 为基准。新陪练在 `anchors.candidate.json` 中登记。S2 同时评测官方五套决斗阵容和固定的四位 S1 跨季对手，沿用历史 weak 标尺。
+S1 的[正式配置](../../seasons/s1-preview/anchors.json)目前沿用四个已定标包。Expert E24、Master M169 的包摘要已在六锚点校准名单中冻结。每对 600 局，共 9,000 局。以原版 Strong 为零点，200 分差对应约 76% 预期得分率。分差由所有配对的实际赛果联合拟合。
 
-复核 S1 六锚点候选定标使用标准托管运行器和锁定镜像，运行入口和补跑命令见 [S1 横评主理人手册](S1_ORGANIZER.md)。下列命令用于复核四锚点正式配置的裁判接口，也可切换 `season=s2-deckbuild` 复核 S2。
+复核时使用本次定标的裁判提交、原始回执和官方包。按 [S1 横评主理人手册](S1_ORGANIZER.md) 恢复账本并审计。回执完整性、运行环境、超时、故障和 C++ 决策 P95 属于发布检查。相邻难度、各牌组表现和对 PPO 得分率列在报告中，保留实际测量值。
 
-```bash
-season=s1-preview
-out="$PWD/.runtime/calibration/$season"
-mkdir -p "$out"
-python -m referee.anchors --season "$season" --workers 2 \
-  --runtime "$out/ledger" --report "$out/report.json" --output "$out/anchors.json"
-```
-
-程序会自动校验赛程、包摘要、双席完赛与超时、决策 P95、对 PPO 战绩、相邻档位胜率与置信区间，全部通过后才写出冻结配置。在同一代码版本上复核拟合可直接重读原回执：
+S2 继续使用原来的四个 S1 跨季对手、五套决斗阵容和历史 Weak 标尺。已有 S2 账本可在对应的冻结版本上复核。
 
 ```bash
-python -m referee.anchors --season "$season" --runtime "$out/ledger" \
+out="$PWD/.runtime/calibration/s2-deckbuild"
+python -m referee.anchors --season s2-deckbuild --runtime "$out/ledger" \
   --from-manifest "$out/report.json" --output "$out/anchors.rechecked.json"
 cmp "$out/anchors.json" "$out/anchors.rechecked.json"
 ```
-
-默认通过 Docker 容器运行各席。仅对已审核的官方包，可加 `--local --container-compiler` 在宿主执行并用项目锁定的 GCC 镜像编译。对局环境、限时与编译器摘要均会写入回执，同一批次定标须保持配置一致。

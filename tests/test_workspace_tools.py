@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from referee.deckbuild import S1, S2
-from workspace import arena, play
+from workspace import arena, baselines, play
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,6 +18,16 @@ class PlayAndArenaTests(unittest.TestCase):
     def setUp(self):
         tmp = self.enterContext(TemporaryDirectory())
         self.tmp = Path(tmp)
+
+    def test_all_official_cpp_baselines_use_their_own_package(self):
+        with (patch.object(baselines, "compiler_identity", return_value="fixture"),
+              patch.object(baselines, "compile_bot") as build):
+            for level in ("weak", "mid", "strong", "expert", "master"):
+                with baselines.compiled_baseline(level, local=True):
+                    self.assertEqual(build.call_args.args[0], ROOT / "bots" / level)
+            with self.assertRaisesRegex(ValueError, "unknown official baseline"):
+                with baselines.compiled_baseline("ppo", local=True):
+                    self.fail("PPO is not a C++ baseline")
 
     def test_play_summary_and_no_publish_skips_site_rebuild(self):
         receipt = {

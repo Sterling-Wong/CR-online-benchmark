@@ -30,7 +30,7 @@ class PackageTests(unittest.TestCase):
     def test_track_rules_and_legacy_boundary(self):
         code = packages.directory(ROOT / "bots/weak")
         model = packages.directory(ROOT / "workspace/templates/onnx")
-        for tier in ("weak", "mid", "strong"):
+        for tier in ("weak", "mid", "strong", "expert", "master"):
             with self.subTest(tier=tier):
                 version = packages.inspect(packages.directory(ROOT / "bots" / tier))
                 self.assertEqual((version["name"], version["track"], version["entrypoint"]),

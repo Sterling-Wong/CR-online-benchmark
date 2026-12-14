@@ -1,4 +1,4 @@
-"""Exercise both S1 candidate anchors with synthetic public wire observations."""
+"""Exercise the Expert and Master S1 anchors with synthetic public wire observations."""
 
 import copy
 import json
