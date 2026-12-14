@@ -14,16 +14,26 @@ case "$1" in
       test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$GITHUB_SHA"
       # Partial runs list only their chosen matrix rows. Absence from that
       # list is different from an expected job returning damaged evidence.
-      jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[].name')
       job="$LABEL · $shard"
-      if ! grep -Fxq "$job" <<<"$jobs" && ! grep -Fxq "$job" < <(sed 's@^.* / @@' <<<"$jobs"); then
+      job_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
+        --jq '.jobs[] | [.id,.name] | @tsv' |
+        awk -F '\t' -v wanted="$job" '{sub(/^.* \/ /, "", $2); if ($2 == wanted) print $1}')
+      if [[ -z $job_id ]]; then
         echo "No $job job in run $run"
         continue
       fi
+      [[ $job_id =~ ^[1-9][0-9]*$ ]]
       prior="$stage/restore-$run"
       mkdir -p "$prior"
       if ! gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "$prior"; then
-        gh run view "$run" -R "$GITHUB_REPOSITORY" --log | python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz"
+        PYTHONPATH=.github/scripts python3 - "$GITHUB_REPOSITORY" "$job_id" "$prior/job.log" <<'PY'
+from pathlib import Path
+import sys
+from s1_actions import download_job_log
+
+download_job_log(sys.argv[1], sys.argv[2], Path(sys.argv[3]))
+PY
+        python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz" < "$prior/job.log"
       fi
       python3.12 -c 'import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")' "$prior/evidence.tar.gz" "$prior"
       if [[ -e "$prior/plan.json" ]]; then

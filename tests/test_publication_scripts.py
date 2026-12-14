@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -27,6 +29,10 @@ with (Path(os.environ["RUNNER_TEMP"]) / "calls").open("a") as stream:
 args = sys.argv[1:3]
 if args == ["api", "--paginate"] or args == ["pr", "list"]:
     print(os.environ.get("EXISTING", ""))
+elif args == ["api", "repos/org/arena/actions/runs/42"]:
+    print(os.environ["PRIOR_SHA"])
+elif args == ["run", "download"]:
+    sys.exit(1)
 elif args == ["pr", "view"]:
     print(os.environ.get("REVIEW", ""))
 elif args == ["pr", "create"]:
@@ -63,6 +69,40 @@ fi
         for _ in range(2):
             self.execute("bash", SCRIPTS / "prepare-crforge.sh")
         self.assertEqual((self.root / "verifications").read_text().splitlines(), ["verified", "verified"])
+
+    def test_s1_resume_reads_only_the_named_job_and_rejects_source_drift(self):
+        original = "1" * 40
+        script = self.root / ".github/scripts/s1-hosted.sh"
+        script.parent.mkdir(parents=True)
+        script.write_bytes((SCRIPTS / script.name).read_bytes())
+        (script.parent / "s1_actions.py").symlink_to(SCRIPTS / "s1_actions.py")
+        self.env.update(PRIOR_SHA=original, GITHUB_SHA=original,
+                        INDEX="35", COUNT="64", RESUME="42", EVENT="test", LABEL="calibration",
+                        EXISTING="107\ts1-benchmark / calibration · 3/64\n108\ts1-benchmark / calibration · 35/64",
+                        CR_BENCH_PYTHON=sys.executable, PYTHONPATH=str(SCRIPTS.parents[1]))
+        (self.root / "workspace").symlink_to(SCRIPTS.parents[1] / "workspace")
+        (self.root / "python3.12").symlink_to(sys.executable)
+        with tarfile.open(self.root / "test.tar.gz", "w:gz") as bundle:
+            bundle.add(script, arcname="summary.json")
+        log = self.execute("python3", "workspace/s1_evidence.py", "--emit",
+                           "s1-test-calibration-35-of-64", "test.tar.gz")
+        (self.root / "evidence.log").write_text(log)
+        self.env["GH_TOKEN"] = "fixture"
+        curl = self.root / "curl"
+        curl.write_text("""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+assert sys.argv[-1].endswith('/repos/org/arena/actions/jobs/108/logs')
+Path(sys.argv[sys.argv.index('--output') + 1]).write_bytes(Path('evidence.log').read_bytes())
+""")
+        curl.chmod(0o755)
+        self.execute("bash", script, "restore")
+        self.assertEqual(self.calls()[-1][:2], ["run", "download"])
+        self.assertEqual((self.root / "s1/restore-42/summary.json").read_bytes(), script.read_bytes())
+        self.env["GITHUB_SHA"] = "2" * 40
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.execute("bash", script, "restore")
+        self.assertEqual(self.calls()[-1][1], "repos/org/arena/actions/runs/42")
 
     def test_comment_creation_and_update(self):
         body = self.root / "score.md"
