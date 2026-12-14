@@ -205,15 +205,14 @@ def submission_identity(base, head, author):
     return identity
 
 
-def read_submission(identity, *, require_profile=True):
-    head = identity["commit"]
+def read_git_package(head, path, *, require_profile=False, season=None):
+    """Validate a package from regular, bounded Git blobs without checking it out."""
     if not isinstance(head, str) or not HEX.fullmatch(head):
         raise ValueError("require a full commit SHA")
-    path = submission_source(identity)
-    season = check_submission_path(path)[0] if "submission_path" in identity else None
+    check_name(path)
     listing = git("ls-tree", "-r", "-z", "-l", f"{head}:{path}")
     blobs, sizes = {}, {}
-    for record in listing.rstrip(b"\0").split(b"\0"):
+    for record in listing.rstrip(b"\0").split(b"\0") if listing else ():
         attrs, name = record.split(b"\t", 1)
         mode, kind, oid, size = attrs.split()
         if mode not in {b"100644", b"100755"} or kind != b"blob":
@@ -228,7 +227,13 @@ def read_submission(identity, *, require_profile=True):
     check_files(sizes, manifest["track"])
     files = {name: meta if name == "meta.json" else git("cat-file", "blob", oid)
              for name, oid in blobs.items()}
-    version = inspect(files, require_profile=require_profile, season=season)
+    return files, inspect(files, require_profile=require_profile, season=season)
+
+
+def read_submission(identity, *, require_profile=True):
+    path = submission_source(identity)
+    season = check_submission_path(path)[0] if "submission_path" in identity else None
+    files, version = read_git_package(identity["commit"], path, require_profile=require_profile, season=season)
     if identity.get("track", version["track"]) != version["track"]:
         raise ValueError("submission track differs from the frozen identity")
     return files, {**version, **identity}

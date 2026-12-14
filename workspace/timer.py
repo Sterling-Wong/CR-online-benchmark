@@ -1,5 +1,6 @@
 """Lightweight official timer and milestone recorder for timed benchmark runs."""
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -19,7 +20,7 @@ from referee.records import RUNTIME, atomic, lock, write
 SCHEMA = "cr.timer.v1"
 DEFAULT_BUDGET_MINUTES = {"code": 180, "model": 480}
 CODE_EARLY_FINISH_SECONDS = 120 * 60
-SNAPSHOT_MAX_BYTES = 256 * 1024
+SNAPSHOT_MAX_BYTES = packages.CODE_MAX_BYTES
 SNAPSHOT_EXTENSIONS = {
     ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx",
     ".py", ".json", ".md", ".txt", ".toml", ".yaml", ".yml",
@@ -149,12 +150,15 @@ def _save_snapshot(session_dir, package_path, step_index, previous_sha):
         rel_parts = item.relative_to(package_path).parts
         if any(part in SKIP_DIRS for part in rel_parts):
             continue
-        if item.suffix.lower() not in SNAPSHOT_EXTENSIONS:
+        if item.suffix.lower() not in SNAPSHOT_EXTENSIONS and item.name not in {"LICENSE", "NOTICE"}:
             continue
         data = item.read_bytes()
+        rel = item.relative_to(package_path)
         if len(data) > SNAPSHOT_MAX_BYTES:
+            print(f"[timer] 跳过快照文件 {rel}（{len(data):,} 字节，"
+                  f"单文件上限 {SNAPSHOT_MAX_BYTES:,} 字节）", file=sys.stderr)
             continue
-        dest = target / item.relative_to(package_path)
+        dest = target / rel
         atomic(dest, data)
         copied += 1
     return f"snapshots/step-{step_index:03d}" if copied else None
@@ -201,7 +205,7 @@ def phase_hint(state, timing):
     return "正常开发与迭代阶段：建议每完成一轮大改后运行 challenge.py --fast 并定期 check 余时。"
 
 
-def _resolve_session(package=None, *, root=None, runtime=None):
+def _session_location(package=None, *, root=None, runtime=None):
     base_root = root or ROOT
     troot = _timer_root(runtime)
     if package is not None:
@@ -210,7 +214,7 @@ def _resolve_session(package=None, *, root=None, runtime=None):
         sdir = troot / sid
         if not _state_path(sdir).is_file():
             raise FileNotFoundError(f"未找到 {rel} 的计时会话，请先运行: python workspace/timer.py start {rel}")
-        return sid, sdir, _read_json(_state_path(sdir))
+        return sid, sdir
     pointer = _current_path(runtime)
     if not pointer.is_file():
         raise FileNotFoundError("当前没有活跃计时会话，请先运行: python workspace/timer.py start <作品目录>")
@@ -218,7 +222,19 @@ def _resolve_session(package=None, *, root=None, runtime=None):
     sdir = troot / sid
     if not _state_path(sdir).is_file():
         raise FileNotFoundError(f"计时会话文件缺失: {_state_path(sdir)}")
+    return sid, sdir
+
+
+def _resolve_session(package=None, *, root=None, runtime=None):
+    sid, sdir = _session_location(package, root=root, runtime=runtime)
     return sid, sdir, _read_json(_state_path(sdir))
+
+
+@contextmanager
+def _edit_session(package, *, root, runtime):
+    _, sdir = _session_location(package, root=root, runtime=runtime)
+    with lock(sdir):
+        yield sdir, _read_json(_state_path(sdir))
 
 
 def warn_if_participant_paused(package, *, root=None, runtime=None):
@@ -268,7 +284,6 @@ def _append_event(state, session_dir, kind, *, root, now, note="", metrics=None,
 def start_session(package, *, budget_minutes=None, track=None, force=False, participant=False, min_finish_minutes=None,
                   root=None, runtime=None, now=None):
     base_root = root or ROOT
-    current = time.time() if now is None else float(now)
     rel, pkg_path = _normalize_package(package, base_root)
     info = _package_info(pkg_path)
     inferred_track = track or info["meta"].get("track") or "code"
@@ -284,100 +299,106 @@ def start_session(package, *, budget_minutes=None, track=None, force=False, part
     sid = _session_id(rel)
     sdir = _timer_root(runtime) / sid
     spath = _state_path(sdir)
-    if spath.is_file() and not force:
-        existing = _read_json(spath)
-        if existing.get("status") != "finished":
-            raise ValueError(f"{rel} 已有进行中的计时会话（状态：{existing['status']}）；如需重新计时请加 --force")
-        raise ValueError(f"{rel} 已有已结束的计时记录；如需覆盖重开请加 --force")
-    state = {
-        "schema": SCHEMA,
-        "session_id": sid,
-        "package": rel,
-        "season": _infer_season(rel),
-        "track": inferred_track,
-        "track_locked": track is not None,
-        "budget_minutes": minutes,
-        "budget_seconds": int(round(minutes * 60)),
-        "git_head": _git_head(base_root),
-        "started_at": _utc_iso(current),
-        "started_epoch": current,
-        "finished_at": None,
-        "finished_epoch": None,
-        "status": "running",
-        "active_seconds": 0.0,
-        "segment_started_epoch": current,
-        "active_pause": None,
-        "pauses": [],
-        "events": [],
-    }
-    if participant:
-        state["participant"] = True
-    if min_finish_minutes is not None:
-        state["min_finish_seconds"] = round(min_finish_minutes * 60)
-    _append_event(state, sdir, "start", root=base_root, now=current, note=f"开始标准限时评测（预算 {minutes:g} 分钟）",
-                  snapshot=info["exists"])
-    write(spath, state)
-    write(_current_path(runtime), {"session_id": sid, "package": rel})
+    with lock(sdir):
+        current = time.time() if now is None else float(now)
+        if spath.is_file() and not force:
+            existing = _read_json(spath)
+            if existing.get("status") != "finished":
+                raise ValueError(f"{rel} 已有进行中的计时会话（状态：{existing['status']}）；如需重新计时请加 --force")
+            raise ValueError(f"{rel} 已有已结束的计时记录；如需覆盖重开请加 --force")
+        state = {
+            "schema": SCHEMA,
+            "session_id": sid,
+            "package": rel,
+            "season": _infer_season(rel),
+            "track": inferred_track,
+            "track_locked": track is not None,
+            "budget_minutes": minutes,
+            "budget_seconds": int(round(minutes * 60)),
+            "git_head": _git_head(base_root),
+            "started_at": _utc_iso(current),
+            "started_epoch": current,
+            "finished_at": None,
+            "finished_epoch": None,
+            "status": "running",
+            "active_seconds": 0.0,
+            "segment_started_epoch": current,
+            "active_pause": None,
+            "pauses": [],
+            "events": [],
+        }
+        if participant:
+            state["participant"] = True
+        if min_finish_minutes is not None:
+            state["min_finish_seconds"] = round(min_finish_minutes * 60)
+        _append_event(state, sdir, "start", root=base_root, now=current, note=f"开始标准限时评测（预算 {minutes:g} 分钟）",
+                      snapshot=info["exists"])
+        write(spath, state)
+        write(_current_path(runtime), {"session_id": sid, "package": rel})
     return state, sdir
 
 
 def status_session(package=None, *, log_check=True, root=None, runtime=None, now=None):
     base_root = root or ROOT
-    current = time.time() if now is None else float(now)
-    _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
-    if log_check and state["status"] == "running":
-        _append_event(state, sdir, "check", root=base_root, now=current, note="查询剩余时间")
-        write(_state_path(sdir), state)
+    if log_check:
+        with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
+            current = time.time() if now is None else float(now)
+            if state["status"] == "running":
+                _append_event(state, sdir, "check", root=base_root, now=current, note="查询剩余时间")
+                write(_state_path(sdir), state)
+    else:
+        _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
+        current = time.time() if now is None else float(now)
     timing = compute_timing(state, current)
     return state, sdir, timing, phase_hint(state, timing)
 
 
 def pause_session(package=None, *, reason="", root=None, runtime=None, now=None):
     base_root = root or ROOT
-    current = time.time() if now is None else float(now)
-    _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
-    if state["status"] != "running":
-        raise ValueError(f"当前会话状态为 {state['status']}，无法暂停")
-    state["active_seconds"] = _active_seconds(state, current)
-    state["segment_started_epoch"] = None
-    state["status"] = "paused"
-    state["active_pause"] = {"started_at": _utc_iso(current), "started_epoch": current, "reason": reason.strip()}
-    _append_event(state, sdir, "pause", root=base_root, now=current, note=reason.strip() or "暂停计时")
-    write(_state_path(sdir), state)
+    with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
+        current = time.time() if now is None else float(now)
+        if state["status"] != "running":
+            raise ValueError(f"当前会话状态为 {state['status']}，无法暂停")
+        state["active_seconds"] = _active_seconds(state, current)
+        state["segment_started_epoch"] = None
+        state["status"] = "paused"
+        state["active_pause"] = {"started_at": _utc_iso(current), "started_epoch": current, "reason": reason.strip()}
+        _append_event(state, sdir, "pause", root=base_root, now=current, note=reason.strip() or "暂停计时")
+        write(_state_path(sdir), state)
     return state, sdir, compute_timing(state, current)
 
 
 def resume_session(package=None, *, root=None, runtime=None, now=None):
     base_root = root or ROOT
-    current = time.time() if now is None else float(now)
-    _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
-    if state["status"] != "paused":
-        raise ValueError(f"当前会话状态为 {state['status']}，无需恢复")
-    pause_info = state.get("active_pause") or {}
-    duration = max(0.0, current - float(pause_info.get("started_epoch", current)))
-    state["pauses"].append({
-        "started_at": pause_info.get("started_at"),
-        "ended_at": _utc_iso(current),
-        "duration_seconds": round(duration, 1),
-        "reason": pause_info.get("reason", ""),
-    })
-    state["active_pause"] = None
-    state["status"] = "running"
-    state["segment_started_epoch"] = current
-    _append_event(state, sdir, "resume", root=base_root, now=current,
-                  note=f"恢复计时（暂停 {_format_duration(duration)}）")
-    write(_state_path(sdir), state)
+    with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
+        current = time.time() if now is None else float(now)
+        if state["status"] != "paused":
+            raise ValueError(f"当前会话状态为 {state['status']}，无需恢复")
+        pause_info = state.get("active_pause") or {}
+        duration = max(0.0, current - float(pause_info.get("started_epoch", current)))
+        state["pauses"].append({
+            "started_at": pause_info.get("started_at"),
+            "ended_at": _utc_iso(current),
+            "duration_seconds": round(duration, 1),
+            "reason": pause_info.get("reason", ""),
+        })
+        state["active_pause"] = None
+        state["status"] = "running"
+        state["segment_started_epoch"] = current
+        _append_event(state, sdir, "resume", root=base_root, now=current,
+                      note=f"恢复计时（暂停 {_format_duration(duration)}）")
+        write(_state_path(sdir), state)
     return state, sdir, compute_timing(state, current)
 
 
 def mark_session(note, *, package=None, snapshot=True, root=None, runtime=None, now=None):
     base_root = root or ROOT
-    current = time.time() if now is None else float(now)
-    _, sdir, state = _resolve_session(package, root=base_root, runtime=runtime)
-    if state["status"] == "finished":
-        raise ValueError("当前计时会话已结束，无法继续打点")
-    event, timing = _append_event(state, sdir, "mark", root=base_root, now=current, note=note.strip(), snapshot=snapshot)
-    write(_state_path(sdir), state)
+    with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
+        current = time.time() if now is None else float(now)
+        if state["status"] == "finished":
+            raise ValueError("当前计时会话已结束，无法继续打点")
+        event, timing = _append_event(state, sdir, "mark", root=base_root, now=current, note=note.strip(), snapshot=snapshot)
+        write(_state_path(sdir), state)
     return state, sdir, event, timing
 
 
@@ -393,7 +414,9 @@ def _render_conditions_draft(state, timing, pkg_info):
     latest = _latest_challenge(state)
     latest_bt = "待填写"
     if latest and latest.get("metrics", {}).get("bt_estimate") is not None:
-        latest_bt = f"{latest['metrics']['bt_estimate']:+.1f}（本地 {latest['metrics'].get('mode', '')} 估分）"
+        metrics = latest["metrics"]
+        basis = "strong" if metrics.get("rating_basis") == "s1-strong-v2" else "weak"
+        latest_bt = f"{metrics['bt_estimate']:+.1f}（本地 {metrics.get('mode', '')} 估分，{basis} = 0）"
     model_tool = " / ".join(filter(None, [meta.get("method"), meta.get("model"), meta.get("tool")])) or "待填写"
     pause_text = (
         "无" if not state["pauses"] else
@@ -432,7 +455,8 @@ def _render_conditions_draft(state, timing, pkg_info):
         extras = []
         metrics = event.get("metrics") or {}
         if metrics.get("bt_estimate") is not None:
-            extras.append(f"BT {metrics['bt_estimate']:+.1f}")
+            basis = "strong" if metrics.get("rating_basis") == "s1-strong-v2" else "weak"
+            extras.append(f"BT {metrics['bt_estimate']:+.1f}（{basis} = 0）")
         if "passed" in metrics:
             extras.append("通过" if metrics["passed"] else "存在故障")
         if event.get("snapshot"):
@@ -510,14 +534,12 @@ def _check_participant_acceptance(state, pkg_path, current):
 
 def finish_session(package=None, *, note="", root=None, runtime=None, now=None):
     base_root = root or ROOT
-    current = time.time() if now is None else float(now)
-    _, sdir, _ = _resolve_session(package, root=base_root, runtime=runtime)
-    with lock(sdir):
-        return _finish(sdir, note, base_root, current)
+    with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
+        current = time.time() if now is None else float(now)
+        return _finish(sdir, state, note, base_root, current)
 
 
-def _finish(sdir, note, base_root, current):
-    state = _read_json(_state_path(sdir))
+def _finish(sdir, state, note, base_root, current):
     if state["status"] == "finished":
         raise ValueError("当前计时会话已经结束")
     _, pkg_path = _normalize_package(state["package"], base_root)
@@ -606,7 +628,8 @@ def record_hook(package, kind, *, note="", metrics=None, snapshot=True, root=Non
 
 
 def _print_status(state, timing, hint):
-    print(f"会话：{state['package']}（赛道：{state['track']}，状态：{state['status']}）")
+    mode = "正式横评" if state.get("participant") else "社区计时"
+    print(f"会话：{state['package']}（{mode}，赛道：{state['track']}，状态：{state['status']}）")
     print(
         f"有效用时：{_format_duration(timing['active_seconds'])} / "
         f"预算 {_format_duration(timing['budget_seconds'])} | "

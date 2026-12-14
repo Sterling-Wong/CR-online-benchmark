@@ -1,11 +1,13 @@
 """Unit tests for the timed benchmark helper workspace/timer.py."""
 import io
 import json
-from contextlib import redirect_stderr, redirect_stdout
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from gzip import compress
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -156,6 +158,72 @@ class TimerTests(unittest.TestCase):
                                            runtime=self.runtime, now=120.0)
         self.assertEqual(restarted["budget_minutes"], 120)
 
+    def test_check_waits_for_in_progress_hook_before_appending(self):
+        self._create_code_pkg()
+        settings = {"root": self.root, "runtime": self.runtime}
+        timer.start_session(self.package, now=100, **settings)
+        hook_entered = Event()
+        check_waiting = Event()
+        release_hook = Event()
+        original_append = timer._append_event
+        original_lock = timer.lock
+
+        def append_event(state, session, kind, **kwargs):
+            if kind == "challenge_fast":
+                hook_entered.set()
+                if not release_hook.wait(timeout=5):
+                    raise TimeoutError("test could not release challenge hook")
+            return original_append(state, session, kind, **kwargs)
+
+        @contextmanager
+        def observe_lock(session):
+            if hook_entered.is_set():
+                check_waiting.set()
+            with original_lock(session):
+                yield
+
+        with (patch.object(timer, "_append_event", side_effect=append_event),
+              patch.object(timer, "lock", observe_lock), ThreadPoolExecutor(2) as pool):
+            hook = pool.submit(timer.record_hook, self.package, "challenge_fast", now=120, **settings)
+            try:
+                self.assertTrue(hook_entered.wait(timeout=5))
+                check = pool.submit(timer.status_session, self.package, now=130, **settings)
+                self.assertTrue(check_waiting.wait(timeout=5))
+                self.assertFalse(check.done())
+            finally:
+                release_hook.set()
+            self.assertIn("challenge_fast", hook.result(timeout=5))
+            check.result(timeout=5)
+
+        state, _, _, _ = timer.status_session(self.package, now=140, log_check=False, **settings)
+        self.assertEqual([event["kind"] for event in state["events"]], ["start", "challenge_fast", "check"])
+        self.assertEqual([event["index"] for event in state["events"]], [1, 2, 3])
+
+    def test_snapshot_includes_large_legal_source_and_warns_on_oversize_file(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        source = self.package / "bot.cpp"
+        with source.open("a", encoding="utf-8") as stream:
+            stream.write("\n//" + "x" * (300 * 1024) + "\n")
+        license_file = self.package / "LICENSE"
+        license_file.write_text("Fixture license", encoding="utf-8")
+        self._referee_sha()
+
+        settings = {"root": self.root, "runtime": self.runtime}
+        state, session = timer.start_session(self.package, now=100, **settings)
+        snapshot = session / state["events"][0]["snapshot"]
+        self.assertEqual((snapshot / source.name).read_bytes(), source.read_bytes())
+        self.assertEqual((snapshot / license_file.name).read_bytes(), license_file.read_bytes())
+
+        too_large = self.package / "large.txt"
+        too_large.write_bytes(b"x" * (timer.SNAPSHOT_MAX_BYTES + 1))
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            _, _, event, _ = timer.mark_session("large file", now=120, **settings)
+        self.assertIn(too_large.name, stderr.getvalue())
+        self.assertIn(f"{timer.SNAPSHOT_MAX_BYTES:,}", stderr.getvalue())
+        self.assertFalse((session / event["snapshot"] / too_large.name).exists())
+        self.assertTrue((session / event["snapshot"] / source.name).is_file())
+
     def test_cli_check_alias_and_json_output(self):
         self._create_code_pkg()
         stdout = io.StringIO()
@@ -164,6 +232,7 @@ class TimerTests(unittest.TestCase):
                 self.assertEqual(timer.main(["start", str(self.package), "--budget", "90", "--participant"]), 0)
             _, _, state = timer._resolve_session(self.package)
             self.assertTrue(state["participant"])
+            self.assertIn("正式横评", stdout.getvalue())
             stdout.truncate(0)
             stdout.seek(0)
             with redirect_stdout(stdout):

@@ -12,7 +12,7 @@
 - 投稿人须公开提交实际评测使用的完整文件，并按上游许可证附上必要的 `LICENSE`、`NOTICE` 与作者署名。
 
 ### 2. 版本标识与重复投稿规则
-- 每份作品同时保留一个待评 PR；更新同一作品时直接推送至原 PR。
+- 每份作品同时保留一个待评 PR；更新同一作品时直接推送至原 PR。新提交会重新触发静态预检，旧版本的资格赛不再适用于合并。
 - 正式版本号由 PR 作者、PR 编号、完整 Git commit SHA 与逐文件内容摘要共同确定。同一作品重复提交完全相同内容时，将关闭重复 PR 或直接复用原版已验证回执。
 - 不同作品基于公开代码改编时，必须明确标注上游来源与实际改动；维护者有权合并无实质差异的重复条目，同时保留申诉通道。
 - S2 单作者限额与跨季总榜合并规则见 [S2 赛季规则](../../seasons/s2-deckbuild/README.md) 与 [平台正式规则](../reference/RULES.md)。
@@ -33,6 +33,8 @@
 
 本节仅供仓库维护者参考，普通投稿者无需操作。
 
+**资格赛按提交审批。** 每次更新 PR 后核对最新 head SHA 和静态预检结果。审核通过后添加 `benchmark-approved` 标签，若旧标签仍在，先移除再添加。只有添加标签的事件会触发资格赛，保留旧标签不会重跑。合并前确认该 PR 最新 head SHA 已有成功归档的资格赛记录。
+
 ### 1. 导出指定席位的私有诊断
 在本地或可信复跑目录执行（默认读取最近一次尝试，可用 `--attempt 1` 指定）：
 ```bash
@@ -50,3 +52,16 @@ python -m referee.diagnostics --match <完整场次ID> --owner <核验过的登�
   gh workflow run leaderboard.yml -f pr_number=<编号>
   ```
   工作流会核对合并提交、作者、资格标签、已归档资格赛与最终合并文件摘要一致后补跑。
+
+### 4. 迁移或恢复评测与发布
+
+- 评测与发榜由仓库变量 `CR_BENCH_RUNNER_ENABLED=true` 启用。确认默认分支为 `main`，仓库中存在 `benchmark-approved` 标签，并将 Pages 发布源设为 GitHub Actions。
+- 确认 `cr-hosted-runtime-v1` 包含 `bot-image.tar.gz` 和 `SHA256SUMS`，`s0-ppo-basic-128-v1` 包含 `moonlight-ppo-basic-128-onnx-cpu.tar.gz`。托管评测会验证下载内容，并按 `Dockerfile.compiler` 构建编译镜像。准备逻辑见 [prepare-hosted.sh](../../.github/scripts/prepare-hosted.sh)。
+- 恢复 `cr-benchmark-history-v1` 历史归档及其原始文件名，保留迁移前的归档备份。有已发布决赛时，同时恢复 `cr-benchmark-finals-v1`。归档读取规则见 [restore-history.sh](../../.github/scripts/restore-history.sh) 和 [restore-finals.sh](../../.github/scripts/restore-finals.sh)。
+- 在发布裁判、SDK 或工具更新前，从仓库根目录运行以下回归。测试使用临时目录和模拟评测，覆盖赛程、评分、回执归档与复用、横评封箱和参赛文档链接。
+
+  ```bash
+  python -B -m unittest tests.test_competition.ScheduleTests tests.test_competition.RatingTests \
+    tests.test_ranked_pipeline tests.test_s1_event tests.test_s1_opening tests.test_s1_opening_opponents \
+    tests.test_timer tests.test_stage35_docs
+  ```

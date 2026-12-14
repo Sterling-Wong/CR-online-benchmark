@@ -181,11 +181,11 @@ function renderVersions(versions) {
     const pr = version.pr ? link(
       `https://github.com/Sterling-Wong/CR-online-benchmark/pull/${version.pr}`,
       `#${version.pr}`
-    ) : "—";
+    ) : version.event_entrant ? "S1 横评" : "—";
     const match = matchesById.get(version.match_id);
-    const stage = {preview: "标准档已完成", merged: "完整档已归档"}[version.stage];
+    const stage = {preview: "标准档已完成", merged: "完整档已归档", opening: "横评已归档"}[version.stage];
     const state = stage || compileStates[match?.fault] || states[version.status] || version.status;
-    rows.push([pr, botButton(version), version.slug || "—", version.method || "未记录",
+    rows.push([pr, botButton(version), version.slug || version.event_entrant || "—", version.method || "未记录",
       shaLink(version.commit), match?.withdrawn ? `${state} · 已撤榜` : state,
       receiptLink(version.match_id)]);
   }
@@ -375,7 +375,7 @@ function percent(value) {
 }
 
 function ratingText(row) {
-  if (!row || row.rating == null) return "—";
+  if (!row || row.rating == null) return row?.calibration_reason ? "未定标" : "—";
   const score = Math.round(row.rating);
   return row.low == null || row.high == null ? String(score) :
     score + " (" + Math.round(row.low) + ", " + Math.round(row.high) + ")";
@@ -384,7 +384,7 @@ function ratingText(row) {
 function profileLink(row, board) {
   const season = board === "overall" ? (row.s2 ? "s2" : "s1") : board;
   const version = row[season]?.version || row.version;
-  const params = new URLSearchParams({board, track: "all", bot: row.id, version: version.commit});
+  const params = new URLSearchParams({board, track: "all", bot: row.id, version: version.commit || version.sha256});
   return link(seasonLocation(season) + "?" + params + "#profile", botName(version));
 }
 
@@ -442,10 +442,11 @@ function renderNotes(source) {
 }
 
 function strength(row, domain) {
-  if (row.rating == null) return row.official ? "待定标" : "—";
+  if (row.rating == null) return row.calibration_reason || (row.official ? "待定标" : "—");
   const block = node("div");
   block.className = "strength";
   block.append(node("strong", Math.round(row.rating).toString()));
+  if (row.calibration_reason) block.append(node("small", row.calibration_reason));
   if (row.low == null || row.high == null) return block;
   const rail = node("div"),
     range = node("i"),
@@ -464,13 +465,13 @@ function strength(row, domain) {
 function references(board) {
   const refs = data.benchmarks || {};
   if (board !== "overall") return refs[board] || [];
-  const ids = new Set([...(refs.s1 || []), ...(refs.s2 || [])].map((r) => r.id));
+  const ids = new Set([...(refs.s1 || []), ...(refs.s2 || [])].filter((r) => !r.candidate).map((r) => r.id));
   return [...ids].map((id) => {
     const s1 = refs.s1?.find((r) => r.id === id),
       s2 = refs.s2?.find((r) => r.id === id);
     return {
       ...(s1 || s2),
-      rating: s1?.rating != null && s2?.rating != null ? (s1.rating + s2.rating) / 2 : null,
+      rating: s1?.overall_rating != null && s2?.rating != null ? (s1.overall_rating + s2.rating) / 2 : null,
       s1,
       s2,
       low: null,
@@ -529,6 +530,7 @@ function initBoards() {
   const rows = data.leaderboard[board] || [];
   const official = references(board).map((r) => ({ ...r, official: true, version: r }));
   $("board-title").textContent = titles[board];
+  $("board-scale").textContent = `Bradley–Terry · ${board === "s1" ? "strong" : "weak"} = 0 · 95% CI`;
   $("single-season").hidden = board !== "overall";
   const trackControl = $("board-track"),
     toolControl = $("board-tool"),
@@ -586,7 +588,8 @@ function initBoards() {
           toolsCell = node("span");
         for (const tool of tools(version)) toolsCell.append(badge(tool, "tool"));
         const cells = [
-          row.official ? badge("官方标尺", "official") : (row.rank ?? "单科参照"),
+          row.official ? badge(row.candidate ? "候选陪练" : "官方标尺", "official") :
+            (row.rank ?? (row.calibration_reason ? "未定标" : "单科参照")),
           row.official ? row.name : profileLink(row, board),
           row.official ? "官方" : version.author,
           badge(version.track === "code" ? "C++20" : "ONNX", version.track),

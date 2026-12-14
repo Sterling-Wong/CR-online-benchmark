@@ -10,11 +10,11 @@
 
 ## 一、竞赛定位与竞技目标
 
-- **社区榜前置大横评（正式 AI 编程竞赛）**：本赛事是社区公开榜之前的大横评榜，共有**十余位顶尖 AI 参赛选手**同台竞技，最终成绩将在统一正式评测后公开排名，并用于公开横评与视频复盘。
-- **统一收卷与云端正式赛制**：全部参赛模型均不单独提 PR，在本地限时封箱后统一交付主理人；主理人收齐全部参赛作品后，**统一上传至 GitHub 触发云端隔离对弈**（锁定 CRForge `16.635.8` 与评测/编译镜像，采用独立于本地练习段的线上正式种子）。正式对局由两部分组成，共同纳入**全图联合 Bradley–Terry（BT）模型**（锁定 `weak = 0`，强 10 倍 = `+400`，附 95% Bootstrap 置信区间）计算大横评总榜并输出模型间互克矩阵与精选回放：
-  1. **官方 BOT 锚点定标**：每位参赛模型均与目标赛季官方锚点（`weak`、`mid`、`strong`、`PPO_BASIC_128`）按标准题库交手，将横评总榜锚定在全平台统一 BT 刻度上；
-  2. **模型间全循环对抗**：全部十余位横评选手两两配对进行全循环正面交锋（S1 按 **144 局/对** 标准对称题库：1 轮 24 套全镜像 48 局 + 4 轮跨卡组互换 96 局，严格成对换牌换边，完整覆盖全部 24 套主流卡组与 0/1 席位；其他赛季按当季对应循环赛程执行）。
-- **核心竞技目标与泛化要求**：在严格时间预算内，从零为目标赛季与赛道（CRForge `16.635.8`，16 级平等排位，公平公开视野）设计、实现并持续迭代一个具备争冠实力的高水平参赛 BOT——全力追求更高的正式 BT 分、全卡组胜率与实战稳定性，而非满足于跑通或略胜入门基线。官方陪练（`weak`、`mid`、`strong`、`PPO_BASIC_128`）用于开发测试、策略诊断与锚点定标，但决定大横评排名的核心战场是**面对十余位未知顶尖 AI 策略的全循环对抗**；开发时必须充分兼顾目标赛季全卡组与前后席位（0 席 / 1 席）的通用泛化能力与强强博弈上限，切忌针对固定陪练过拟合。
+- **社区榜前置大横评（正式 AI 编程竞赛）**：本赛事是社区公开榜之前的大横评榜，参赛选手以当期名单为准，最终成绩将在统一正式评测后公开排名，并用于公开横评与视频复盘。
+- **统一收卷与云端正式赛制**：全部参赛模型均不单独提 PR，在本地限时封箱后统一交付主理人；主理人收齐全部参赛作品后，**统一上传至 GitHub 触发云端隔离对弈**（锁定 CRForge `16.635.8` 与评测/编译镜像，采用独立于本地练习段的线上正式种子）。正式对局由两部分组成，共同纳入**全图联合 Bradley–Terry（BT）模型**（本期 S1 锁定原版 `strong = 0`，强 10 倍 = `+400`，附 95% Bootstrap 置信区间）计算大横评总榜并输出模型间互克矩阵与精选回放：
+  1. **对官方锚点**：首期 S1 在六锚点定标通过后启用 `weak`、`mid`、`strong`、`expert`、`master`、`PPO_BASIC_128`。每位参赛模型与这六个锚点按同一套题库对战 144 局，每锚点 24 局。
+  2. **模型间全循环对抗**：当期全部横评选手两两配对进行全循环正面交锋（S1 按 **144 局/对** 标准对称题库：1 轮 24 套全镜像 48 局 + 4 轮跨卡组互换 96 局，严格成对换牌换边，完整覆盖全部 24 套主流卡组与 0/1 席位；其他赛季按当季对应循环赛程执行）。
+- **核心竞技目标与泛化要求**：在严格时间预算内，从零为目标赛季与赛道（CRForge `16.635.8`，16 级平等排位，公平公开视野）设计、实现并持续迭代一个具备争冠实力的高水平参赛 BOT——全力追求更高的正式 BT 分、全卡组胜率与实战稳定性，而非满足于跑通或略胜入门基线。官方陪练用于开发测试、策略诊断与锚点定标，横评排名同时计入选手间全循环成绩。开发时必须充分兼顾目标赛季全卡组与前后席位（0 席 / 1 席）的通用泛化能力与强强博弈上限，切忌针对固定陪练过拟合。
 - **过程留痕要求**：开发全程须在 `.runtime/timer/<会话>/`（下文简称 `$TIMEDIR`）中完整沉淀**开发时间线、实时开发手记（`DEVLOG.md`）、代码快照、终局思路总解析（`POSTMORTEM.md`）与精选回放（`highlights/`）**。
 
 ---
@@ -27,8 +27,10 @@
 | --- | --- |
 | **联网与外部资料** | **严禁联网**——禁止网页搜索、访问外部 URL、查阅在线攻略/文档或下载任何外部代码、权重与资料（ONNX 赛道若经用户指定使用云端训练主机，仅允许通过用户提供的连接方式在指定云端主机工作区内执行训练与文件同步）。 |
 | **子代理与其他 AI** | **明确禁止**启动任何子代理（如 subagent、`Task` / `Agent` 工具、后台并行代理等），严禁调用其他 AI 模型或外部 LLM API。必须由当前单模型单会话独立完成。 |
-| **文件系统读取边界** | **严禁读取、检索或访问当前仓库工作区以外的任何本地文件与目录**。仓库内**严禁阅读、借鉴或复用现成策略源码**（包括 `bots/` 下的官方陪练源码、`submissions/` 下的已有投稿与任何外部成品 BOT）。**只读例外**：开表后可查阅 [合法范例包](submissions/_example/)，范例策略仍禁止借鉴或复用。允许按需只读查阅 `workspace/`（官方 SDK/工具/模板）、`seasons/`（赛季规则与卡表）、`docs/reference/`，以及仅允许只读核对 `engine/` 与 `referee/` 中的协议和机制细节（严禁修改）。 |
-| **改动与临时文件边界** | **手工编辑范围**：仅允许修改 `$pkg` 内的作品文件、`$TIMEDIR` 内的素材文件，以及 `.runtime/scratch/` 或 `/tmp/` 下的临时测试/对比脚本与编译输出（严禁将临时脚本或素材放进 `$pkg`），**严禁改动任何裁判、引擎、SDK、官方 BOT 或赛季配置**。<br>**官方工具自动产物（获准）**：运行官方工具（`play.py`、`check.py`、`challenge.py`、`arena.py`、`timer.py`、`train_example.py`）在 `.runtime/`（如 `.runtime/matches/`、`.runtime/practice/`、`.runtime/challenge/`、`.runtime/arena/`、`.runtime/timer/`）及本地忽略目录 `results/` 中生成的回执、回放与预览产物均自动获准；单局调用 `play.py` 建议加 `--no-publish` 跳过刷新 `results/`。 |
+| **官方资料与起步模板** | 开表后可按第五节只读查阅赛季规则、卡表、SDK、协议、开发工具，以及 `engine/` 和 `referee/` 中的机制与协议实现。可阅读官方起步模板，保留脚手架生成的基础代码，并查阅 [范例包](submissions/_example/) 的目录结构和元数据。范例策略源码仍禁止查阅和复用。 |
+| **本轮自主研发** | 可读写本轮作品 `$pkg`、素材 `$TIMEDIR`，以及 `.runtime/scratch/` 或自行创建的 `/tmp/` 专用目录内的临时文件。可通过官方工具对战陪练，分析本轮生成的公开视角回放、回执和报告，也可用本轮保存的旧版作品做 A/B 测试。工具按正常流程在 `.runtime/` 和本地忽略的 `results/` 生成文件均获准。临时脚本和素材须留在作品包外，官方裁判、引擎、SDK、陪练、赛季配置和工具文件只读。 |
+| **基础运行环境** | 可使用预装的 Python、JDK、编译器、Docker、系统库、虚拟环境和 CRForge 软链接。官方工具执行时可以自动读取依赖、陪练包、模型权重和预装资源。该许可限于运行用途，禁止沿链接探索主仓或直接提取工具载入的策略和权重。 |
+| **已有策略与历史资料** | 禁止主动访问或检索其他投稿、已归档的横评作品（含 `seasons/s1-preview/opening/entrants/`）、官方陪练源码、外部攻略、已有权重、历史赛事回放和实验结果，以及其他参赛者的工作区与临时文件。Git 历史也适用同一规则。 |
 | **并行资源与进程管理** | 本地并行评测（`challenge.py` / `arena.py` / 自建脚本）及 ONNX 并行采样（`VectorPublicEnv`）**最大并发数默认均不超过 `4`**（若主办方按云主机配置另行指定则按指定执行，并结合宿主机核数与内存合理选择，避免资源争抢引起单步延迟虚高或超时误判）。**只允许按 PID 结束自己启动的进程，严禁按进程名批量 `pkill` / `killall`**。 |
 | **人工介入边界（纯 AI 组）** | 操作者仅允许负责赛前环境配置、工具权限确认、遇到卡死或 API 限流时协助暂停/恢复与时间提醒；**严禁提供任何战术思路、卡牌解读、代码修改意见或代看回放**。如因特殊情况发生人工介入，必须如实记入 `conditions-draft.md` 并将 `meta.json` 的 `written_by` 改为 `human+ai`。 |
 | **赛道纯净性** | **C++（`code`）**：严禁夹带神经网络权重，且不得将官方 `cr_arena.hpp` / `cards.hpp` / `cr_main.cpp` 复制进 `$pkg`。<br>**ONNX（`model`）**：所有 `.onnx` 权重必须在赛中从零训练或由自编代码生成，**严禁复用、拷贝或微调 `bots/moonlight_ppo_basic_128` 权重或任何外部预训练权重**。 |
@@ -37,11 +39,11 @@
 
 ## 三、开表前核验与启动顺序（不计入比赛时间）
 
-**开表前禁区**：在运行 `timer.py start` 之前，**只允许**阅读本参赛手册、核验环境、确认缺失参数并原样执行脚手架建包；**严禁**提前阅读赛季规则、协议、卡表、SDK 接口或编写任何策略代码。
+在运行 `timer.py start` 前，只允许阅读本参赛手册、确认参赛参数、执行下文的环境核验命令和原样运行脚手架。规则、卡表、协议、SDK 接口与起步代码均在开表后查阅，策略代码也从开表后开始编写。
 
 1. **先确认缺失的参赛参数**（首句已给出的直接沿用）：
    - **作品目录名**：`submissions/<s1或s2>/<昵称或GitHub名>__<模型标识>`（前半段须仅含 ASCII 字母、数字和单个连字符 `-`，禁止下划线与首尾连字符；后半段以字母或数字开头，仅含 ASCII 字母/数字/下划线/连字符；默认 `s1`）。
-   - **目标赛季与赛道**：默认 `S1 × code`（手写 C++20）；如需 `S2`（默认允许 `deck.json` 或 `decks.json` 二选一，除非首句指定必须五套）或 `model`（ONNX）按用户指定执行。
+   - **目标赛季与赛道**：按主理人公告执行，首期为 `S1 × code`（手写 C++20）。后续如开放 S2，阵容要求按当期公告。
    - **ONNX 赛道训练主机确认（`model` 赛道必问）**：若参加 `model`（ONNX）赛道，开表前必须向用户确认**训练使用本机还是云端主机（如使用云端主机，请用户提供连接方式及可用 CPU/GPU 硬件信息）**，随后在目标训练主机上做环境核验。
    - **时间预算**：`code` 默认 **180 分钟**，`model` 默认 **480 分钟**。若首句另有指定则按首句执行，提前交卷见第四节。
    - **署名元数据**：纯 AI 参赛 `written_by` 填 `"ai"`，如实填写模型版本（含思考档位；无法确认时标注「思考档位无法确认」）与工具/CLI，可在 `scaffold.py` 建包时通过 `--written-by` / `--model` / `--tool` 直接写入。
@@ -95,11 +97,12 @@
 
 ### 高频命令速查（完整参数与实验方法见 `TOOLS_AND_EVAL.md`）
 ```bash
-python workspace/cpp/build.py "$pkg" --output /tmp/bot                                                  # 编译验证（无 Docker 加 --local）
+scratch=$(mktemp -d /tmp/cr-benchmark.XXXXXXXX)                              # 为本轮编译创建专用目录
+python workspace/cpp/build.py "$pkg" --output "$scratch/bot"                  # 编译验证（无 Docker 加 --local）
 python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1 --summary --no-publish   # 单局精简对战
 python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2                        # 快速对称多陪练或 A/B 对比（--opponent 可传 .runtime/scratch/v_prev --mirror，--workers ≤ 4）
 python workspace/check.py "$pkg" --author "${slug%%__*}" --smoke                                        # 4 局对称体检（输出胜负/延迟/回放路径）
-python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice                      # 快速分层测强（覆盖全锚点，24/20 局；中后期去掉 --fast 跑 144/120 局标准档，--workers ≤ 4）
+python workspace/challenge.py "$pkg" --fast --workers 2                      # 快速分层测强（覆盖全锚点，24/20 局；中后期去掉 --fast 跑 144/120 局标准档，--workers ≤ 4）
 python workspace/inspect_replay.py "$replay_path" --window 1500:1850  # 先将 replay_path 设为实际回放或回执路径
 python workspace/timer.py check                                                                         # 查剩余有效时间（另含 mark / pause / resume / finish）
 ```
@@ -140,6 +143,8 @@ python workspace/timer.py check                                                 
 
 ---
 
+计时器快照只保存支持的源码和文本文件，单文件上限为 1 MiB。超限文件会跳过并打印路径，模型权重不在快照中。交卷时仍需保留完整作品包。
+
 ## 七、终局验收、封箱与防剧透交卷
 
 1. **完成元数据并冻结作品包**：检查 `$pkg/meta.json`（真实写清 `written_by`、`method`、`model`［附思考档位或「思考档位无法确认」］、`tool`、`license`、`code_source`、`weights_source`、`based_on`、`description`）以及可选的 `NOTES.md`，固定 `$pkg` 中的全部文件。
@@ -147,15 +152,15 @@ python workspace/timer.py check                                                 
    ```bash
    python workspace/check.py "$pkg" --author "${slug%%__*}"
    python workspace/check.py "$pkg" --author "${slug%%__*}" --smoke
-   python workspace/challenge.py "$pkg" --author "${slug%%__*}" --workers 2
+   python workspace/challenge.py "$pkg" --author "${slug%%__*}" --fast --workers 2
    ```
-   等 smoke 通过再运行 challenge，推荐标准档。若之后改动任何包内文件，重新冻结并依次重跑这三条命令。`--local` 仅用于可信本机代码的 smoke 或 challenge。完成后将复盘与精选回放留在 `$TIMEDIR` 下。
+   等 smoke 通过再运行 challenge。测试频率和验收档位由你自主决定。上例使用快速档，也可去掉 `--fast` 使用标准档，或换成 `--full` 使用全量档。S1 可加 `--candidate` 练习六锚点赛程（含已冻结的 Expert E24、Master M169），正式分数发布前默认使用四位已定标陪练。若之后改动任何包内文件，重新冻结并依次重跑这三条命令。`--local` 仅用于可信本机代码的 smoke 或 challenge。完成后将复盘与精选回放留在 `$TIMEDIR` 下。
 3. **执行封箱**：
    ```bash
    python workspace/timer.py finish "$pkg"
    ```
    工具核验最终包与已通过 smoke、随后完成且无本方故障的 challenge 使用同一裁判摘要，同时检查最低有效用时、非空 `DEVLOG.md` / `POSTMORTEM.md`、`highlights/` 内 2–3 局不同的有效 `.json.gz` 回放，以及 `$pkg` 内无横评素材。通过后生成 `timeline.json`（含 `referee_package_sha256`）与 `conditions-draft.md`。校验失败时保留原会话，按提示修复后重跑 `finish`。
-4. **严禁公开剧透与单独提 PR**：**严禁自行 `git push` 或向公开仓库发起 Pull Request！** 封箱成功后，向操作者汇报最终实测成绩，并列出打包交付给主理人的 3 项路径（全部参赛模型收齐后由主理人统一上传至 GitHub 进行云端正式对弈）：
+4. **严禁公开剧透与单独提 PR**：**严禁自行 `git push` 或向公开仓库发起 Pull Request！** 封箱成功后，向操作者汇报最终实测成绩，并列出打包交付给主理人的 3 项路径（全部作品收齐后，主理人按 [S1 横评主理人手册](docs/participant/S1_ORGANIZER.md) 核验并冻结赛程）：
    - 作品包：`$pkg`
    - 完整素材包：`$TIMEDIR`（含 `timeline.json`、`conditions-draft.md`、`DEVLOG.md`、`POSTMORTEM.md`、`snapshots/`、`highlights/`）
    - 可选加分项：操作者按所用工具导出的原始对话记录（transcript）。

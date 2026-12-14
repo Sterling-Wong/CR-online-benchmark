@@ -5,14 +5,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from referee.anchors import S1_CPP_TIERS
 from referee.compiler import BuildFault, compile_bot, compiler_identity
 from referee.protocol import PROTOCOL, validate_action
-from referee.runner import IMAGE_TAG, ROOT, Seat, image_id
+from referee.runner import ROOT, Seat, official_image
 
 
 @contextmanager
 def compiled_baseline(level, *, local=False):
-    if level not in ("weak", "mid", "strong"):
+    if level not in S1_CPP_TIERS:
         raise ValueError(f"unknown official baseline: {level}")
     with TemporaryDirectory(prefix=f"crbench-{level}-") as temporary:
         folder = Path(temporary)
@@ -32,7 +33,7 @@ def compiled_baseline(level, *, local=False):
 @contextmanager
 def baseline_policy(executable_dir, owner, *, local=False):
     name = f"crbench-baseline-{uuid4().hex}"
-    image = None if local else image_id(IMAGE_TAG)
+    image = None if local else official_image()
     with Seat(owner, executable_dir, "bot.cpp", image, name, track="code") as seat:
         hello = seat.exchange({"type": "start", "protocol": PROTOCOL, "seat": owner},
                               seat.limits["start_s"], "startup_timeout")

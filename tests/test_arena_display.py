@@ -17,13 +17,16 @@ class ArenaDisplayTests(unittest.TestCase):
         self.assertEqual(public["leaderboard"], board)
         for board_id, season in (("s1", "s1-preview"), ("s2", "s2-deckbuild")):
             anchors = json.loads((records.ROOT / "seasons" / season / "anchors.json").read_bytes())["anchors"]
-            rows = public["benchmarks"][board_id]
+            rows = [row for row in public["benchmarks"][board_id] if not row["candidate"]]
             self.assertEqual([row["rating"] for row in rows], [a["rating"] for a in anchors])
             for entry, row in zip(anchors, rows, strict=True):
                 self.assertEqual((row["low"], row["high"]), tuple(entry.get("calibration_ci", (None, None))))
                 self.assertIn(row["track"], {"code", "model"})
                 self.assertNotIn("rank", row)
         self.assertIn("model", {row["track"] for row in public["benchmarks"]["s1"]})
+        candidates = {row["id"]: row for row in public["benchmarks"]["s1"] if row["candidate"]}
+        self.assertEqual(set(candidates), {"expert", "master"})
+        self.assertTrue(all(row["rating"] is None and row["overall_rating"] is None for row in candidates.values()))
 
     def test_replay_retains_only_visible_shields_and_tower_troops(self):
         spec = {"bots": [{"name": "Pilot", "model": "example", "track": "model", "private": 42}]}

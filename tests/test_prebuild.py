@@ -109,7 +109,7 @@ class PrebuildTests(unittest.TestCase):
 
         with (patch.dict(os.environ, {"CR_BENCH_PREBUILT": str(self.bundle)}),
               patch("engine.runtime.runtime_identity", return_value={}),
-              patch("referee.evaluate.image_id", return_value="fixture-bot-image"),
+              patch("referee.evaluate.official_image", return_value="fixture-bot-image"),
               patch("referee.evaluate.compiler_identity", side_effect=IMAGES),
               patch.object(prebuild, "compiler_fingerprint", return_value=COMPILER_KEY),
               patch("referee.evaluate.compile_bot") as rebuild,

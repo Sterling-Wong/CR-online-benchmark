@@ -18,9 +18,9 @@
 | **单局本地对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1 --summary --no-publish` |
 | **轻量对称批测 / A-B 对比** | `python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2`（也可传本地旧版目录如 `--opponent .runtime/scratch/v1 --mirror`） |
 | **四局对称体检** | `python workspace/check.py "$pkg" --author alice --smoke`（打印逐局胜负、皇冠、P95 延迟与回放路径） |
-| **本地测强与诊断** | `python workspace/challenge.py "$pkg" --fast --workers 2 --output .runtime/practice` |
+| **本地测强与诊断** | `python workspace/challenge.py "$pkg" --fast --workers 2` |
 | **终端复盘与帧态势查看** | `python workspace/inspect_replay.py <replay.json.gz 或 receipt.json> [--all-events \| --tick 1800 \| --window 1500:1850 --step 50]` |
-| **计时器（可选/横评必用）** | `python workspace/timer.py start "$pkg"` · `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
+| **计时器** | 社区可选 `python workspace/timer.py start "$pkg"`。正式横评按[横评手册](../../AGENT_PROMPT_PARTICIPANT.md)使用 `python workspace/timer.py start "$pkg" --participant --track "$track" --budget "$budget"`。共用操作有 `check` · `pause --reason ...` · `resume` · `mark "..."` · `finish` |
 
 - **S2 单局对战参数**：己方用第 1 套阵容打固定陪练时加 `--season s2 --deck-a 0 --deck-b p02`；双方均有阵容时各传 `0..4` 槽位。`play.py` 传入 `--no-publish` 或 `--output <目录>` 可跳过刷新本地 `results/s1-preview/` 门户页，便于并发脚本安全调用；加 `--summary` 输出精简胜负与回放路径。
 - **静态预检**：`python workspace/check.py "$pkg" --author alice` 校验目录、包体上限、`meta.json` 与 S2 阵容格式。`check.py` 的 `--local` 必须与 `--smoke` 同用。
@@ -30,14 +30,16 @@
 
 ## 二、官方陪练基线（测试、诊断与定标）
 
-仓库内置 4 位与参赛者走同一公开协议的官方陪练，均可直接作为 `play.py --bot-b <目录>` 的对手：
+以下官方 BOT 均可作为 `play.py --bot-b <目录>` 的对手。S1 以原版 Strong 为零点，当前已定标锚点的分数与区间见 [S1 赛季规则与定标结果](../../seasons/s1-preview/README.md)。S2 决斗锚点分数见 [S2 赛季规则](../../seasons/s2-deckbuild/README.md)。
 
-| 陪练 | 目录 | S1 锚点 BT 分 | S2 决斗锚点 BT 分 | 定位 |
-| --- | --- | ---: | ---: | --- |
-| `weak` | `bots/weak` | `0.0`（零点） | `-93.2`（`weak-duel`） | 入门手写 C++，全平台固定零点 |
-| `mid` | `bots/mid` | `+206.9` | `+212.9`（`mid-duel`） | 中档手写 C++；`check.py --smoke` 默认对手 |
-| `strong` | `bots/strong` | `+444.1` | `+490.9`（`strong-duel`） | 强档手写 C++ 参照 |
-| `PPO_BASIC_128` | `bots/moonlight_ppo_basic_128` | `+607.8` | `+497.7`（`ppo-duel`） | 强化学习 ONNX 参照模型 |
+| S1 锚点 | 目录 | S2 决斗锚点 | 定位 |
+| --- | --- | --- | --- |
+| `weak` | `bots/weak` | `weak-duel` | 入门手写 C++ |
+| `mid` | `bots/mid` | `mid-duel` | 中档手写 C++，也是 `check.py --smoke` 默认对手 |
+| `strong` | `bots/strong` | `strong-duel` | 强档手写 C++，S1 的零点 |
+| `expert`（E24） | `bots/expert` | — | 公开事件记牌估费与战术选点 |
+| `master`（M169） | `bots/master` | — | 短期推演落点与对手应对 |
+| `PPO_BASIC_128` | `bots/moonlight_ppo_basic_128` | `ppo-duel` | 强化学习 ONNX 参照模型 |
 
 > 官方陪练仅用于**开发测试、策略诊断与实力定标**，不代表正式赛程与赛季决赛中的未知对手分布。优化时请面向目标赛季全卡组、双席位与通用对抗能力，避免针对固定陪练行为过拟合。
 
@@ -53,22 +55,37 @@
 | **标准档** | 默认（省略标志） | **144 局**（覆盖全部 24 套牌与 4 位陪练） | **120 局**（固定 60 局 S1 流派，另有 6 组各 10 局对已定标的 S2 官方守门员，缺位用 S1 流派补足。目前 4 位对应 80+40） | 逐局录制 | 中后期核心定标、检验全卡组与强对手表现、最终验收 |
 | **全量档** | `--full` | **600 局**（覆盖全部 276 组跨卡组组合） | **300 局**（5 套阵容各打满 60 局） | 每 `11` 局录 1 局 | 发布前高精度估分与长尾卡组压力测试 |
 
-默认输出目录为 `.runtime/challenge/<season>/<包名>/<包sha256>/`，生成 `summary.md`、`match-ids.json` 与 `matches/<match_id>/{receipt.json, replay.json.gz}`。**对比不同迭代时建议显式指定 `--output .runtime/exp/<版本名>`**，保留各版结果便于横向复盘。
+默认输出目录为 `.runtime/challenge/<season>/<包名>/<包sha256>/`，生成 `summary.md`、`match-ids.json` 与 `matches/<match_id>/{receipt.json, replay.json.gz}`。不同作品版本默认分目录保存。同一版本重复运行会更新该目录下的汇总和场次索引。要同时保留多个档位或轮次的报告，可分别指定 `--output .runtime/exp/<轮次名>`。S2 报告中的槽位 `0..4` 与 `play.py --deck-a`、`--deck-b` 直接对应。
+
+S1 表中的默认对手是四位已定标陪练。使用 `--candidate` 可切换到六锚点赛程，保持总局数不变。
+
+```bash
+python workspace/challenge.py "$pkg" --candidate --fast --workers 2
+```
+
+- 快速档 24 局，从标准档成对抽样。每锚点各 4 局（1 对镜像和 1 对跨卡组）。
+- 标准档 144 局，每锚点各 24 局（8 镜像和 16 跨卡组），合计覆盖 24 套牌。
+- 全量档 600 局，每锚点各 100 局，保留标准档并补齐 24 组镜像及 276 组无序跨卡组组合，每组打两席。
+
+候选锚点会出现在分对手战绩中，估分只使用已定标对手。快速档每个对手只有 4 局，牌组覆盖按所有对手合计。横评由 Agent 自主选择测强档位，封箱检查见[横评手册](../../AGENT_PROMPT_PARTICIPANT.md)。
 
 本地测强绑定作品包摘要和练习种子。线上 PR 资格赛绑定提交 commit 和线上种子，S2 还可从在榜作品中选守门员。合并后复用资格赛回执并补赛，按全图联合拟合更新正式榜。赛程见 [S2 赛季说明](../../seasons/s2-deckbuild/README.md#二赛程与对手构成)。
 
 ### 2. 版本 A/B 对照与防误判要点
+
+`arena.py` 默认根据双方作品内容和对战参数区分输出目录。显式指定 `--output` 时始终写入指定目录，复用该目录会更新 `summary.md` 和 `match-ids.json`。
+
 - **镜像换边 A/B 对比（推荐 `workspace/arena.py`）**：
   - 备份旧版到 `.runtime/scratch/v_prev` 后，一条命令即可在固定种子与互换 A/B 席下跑对称 A/B 对比，并输出净胜率、净皇冠、满费占比、延迟分位数与代表性负局回放：
     ```bash
     python workspace/arena.py "$pkg" --opponent .runtime/scratch/v_prev --pairs 6 --mirror --workers 2
     ```
-  - 也可一次指定多位官方陪练别名（`weak`、`mid`、`strong`、`ppo`，默认 `mid strong ppo` 每位 `4` 组共 `24` 局对称赛；S2 自动加载对应官方 5 套决斗阵容），快速填补 `--fast` 与 144 局标准档之间的评测空档：
+  - 也可一次指定多位官方陪练别名（`weak`、`mid`、`strong`、`ppo`，S1 还可选 `expert`、`master`，默认 `mid strong ppo` 每位 `4` 组共 `24` 局对称赛；S2 自动加载对应官方 5 套决斗阵容），快速填补 `--fast` 与 144 局标准档之间的评测空档：
     ```bash
     python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2
     ```
 - **正确解读 `summary.md`**：
-  - **警惕小样本与正则化偏差**：`challenge.py` 用 `fixed_rating` 估算 BT 分并对每个对手加 1 局虚拟和局（`+0.5/1`）；`--fast` 虽已分层覆盖全部官方锚点，但单对手仅 2–6 局，单次波动仍较大，重大架构定版与最终验收仍应以标准档（144 / 120 局）为准。
+  - **警惕小样本与正则化偏差**：`challenge.py` 用 `fixed_rating` 估算 BT 分并对每个对手加 1 局虚拟和局（`+0.5/1`）；`--fast` 虽已分层覆盖全部官方锚点，但单对手仅 2–6 局，单次波动仍较大，重大架构定版和最终验收推荐使用标准档（144 / 120 局）。
   - **综合看 5 类诊断指标**：分对手胜平负、最弱 3 套卡组（或 S2 阵容槽位）胜率、圣水溢出占比（满 10 费决策步占比）、技能可用未释放步数、以及延迟分布（`P50 / P95 / Max ms` 与 `timeouts`）。建议把实测延迟留足云端余量（C++ P95 控制在 `15 ms` 内，ONNX 中位 `< 50 ms`）。
   - **结合负局回放定位根因**：直接把 `summary.md` 中列出的最弱卡组负局 `.json.gz` 传给 `inspect_replay.py`，检查破塔前后的出牌、技能与残血信息。
 
@@ -104,7 +121,7 @@ python workspace/doctor.py --training
     with PublicEnv(fast=True) as env:
         obs_a, obs_b = env.reset(deck, "p02", seed=1)
     ```
-- **在 Python 脚本中调用官方 C++ 陪练（`workspace/baselines.py`）**：可用 `compiled_baseline(level, local=...)` 与 `baseline_policy(exe_dir, owner, local=...)` 在训练或评估循环中直接与 `weak` / `mid` / `strong` 对弈。
+- **在 Python 脚本中调用官方 C++ 陪练（`workspace/baselines.py`）**：可用 `compiled_baseline(level, local=...)` 与 `baseline_policy(exe_dir, owner, local=...)` 在训练或评估循环中直接与 `weak` / `mid` / `strong` / `expert` / `master` 对弈。
 - **S2 多卡组路由约定**：模板 `workspace/templates/onnx/bot.py` 支持在同目录按己方 8 张基础卡 ID 升序命名专用权重 `deck-<id1>-...-<id8>.onnx`，对局时自动路由，其余卡组回退 `policy.onnx`。
 
 ---

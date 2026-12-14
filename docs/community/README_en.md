@@ -1,6 +1,6 @@
 # CR Online Benchmark — English Quickstart & Agent Guide
 
-Build, evaluate, and submit a Clash Royale bot against the pinned **CRForge `16.635.8`** simulator (level-16 equalized ranked rules, fair public seat observations). Both **handwritten C++20 (`code`)** and **CPU ONNX (`model`)** tracks share the same `cr-benchmark.v1` protocol and Bradley–Terry rating scale (`weak = 0`).
+Build, evaluate, and submit a Clash Royale bot against the pinned **CRForge `16.635.8`** simulator (level-16 equalized ranked rules, fair public seat observations). Both **handwritten C++20 (`code`)** and **CPU ONNX (`model`)** tracks share the same `cr-benchmark.v1` protocol and Bradley–Terry rating scale. S1 uses the original Strong at zero. S2 and the overall board use Weak at zero. A 200-point lead corresponds to about 76% expected score, with draws counted as half a point.
 
 **Open Arena & Generalization**: This platform is an open AI strategy arena with public rankings. Submitted bots face not only the official sparring bots, but also unknown strategies from other developers and AI models across full season schedules and season finals. Official sparring bots are meant for development testing, diagnostics, and strength calibration—design your policy for the full target season schedule, generalization across decks and seats (`0`/`1`), and competitiveness against unseen opponents rather than overfitting to fixed sparring bots.
 
@@ -10,7 +10,7 @@ Build, evaluate, and submit a Clash Royale bot against the pinned **CRForge `16.
 
 Identify three choices from context and ask only for missing items:
 1. **Starting point**: From scratch | Existing runnable bot | Migrating an existing ranked entry to another season.
-2. **Target season(s)**: `S1` (24 assigned decks) | `S2` (custom 1-deck or 5-deck duel) | `All open` (currently S1 + S2; submit one package and PR per season using the exact same GitHub login, slug, and track so official scores combine `0.5 × S1 + 0.5 × S2` on the overall board).
+2. **Target season(s)**: `S1` (24 assigned decks) | `S2` (custom 1-deck or 5-deck duel) | `All open` (currently S1 + S2; submit one package and PR per season using the exact same GitHub login, slug, and track so official scores are weighted equally on the overall board after S1 is converted to the Weak baseline).
 3. **Track** (when starting from scratch): Handwritten C++20 (`code`) | CPU ONNX model (`model`). For `model` (ONNX), confirm with the user whether training runs locally or on a cloud host (and ask for the connection details if using a cloud host) before running `--training` setup.
 
 ---
@@ -41,6 +41,7 @@ python workspace/inspect_replay.py "$replay_path" --window 1500:1850  # set repl
 ```
 
 - **ONNX training**: Install `engine/requirements.txt`, `requirements-bot.lock`, and `onnx==1.18.0`; run `python workspace/templates/onnx/train_example.py --workers 2 --output .runtime/scratch/onnx-example` (then copy trained `bot.py` and `.onnx` into your scaffolded submission directory), and use `PublicEnv` / `VectorPublicEnv` in [workspace/training.py](../../workspace/training.py).
+- **S1 sparring**. Expert E24 and Master M169 are frozen for the 9,000-game calibration. Until the ratings are published, `challenge.py` defaults to four rated anchors. Use `--candidate` for all six.
 - **S2 custom decks**: Pass `--season s2 --deck-a 0 --deck-b p02` (or `0..4` for lineup slots) to `play.py`.
 - **Local execution**: `check.py` accepts `--local` only with `--smoke`. `challenge.py` also accepts `--local` for your own trusted code.
 - **Workspace hygiene**: Keep strategy development inside this repository workspace without reading unrelated external files; do not modify referee, engine, SDK, official bots, or season configs.
@@ -61,8 +62,9 @@ python workspace/inspect_replay.py "$replay_path" --window 1500:1850  # set repl
 ## 4. Submitting a Pull Request
 
 1. Place your package in `submissions/<s1|s2>/<GitHub-login>__<bot-slug>/` and fill out all required `meta.json` fields (`written_by` in `human`/`ai`/`human+ai`, plus accurate `code_source`, `weights_source`, `license`, and `based_on`). Optional UTF-8 `NOTES.md` is capped at `64 KiB`. In S2, ordinary authors keep at most one active entry per track (update the same directory to replace it).
-2. After any package change, freeze it again and rerun static preflight, smoke, and challenge in order. Show the user the diff, `meta.json`, smoke test, and `challenge.py` `summary.md` evidence for explicit approval before pushing and opening a PR touching only your single submission directory.
-3. Approved PR heads run `144` (S1) or `120` (S2) qualification games; merged versions reuse those receipts and complete `600` (S1) or `300` (S2) games for the official joint Bradley–Terry leaderboard.
+2. After any package change, freeze it again and rerun static preflight, smoke, and challenge in order. Show the user the diff, `meta.json`, smoke test, and `challenge.py` `summary.md` evidence for explicit approval before pushing and opening a PR touching only your single submission directory. In the PR, summarize the smoke and challenge results with the estimated BT rating, faults, timeouts, and latency. Say whether you used the host or Docker, and omit links to local replay files.
+3. Each new commit needs fresh approval. If the PR already has `benchmark-approved`, a maintainer must remove and reapply it after review. Confirm that the archived qualification matches the latest head before merging.
+4. Approved PR heads run `144` (S1) or `120` (S2) qualification games; merged versions reuse those receipts and complete `600` (S1) or `300` (S2) games for the official joint Bradley–Terry leaderboard.
 
 ---
 

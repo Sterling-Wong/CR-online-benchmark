@@ -10,14 +10,14 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from engine.season import load_decks
-from referee.anchors import anchor_opponent, load_anchors
+from referee.anchors import S1_BASIS, S2_BASIS, anchor_opponent, cross_season_anchors, load_anchors
 from referee.battle import decision_percentiles
 from referee.deckbuild import S1, S2
 from referee.evaluate import evaluate_many
 from referee.rating import fixed_rating, seat_score
 from referee.records import RUNTIME, atomic, write
 from referee.replay import FILE as REPLAY_FILE
-from referee.schedule import gatekeepers, s1_schedule, s2_schedule
+from referee.schedule import gatekeepers, s1_fast_sample, s1_schedule, s2_schedule
 from workspace.timer import record_hook, warn_if_participant_paused
 
 
@@ -86,21 +86,21 @@ def report(receipts, anchors, runtime, *, practice=False):
     calibrated = sum(anchors.get(opponent) is not None for opponent, _ in scores)
     estimate = ("无已定标对局" if rating is None else
                 f"{round(rating, 1) or 0.0:+.1f}（{calibrated}/{len(scores)} 局对已定标对手）")
-    lines = ["## 本地测强", "", f"共 {len(scores)} 局，预估 BT 分 {estimate}。", "",
+    basis = "strong = 0" if receipts and receipts[0]["spec"]["season"] == S1 else "weak = 0"
+    lines = ["## 本地测强", "", f"共 {len(scores)} 局，预估 BT 分 {estimate}（{basis}）。", "",
              "| 对手 | 胜 | 平 | 负 | 超时 | P50 ms | P95 ms | Max ms |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for opponent, counts in sorted(results.items()):
         latency = [f"{ns / 1e6:.3f}" for ns in decision_percentiles(timings[opponent]).values()]
         lines.append(f"| {opponent} | {counts[1]} | {counts[0.5]} | {counts[0]} | {timeouts[opponent]} | "
                      + " | ".join(latency) + " |")
-    for title, table in (("S2 阵容席位", slots), ("S1 固定卡组", archetypes)):
+    for title, table in (("S2 阵容槽位（CLI 0–4）", slots), ("S1 固定卡组", archetypes)):
         if table:
             lines += ["", f"### {title}", "", "| 卡组 | 胜 | 平 | 负 | 胜率 |",
                       "| --- | ---: | ---: | ---: | ---: |"]
             for key, counts in sorted(table.items()):
                 wins, draws, losses_count = counts[1], counts[0.5], counts[0]
-                label = str(key + 1) if type(key) is int else key
-                lines.append(f"| {label} | {wins} | {draws} | {losses_count} | "
+                lines.append(f"| {key} | {wins} | {draws} | {losses_count} | "
                              f"{wins / sum(counts.values()):.1%} |")
     if losses:
         lines += ["", "本方故障 " + "，".join(f"`{code}` {n} 局" for code, n in sorted(losses.items()))]
@@ -119,7 +119,7 @@ def practice_summary(receipts, runtime):
         totals.update(receipt["metrics"][seat].get("practice", {}))
         deck = spec["deck_ids"][seat]
         if spec["season"] == S2:
-            slots[deck].add(spec["competition"]["deck_ids"][seat] + 1)
+            slots[deck].add(spec["competition"]["deck_ids"][seat])
         score = seat_score(receipt, seat)
         decks[deck][score] += 1
         replay = Path("matches") / receipt["match_id"] / REPLAY_FILE
@@ -143,7 +143,7 @@ def practice_summary(receipts, runtime):
         return decks[deck][1] / decks[deck].total()
 
     for deck in sorted(decks, key=lambda key: (win_rate(key), key))[:3]:
-        name = "阵容位 " + "/".join(map(str, sorted(slots[deck]))) if deck in slots else deck
+        name = "CLI 槽位 " + "/".join(map(str, sorted(slots[deck]))) if deck in slots else deck
         link = "无回放"
         if deck in examples:
             score, replay = examples[deck]
@@ -205,11 +205,13 @@ def _fast_sample(rows, target_games):
     return selected
 
 
-def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
+def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False, candidate=False):
     season = metadata["season"]
-    s1 = load_anchors(S1)
-    config = s1 if season == S1 else load_anchors(S2)
-    gate_entries = {entry["id"]: entry for entry in s1["anchors"]}
+    if candidate and season != S1:
+        raise ValueError("candidate anchors are only available for S1")
+    config = load_anchors(season, candidate=True) if candidate else load_anchors(season)
+    gate_entries = ({entry["id"]: entry for entry in config["anchors"]} if season == S1
+                    else cross_season_anchors(config))
     duel_entries = {} if season == S1 else {entry["id"]: entry for entry in config["anchors"]}
     gates = list(gate_entries)
     if season == S1:
@@ -218,7 +220,7 @@ def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
             rows += s1_schedule(list(load_decks()), gates, metadata["sha256"], salt=config["salt"],
                                 local=True, stage="full")
         if mode == "fast":
-            rows = _fast_sample(rows, 24)
+            rows = s1_fast_sample(rows) if len(gates) == 6 else _fast_sample(rows, 24)
     else:
         # Only calibrated S2 participants act as gatekeepers. The initial S2
         # references supply full-stage duel lineups while the ladder builds up.
@@ -234,13 +236,18 @@ def challenge(files, metadata, *, runtime, workers=2, mode="pr", local=False):
     entries = {**gate_entries, **duel_entries}
     opponents = {key: anchor_opponent(entries[key]) for key in sorted({row["opponent"] for row in rows})}
     ratings = {key: entry["rating"] for key, entry in entries.items()}
-    if season == S2:
-        ratings.update({key: value for key, value in config.get("cross_season_ratings", {}).items()
-                        if key in gate_entries and key != "weak"})
     jobs = match_jobs(rows, (files, {}), opponents, replay_public=True, practice_diagnostics=True,
                       replay_interval=FULL_REPLAY_INTERVAL if mode == "full" else 1)
     receipts = evaluate_many(jobs, runtime=runtime, season=season, local=local, workers=workers)
-    return receipts, report(receipts, ratings, runtime, practice=True)
+    summary = report(receipts, ratings, runtime, practice=True)
+    if candidate and any(value is None for value in ratings.values()):
+        summary += "\n本次使用候选赛程。预估 BT 仅使用已有定标记录的锚点。\n"
+    if season == S1 and mode == "fast":
+        counts = Counter(row["opponent"] for row in rows)
+        summary += (f"\n快速档每位对手 {min(counts.values())}–{max(counts.values())} 局，"
+                    f"合计覆盖 {len({deck for row in rows for deck in row['deck_ids']})} 套牌。"
+                    "单个对阵的样本量有限。\n")
+    return receipts, summary
 
 
 def main(argv=None):
@@ -252,6 +259,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="directory for summary.md and match ledger")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--local", action="store_true", help="run trusted code using the host toolchain")
+    parser.add_argument("--candidate", action="store_true", help="use a pending S1 roster if available, otherwise the official roster")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--fast", action="store_true",
                        help="run stratified 24 S1 or 20 S2 practice games across all anchors")
@@ -263,8 +271,10 @@ def main(argv=None):
         files, metadata = submission_files(args.package, args.author)
         warn_if_participant_paused(args.package, root=ROOT)
         output = args.output or RUNTIME / "challenge" / metadata["season"] / args.package.name / metadata["sha256"]
+        if args.candidate and args.output is None:
+            output /= "candidate"
         receipts, summary = challenge(files, metadata, runtime=output, workers=args.workers,
-                                      mode=mode, local=args.local)
+                                      mode=mode, local=args.local, candidate=args.candidate)
     except (ValueError, OSError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
     atomic(output / "summary.md", summary.encode())
@@ -281,7 +291,8 @@ def main(argv=None):
         args.package,
         f"challenge_{mode}",
         note=f"本地 {mode} 测强（{len(receipts)} 局）",
-        metrics={"mode": mode, "matches": len(receipts), "bt_estimate": bt_estimate, "faults": faults},
+        metrics={"mode": mode, "matches": len(receipts), "bt_estimate": bt_estimate, "faults": faults,
+                 "rating_basis": S1_BASIS if metadata["season"] == S1 else S2_BASIS},
         referee_package_sha256=metadata["sha256"], started_epoch=started_epoch,
         root=ROOT,
     )

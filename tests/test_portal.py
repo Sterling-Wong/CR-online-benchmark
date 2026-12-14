@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from referee import portal, records
+from referee import anchors, portal, rating, records
 from referee.diagnostics import owner_report
 
 
@@ -24,6 +24,36 @@ def match(season):
 
 
 class PortalTests(unittest.TestCase):
+    def test_overall_reanchors_joint_s1_ratings_and_each_bootstrap_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            game = match("s1-preview")
+            version = {**game["spec"]["bots"][0], "season": "s1-preview", "updated_at": 42, "track": "code"}
+            original = {entry["id"]: entry["sha256"] for entry in anchors.s1_legacy_anchors()["anchors"]}
+            rows = []
+            for name, scores in (("strong", (0, 0, 0, 1)), ("weak", (1, 1, 1, 0))):
+                b = {**game["spec"]["bots"][1], "official": name, "sha256": original[name]}
+                for index, score in enumerate(scores):
+                    spec = {**game["spec"], "bots": [game["spec"]["bots"][0], b], "seed": index}
+                    receipt = records.seal(spec, {"status": "completed", "result": {"winner": 1-score, "tick": 42}})
+                    match_id = receipt["match_id"]
+                    records.write(runtime / "matches" / match_id / "receipt.json", receipt)
+                    rows.append({"match_id": match_id, "challenger_seat": 0})
+            first, = portal._season_board(runtime, "s1-preview", [{"version": version, "games": rows}], 20)
+        self.assertLess(first["rating"], 0)
+        self.assertGreater(first["overall_rating"], 0)
+        first_id = portal._fit_id(version)
+        graph = [(first_id, "official:strong", s) for s in (0, 0, 0, 1)]
+        graph += [(first_id, "official:weak", s) for s in (1, 1, 1, 0)]
+        fit = rating.fit_rating(graph, reference="official:strong", bootstrap=20, keep_samples=True)
+        self.assertEqual(first["overall_samples"], [x - y for x, y in
+                         zip(fit[first_id]["samples"], fit["official:weak"]["samples"], strict=True)])
+        second = {**first, "rating": 100., "samples": [100.] * 20, "lineup_label": ""}
+        final, = portal._overall([first], [second])
+        self.assertAlmostEqual(final["rating"], (first["overall_rating"] + 100) / 2)
+        self.assertEqual(final["s1"]["rating"], first["rating"])
+        self.assertIn(f"{first['rating']:+.0f}", portal.markdown({"s1": [first], "s2": [], "overall": [final]}))
+
     def test_public_tracks_keep_cross_matches_and_unclassified_history_separate(self):
         tracks = (
             (("code", "code"), "code"),

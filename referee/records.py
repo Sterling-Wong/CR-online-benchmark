@@ -106,6 +106,12 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON, *, boards=None):
                     **version, "match_id": first["match_id"], "status": "completed", "stage": stage,
                 }
         jobs = list(known.values())
+        ledgers = [runtime]
+        if season == portal.PREVIEW_SEASON and (runtime / "s1-opening").exists():
+            if boards is None:
+                boards = portal.leaderboard(runtime)
+            jobs.extend(row["version"] for row in boards["s1"] if row["version"].get("event_entrant"))
+            ledgers.append(runtime / "s1-opening")
         entries = portal.operations(ROOT / "seasons" / season / "operations.json")
         withdrawn = portal.withdrawn_matches(entries)
         fields = ("match_id", "status", "a", "a_version", "b", "b_version", "deck_a", "deck_b",
@@ -116,9 +122,14 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON, *, boards=None):
         writer.writeheader()
         matches = []
         official_versions = {}
-        for path in sorted((runtime / "matches").glob("*/receipt.json")):
+        for path in sorted(p for ledger in ledgers for p in (ledger / "matches").glob("*/receipt.json")):
+            source = path.parents[2]
             receipt = read_receipt(path)
             spec = receipt["spec"]
+            if source == runtime and "event_plan" in spec.get("competition", {}) and any(
+                    bot.get("event_entrant") for bot in spec["bots"]):
+                # Standalone event ledgers have no approval to publish here.
+                continue
             # An explicitly attributed version in any season can identify legacy bytes.
             for bot in spec["bots"]:
                 if bot.get("official"):
@@ -128,7 +139,7 @@ def publish(runtime, output, season=portal.PREVIEW_SEASON, *, boards=None):
             mid = receipt["match_id"]
             if spec.get("competition", {}).get("phase") in ("pr", "full") and mid not in public_schedule:
                 continue
-            replay = publish_replay(runtime, output, receipt)
+            replay = publish_replay(source, output, receipt)
             match = portal.match_record(receipt, replay)
             match["withdrawn"] = mid in withdrawn
             matches.append(match)

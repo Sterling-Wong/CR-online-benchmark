@@ -22,6 +22,8 @@ OFFICIAL_ALIASES = {
     "weak": ("bots/weak", "weak-duel"),
     "mid": ("bots/mid", "mid-duel"),
     "strong": ("bots/strong", "strong-duel"),
+    "expert": ("bots/expert", None),
+    "master": ("bots/master", None),
     "ppo": ("bots/moonlight_ppo_basic_128", "ppo-duel"),
     "moonlight_ppo_basic_128": ("bots/moonlight_ppo_basic_128", "ppo-duel"),
 }
@@ -213,7 +215,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="challenger bot package directory")
     parser.add_argument("--opponent", nargs="+", default=["mid", "strong", "ppo"],
-                        help="one or more opponents: weak/mid/strong/ppo or a bot package path (e.g. .runtime/scratch/v1)")
+                        help="one or more opponents: weak/mid/strong/expert/master/ppo or a bot package path")
     parser.add_argument("--pairs", type=int, default=4,
                         help="symmetric seat-swapped pairs per opponent (default: 4 pairs = 8 games/opponent)")
     parser.add_argument("--decks", nargs="+", help="S1 preset IDs (e.g. p01 p07) or S2 lineup slots (0..4)")
@@ -245,10 +247,14 @@ def main(argv=None):
     except (ValueError, OSError) as error:
         parser.exit(1, f"{error}\n")
 
-    tag_src = json.dumps([args.package.name, [o[0] for o in opponents], args.pairs, args.decks,
-                          args.mirror, args.seed_start], ensure_ascii=False)
-    tag = hashlib.sha256(tag_src.encode()).hexdigest()[:10]
-    output = args.output or (RUNTIME / "arena" / season / args.package.name / tag)
+    output = args.output
+    if output is None:
+        versions = [(label, inspect(entry[0], allow_legacy=True)["sha256"])
+                    for label, entry in [(args.package.name, player), *opponents]]
+        tag_src = json.dumps([versions, args.pairs, args.decks, args.mirror, args.seed_start,
+                              args.local, args.no_replay], ensure_ascii=False)
+        tag = hashlib.sha256(tag_src.encode()).hexdigest()[:16]
+        output = RUNTIME / "arena" / season / args.package.name / tag
     try:
         receipts = evaluate_many(jobs, runtime=output, season=season, local=args.local, workers=args.workers)
     except (ValueError, OSError, RuntimeError) as error:

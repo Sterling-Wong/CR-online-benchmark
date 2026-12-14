@@ -1,0 +1,14 @@
+{
+  "name": "S1 rehearsal cycle",
+  "track": "code",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "CR Online Benchmark S1 event test fixtures",
+  "license": "Apache-2.0",
+  "weights_source": null,
+  "written_by": "human+ai",
+  "model": "Codex",
+  "tool": "Codex",
+  "based_on": "S1 public C++ SDK",
+  "description": "Cycles hand slots and alternates deployment lanes."
+}
