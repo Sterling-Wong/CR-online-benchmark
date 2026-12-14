@@ -133,16 +133,25 @@ def run(plan, runtime, *, workers=2, shard="0/1", local=False):
 
 def _render(plan, matrix, links):
     title = escape(f"{portal.SEASONS[plan['season']]} · {plan['event']} 循环决赛")
+    style = (
+        ":root{color-scheme:dark;font:15px/1.6 'Noto Sans SC',system-ui,sans-serif;color:#f3f7ff;background:#091326;font-variant-numeric:tabular-nums}"
+        "body{margin:0;padding:28px 16px;background:radial-gradient(ellipse 80% 50% at 50% -10%,rgba(39,106,228,.28),transparent 65%),#091326}"
+        ".wrap{max-width:1160px;margin:auto;padding:26px;border-radius:20px;border:1px solid #2a477c;background:linear-gradient(180deg,#16294e,#112140);box-shadow:0 12px 32px rgba(3,9,24,.5)}"
+        "h1{margin:12px 0 8px;color:#fff2a6;text-shadow:0 3px 0 #071329}h2{margin:24px 0 10px;color:#fff}"
+        "p{color:#84a2d0}.table{overflow:auto;border-radius:12px;border:1px solid #2a477c;background:#0d1931}"
+        "table{width:100%;border-spacing:0;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid rgba(42,71,124,.55);white-space:nowrap}"
+        "thead th{background:#182e59;color:#84a2d0;font-size:12px}a{color:#80c2ff;text-decoration:none;font-weight:700}a:hover{color:#fff2a6}"
+        "ul{list-style:none;padding:0;display:grid;gap:8px}li{padding:10px 14px;border-radius:10px;background:#0d1931;border:1px solid #2a477c}"
+    )
     document = ['<!doctype html><html lang="zh-CN"><meta charset="utf-8">', f"<title>{title}</title>",
                 '<meta name="viewport" content="width=device-width, initial-scale=1">',
-                '<style>body{font:16px/1.6 system-ui;max-width:75rem;margin:2rem auto;padding:0 1rem}'
-                'div{overflow:auto}td,th{padding:.4rem .65rem}a{color:#075e68}</style>', f"<h1>{title}</h1>"]
+                f"<style>{style}</style><main class=\"wrap\"><a href=\"../../index.html\">← 返回决赛列表</a><h1>🏆 {title}</h1>"]
     if plan["status"] == "skipped":
-        document.append(f"<p>赛事未排期。{escape(plan['reason'])}。</p>")
+        document.append(f"<p>赛事未排期。{escape(plan['reason'])}。</p></main>")
         return "\n".join(document) + "\n"
     names = [escape(bot["name"]) for bot in plan["roster"]]
     document.append("<p>每格按行选手视角显示胜／负／平。</p>")
-    document.append("<div><table><thead><tr><th>选手</th>" + "".join(f"<th>{name}</th>" for name in names) +
+    document.append('<div class="table"><table><thead><tr><th>选手</th>' + "".join(f"<th>{name}</th>" for name in names) +
                     "</tr></thead><tbody>")
     for i, row in enumerate(matrix):
         document.append(f"<tr><th>{names[i]}</th>")
@@ -151,9 +160,9 @@ def _render(plan, matrix, links):
         document.append("</tr>")
     document.append("</tbody></table></div><h2>精选回放</h2><ul>")
     for a, b, href, mid in links:
-        document.append(f'<li><a href="{href}">{names[a]} 对 {names[b]}</a> · '
+        document.append(f'<li><a href="{href}">▶ {names[a]} 对 {names[b]}</a> · '
                         f'<a href="receipts/{mid}.json">{mid[:12]}</a></li>')
-    return "\n".join(document + ["</ul>"]) + "\n"
+    return "\n".join(document + ["</ul></main>"]) + "\n"
 
 
 def publish(plan, runtime, output):
