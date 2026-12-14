@@ -32,8 +32,14 @@ case "$1" in
       prior="$stage/restore-$run"
       mkdir -p "$prior"
       if ! gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "$prior"; then
-        gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job_id/logs" |
-          python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz"
+        PYTHONPATH=.github/scripts python3 - "$GITHUB_REPOSITORY" "$job_id" "$prior/job.log" <<'PY'
+from pathlib import Path
+import sys
+from s1_actions import download_job_log
+
+download_job_log(sys.argv[1], sys.argv[2], Path(sys.argv[3]))
+PY
+        python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz" < "$prior/job.log"
       fi
       python3.12 -c 'import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")' "$prior/evidence.tar.gz" "$prior"
       if [[ -e "$prior/plan.json" ]]; then
