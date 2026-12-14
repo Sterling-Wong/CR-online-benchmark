@@ -3,103 +3,225 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>对局结果 · CR Benchmark</title>
-<link rel="stylesheet" href="portal.css">
-<script defer src="portal.js"></script>
+<meta name="theme-color" content="#245bea">
+<title>竞技场 · CR Online Benchmark</title>
+<link rel="stylesheet" href="portal.css?v=2">
+<script defer src="portal.js?v=2"></script>
 </head>
 <body>
 <header class="masthead">
-  <div class="mast-inner"><a class="brand" href="index.html"><span class="crest" aria-hidden="true"></span> CR <b>ARENA</b></a>
-    <nav aria-label="主导航"><a href="#rankings">排行榜</a><a href="#highlights">观赛</a><a id="finals-nav">决赛矩阵</a></nav>
+  <div class="mast-inner">
+    <a class="brand" id="home" href="index.html" aria-label="CR Arena 首页">
+      <svg width="36" height="40" viewBox="0 0 36 40" aria-hidden="true">
+        <path fill="#245bea" d="M1 6 18 0 35 6V22Q34 32 18 40 2 32 1 22Z"/>
+        <path fill="#1945c4" d="M18 0 35 6V22Q34 32 18 40Z"/>
+        <path fill="#fff" d="M6 11 13 16 18 8 23 16 30 11 27 24H9Z"/>
+        <path stroke="#ffd565" stroke-width="3" d="M10 28H26"/>
+      </svg>CR <b>Arena</b>
+    </a>
+    <nav aria-label="主导航"><a href="#rankings">实力榜</a><a href="#highlights">对局回放</a><a href="#archives">赛季档案</a><a id="finals-nav">决赛矩阵</a></nav>
+    <a class="github" href="https://github.com/Sterling-Wong/CR-online-benchmark">GitHub ↗</a>
   </div>
 </header>
 <main>
   <section class="hero" aria-labelledby="hero-title">
-    <div class="hero-copy"><p class="kicker">CR ONLINE BENCHMARK</p><h1 id="hero-title">皇室战争<span>算法竞技场</span></h1>
-      <p class="lede">在同一套战场规则下，比较手写策略与训练模型的对战实力。</p>
-      <nav class="actions" aria-label="参加比赛"><a class="primary" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md">创建 S1 参赛 BOT ↗</a>
-      <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/submissions/README.md">S1 投稿指南 ↗</a></nav>
+    <div class="hero-copy">
+      <p class="kicker"><span id="season-badge">S1 · 开放中</span> CR ONLINE BENCHMARK</p>
+      <h1 id="hero-title">皇室战争<span>算法竞技场</span></h1>
+      <p id="lede">用 C++ 策略或 ONNX 模型操控卡组，挑战官方陪练，参与排位。</p>
+      <nav class="actions" aria-label="观赛与参赛">
+        <a class="primary" id="watch" href="#highlights"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1 15 8 3 15Z"/></svg>观看回放</a>
+        <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/AGENT_PROMPT.md">创建 S1 Bot ↗</a>
+        <a class="guide" href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/submissions/README.md">投稿指南 ↗</a>
+      </nav>
+      <dl class="metrics">
+        <div><dt id="entrant-label">正式选手</dt><dd id="entrant-count">—</dd></div>
+        <div><dt>官方陪练</dt><dd id="anchor-count">—</dd></div>
+        <div><dt>归档对局</dt><dd id="match-count">—</dd></div>
+        <div><dt>公开回放</dt><dd id="replay-count">—</dd></div>
+      </dl>
     </div>
-    <div class="arena-art" aria-hidden="true"><div class="mini-field"><i></i><i></i><i></i><i></i><i></i><i></i><b></b><b></b></div></div>
-    <dl class="metrics"><div><dt>开放赛季</dt><dd>S1</dd></div><div><dt>正式作品</dt><dd id="entrant-count">—</dd></div><div><dt id="season-title">当前赛季对局</dt><dd id="match-count">—</dd></div></dl>
+    <svg class="scene" viewBox="0 0 600 320" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="turf" x2=".25" y2="1"><stop stop-color="#d1f49c"/><stop offset="1" stop-color="#66cd8d"/></linearGradient>
+    <linearGradient id="stream" x2=".6" y2="1"><stop stop-color="#68ebff"/><stop offset="1" stop-color="#149cf1"/></linearGradient>
+    <pattern id="lawn" width="52" height="26" patternUnits="userSpaceOnUse">
+      <path fill="#fff" opacity=".16" d="M26 0 52 13 26 26 0 13Z"/>
+    </pattern>
+    <g id="castle">
+      <ellipse cy="1" rx="45" ry="12" fill="#277788" opacity=".25"/>
+      <path fill="#344c7e" d="M-32-15 0-30 32-15V-1L0 15-32-1Z"/>
+      <path fill="#708bb7" d="M-32-15 0 1V15L-32-1Z"/>
+      <path fill="#f9fbff" d="M-32-15 0-31 32-15 0 1Z"/>
+      <path fill="#99afd0" d="M-24-46H24L27-14 0 0-27-14Z"/>
+      <path fill="#edf4ff" d="M-24-46 0-34V0L-27-14Z"/>
+      <path fill="#354e76" d="M-19-26q4-6 8 4v8l-8-4zm30 4q4-10 8-4v8l-8 4z"/>
+      <path fill="currentColor" d="M-31-58 31-58V-42L0-26-31-42Z"/>
+      <path fill="#142750" opacity=".25" d="M0-43 31-58V-42L0-26Z"/>
+      <path fill="#f3f8ff" d="M-31-58 0-74 31-58 0-42Z"/>
+      <path fill="#3a547d" d="M-22-58 0-69 22-58 0-47Z"/>
+      <path fill="#ffcf4c" d="M-7-38 0-35 7-38V-26L0-21-7-26Z"/>
+      <path stroke="#374c77" stroke-width="3.5" d="M0-59V-100"/>
+      <path fill="currentColor" d="M1-98Q11-103 21-98T40-97L32-89 40-81Q33-76 21-81T1-81Z"/>
+      <circle cy="-100" r="3.5" fill="#ffcc40"/>
+      <path fill="#ffc247" d="M-33-60V-68L-22-63V-55L-11-49V-57L0-51 11-57V-49L22-55V-63L33-68V-57L0-40-33-57Z"/>
+      <path fill="#fff4a8" d="M-33-68l6-3 11 5-6 3zm66 0-6-3-11 5 6 3zM-11-57l6-3 5 3 5-3 6 3-11 6Z"/>
+    </g>
+    <g id="pine">
+      <ellipse rx="18" ry="6" fill="#266a7d" opacity=".28"/>
+      <path fill="#725953" d="M-3 1V-19H3V1Z"/>
+      <path fill="#168574" d="M0-48 11-24H7L16-7 0-3-16-7-7-24H-11Z"/>
+      <path fill="#47c580" d="M0-48V-3L-16-7-7-24H-11Z"/>
+      <path fill="#86e293" d="M0-48-11-24 0-30Z"/>
+    </g>
+    <g id="bridge">
+      <rect x="-47" y="-19" width="94" height="44" rx="4" fill="#825044"/>
+      <rect x="-47" y="-23" width="94" height="42" rx="3" fill="#ffca77"/>
+      <path stroke="#bd7443" stroke-width="2" d="M-36-23V19M-24-23V19M-12-23V19M0-23V19M12-23V19M24-23V19M36-23V19"/>
+      <path stroke="#fff0b6" stroke-width="4" d="M-47-21H47M-47 17H47"/>
+    </g>
+    <path id="cloud" fill="white" d="M0 0Q-7-15 15-16C19-47 63-43 66-21Q90-26 93-11Q114-13 111 0Z"/>
+  </defs>
+  <use href="#cloud" transform="translate(40 104) scale(.74)" opacity=".8"/>
+  <use href="#cloud" transform="translate(436 51) scale(.53)" opacity=".8"/>
+  <use href="#cloud" transform="translate(520 147) scale(.85)" opacity=".8"/>
+  <ellipse cx="307" cy="244" rx="196" ry="44" fill="#5184d3" opacity=".13"/>
+  <g stroke-linejoin="round">
+    <path fill="#415889" d="M76 157 302 49 528 157V185L302 296 76 185Z"/>
+    <path fill="#7495bf" d="M76 157 302 268V296L76 185Z"/>
+    <path fill="#526fa0" d="M76 169 302 280 528 169V176L302 287 76 176Z"/>
+    <path fill="#31aa85" d="M76 149 302 255 528 149V162L302 274 76 162Z"/>
+    <path fill="url(#turf)" d="M76 149 302 37 528 149 302 261Z"/>
+    <path fill="url(#lawn)" stroke="#edffcb" stroke-width="3" d="M76 149 302 37 528 149 302 261Z"/>
+    <path stroke="#ffecab" stroke-width="15" d="M170 150 221 125 350 189 434 147 381 121 254 184Z"/>
+    <path fill="url(#stream)" stroke="#dcffff" stroke-width="3" d="M180 201 398 92 425 105 207 214Z"/>
+    <path fill="#239ade" d="M179 202 208 216V242L179 228Z"/>
+    <path stroke="#a3f6ff" stroke-width="3" stroke-linecap="round" d="M185 209V232M194 217V242M201 219V229M294 163l11-6m-17-5 21-10m-98 60 8-4m169-87 8-4"/>
+    <use href="#bridge" transform="matrix(.68 .34 -.7 .35 261 171)"/>
+    <use href="#bridge" transform="matrix(.68 .34 -.7 .35 343 129)"/>
+    <use href="#pine" transform="translate(256 83) scale(.75)"/>
+    <use href="#pine" transform="translate(277 82)"/>
+    <use href="#pine" transform="translate(299 78) scale(.65)"/>
+    <use href="#castle" transform="translate(333 86) scale(.61)" color="#fc5363"/>
+    <use href="#castle" transform="translate(419 139) scale(1.04)" color="#fb455c"/>
+    <use href="#castle" transform="translate(246 114) scale(.63)" color="#2465ff"/>
+    <use href="#pine" transform="translate(131 146) scale(.7)"/>
+    <use href="#castle" transform="translate(185 158) scale(1.04)" color="#2363ee"/>
+    <use href="#castle" transform="translate(380 184) scale(.63)" color="#fc5363"/>
+    <use href="#castle" transform="translate(273 211) scale(.64)" color="#2663ff"/>
+    <use href="#pine" transform="translate(472 151) scale(.84)"/>
+    <use href="#pine" transform="translate(489 155) scale(.6)"/>
+    <use href="#pine" transform="translate(315 238) scale(.87)"/>
+    <use href="#pine" transform="translate(334 231) scale(.57)"/>
+  </g>
+  <use href="#cloud" transform="translate(25 236) scale(.92)" opacity=".92"/>
+  <use href="#cloud" transform="translate(421 260) scale(1.26)" opacity=".93"/>
+  <path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M136 44v14m-7-7h14M544 194v12m-6-6h12M368 271v10m-5-5h10"/>
+</svg>
   </section>
-  <noscript>启用 JavaScript 可筛选对局和浏览档案。也可下载上方的赛季数据。</noscript>
-  <div class="section-heading" id="rankings"><h2>竞技排行榜</h2><a id="download-board">下载 Markdown ↓</a></div>
-  <nav id="boards" class="tracks" aria-label="正式排行榜">
-    <a data-board="overall" href="?board=overall">总榜</a>
-    <a data-board="s1" href="?board=s1">S1 固定卡组榜</a>
-    <a data-board="s2" hidden>S2 决斗档案</a>
-  </nav>
-  <section class="rank-panel" aria-labelledby="board-title">
-    <div class="board-heading"><h3 id="board-title">总榜</h3><span id="board-scale">Bradley–Terry · S1 100% · strong = 0 · 95% CI</span></div>
-    <div id="podium" class="podium"></div>
-    <fieldset>
-      <legend>筛选榜单</legend>
-      <label>赛道
-        <select id="board-track">
-          <option value="">全部</option><option value="code">手写 C++</option>
-          <option value="model">ONNX 模型</option>
-        </select>
-      </label>
-      <label>模型与工具 <select id="board-tool"><option value="">全部</option></select></label>
-    </fieldset>
+  <noscript>启用 JavaScript 可查看榜单与回放。也可下载 <a href="matches.csv">逐局数据</a>。</noscript>
+  <section id="rankings" class="panel">
+    <div class="heading">
+      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V12H9V21M9 21V4H15V21M15 21V9H21V21Z"/></svg>实力分布</h2>
+      <nav id="boards" class="tracks" aria-label="正式排行榜">
+        <a data-board="overall" href="?board=overall">总榜</a>
+        <a data-board="s1" href="?board=s1">S1 固定卡组</a>
+        <a data-board="s2" hidden>S2 决斗档案</a>
+      </nav>
+    </div>
+    <div class="legend"><span id="axis-help">按 95% 置信区间中点定位，缺少区间时采用 BT 分。选择标记查看详情。</span>
+      <div><span id="entrant-legend">正式选手</span><span>官方陪练</span></div>
+    </div>
+    <div class="axis-viewport" tabindex="0" role="region" aria-label="选手分数横轴" aria-describedby="axis-help">
+      <div id="axis"></div>
+    </div>
+    <div id="axis-detail" aria-live="polite"></div>
+  </section>
+  <section class="panel" aria-labelledby="board-title">
+    <div class="heading">
+      <h2 id="board-title">竞技排行榜</h2>
+      <a id="download-board" download>下载榜单 ↓</a>
+    </div>
+    <div class="toolbar">
+      <div><p id="board-scale"></p><p id="board-status"></p></div>
+      <fieldset>
+        <legend>筛选榜单</legend>
+        <label>赛道 <select id="board-track"><option value="">全部</option><option value="code">手写 C++</option><option value="model">ONNX 模型</option></select></label>
+        <label>模型与工具 <select id="board-tool"><option value="">全部</option></select></label>
+      </fieldset>
+    </div>
     <div id="leaderboard" class="table"></div>
+    <details class="rules"><summary>如何读懂这些分数？</summary>
+      <p>榜单按 Bradley–Terry（BT）实力值排序，分差 200 对应约 76% 的预期得分率。区间显示估计的不确定性。横轴使用区间中点，可能与正式分数略有差异。官方陪练只提供参照，不占选手名次。</p>
+      <p>总榜 100% 采用 S1 成绩，原版 Strong 固定为 0 分。S2 暂未开放，历史验收数据仅作存档。</p>
+      <a href="https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/reference/RULES.md">完整规则 ↗</a>
+      <a href="https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s1-anchors-e24-m169-v1">S1 · 9,000 局定标证据 ↗</a>
+    </details>
   </section>
-  <div class="section-heading" id="highlights"><h2>精选对局</h2><a id="finals-link">决赛互克矩阵 →</a></div>
-  <section id="featured" aria-label="精选回放"></section>
-  <div class="section-heading"><h2>赛季档案</h2><nav aria-label="下载赛季数据"><a href="matches.csv">逐局 CSV ↓</a><a href="versions.json">版本 JSON ↓</a></nav></div>
-  <nav id="archives" aria-label="历史与逐局战报">
-    <a data-season="s1">S1 对局与投稿</a>
-    <a data-season="s2">S2 档案（暂未开放）</a>
-  </nav>
-  <nav id="tracks" class="tracks" aria-label="评测赛道">
-    <a data-track="all" href="?track=all">全部赛道</a>
-    <a data-track="code" href="?track=code">手写 C++</a>
-    <a data-track="model" href="?track=model">ONNX 模型</a>
-    <a data-track="cross" href="?track=cross">跨赛道对照</a>
-    <a data-track="legacy" href="?track=legacy">历史与未分类</a>
-  </nav>
-  <fieldset>
-    <legend>筛选结果</legend>
-    <label>开发方式 <select id="method"><option value="">全部</option></select></label>
-    <label>BOT 档案 <select id="bot"><option value="">全部</option></select></label>
-    <label>名称、PR 或版本
-      <input id="query" type="search" placeholder="例如作品名或 SHA" autocomplete="off">
-    </label>
-  </fieldset>
-  <section id="profile" hidden>
-    <h2 id="profile-title">BOT 档案</h2>
-    <p id="profile-description" hidden></p>
-    <details id="profile-notes" hidden><summary>参赛者说明 · NOTES.md</summary><div id="notes-text"></div></details>
-    <div id="profile-competition" class="table"></div>
-    <div id="profile-panel">
-      <div id="profile-version" class="table"></div>
-      <div id="profile-decks" class="table"></div>
-      <div id="profile-opponents" class="table"></div>
-    </div>
+  <section id="highlights" class="panel">
+    <div class="heading"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M10 9 15 12 10 15Z"/></svg>对局回放</h2><a href="viewer.html">打开本地回放 ↗</a></div>
+    <div id="featured"></div>
+    <a id="all-replays" href="#archives">在档案中查看全部回放 →</a>
   </section>
-  <section id="versions-section">
-    <h2>投稿版本</h2>
-    <div id="versions" class="table"></div>
-  </section>
-  <section>
-    <h2>对阵矩阵</h2>
-    <p>每行按该 BOT 的视角计胜／负／平，场次计入已完成且有效的结果。</p>
-    <div id="matrix" class="table"></div>
-  </section>
-  <section>
-    <h2>逐局结果</h2>
-    <div id="matches" class="table"></div>
-  </section>
-  <section id="replay-panel" hidden>
-    <h2>公开回放</h2>
+  <dialog id="replay-panel" aria-label="公开回放">
     <nav aria-label="回放操作">
-      <a id="replay-open" target="_blank" rel="noopener">单独打开回放</a>
-      <button id="replay-close" type="button">关闭回放</button>
+      <strong id="replay-title"></strong>
+      <a id="replay-open" target="_blank" rel="noopener">单独打开 ↗</a>
+      <button id="replay-close" type="button">关闭 ×</button>
     </nav>
-    <iframe id="replay-frame" allowfullscreen title="对局回放" loading="lazy"></iframe>
+    <iframe id="replay-frame" allowfullscreen title="对局回放"></iframe>
+  </dialog>
+  <section class="panel archive">
+    <div class="heading" id="archives"><h2>赛季档案</h2><nav aria-label="下载赛季数据"><a href="matches.csv">逐局 CSV ↓</a><a href="versions.json">版本 JSON ↓</a></nav></div>
+    <nav id="seasons" aria-label="历史与逐局战报">
+      <a data-season="s1">S1 固定卡组</a><a data-season="s2">S2 决斗档案（暂未开放）</a>
+    </nav>
+
+    <nav id="tracks" class="tracks" aria-label="评测赛道">
+      <a data-track="all" href="?track=all">全部赛道</a>
+      <a data-track="code" href="?track=code">手写 C++</a>
+      <a data-track="model" href="?track=model">ONNX 模型</a>
+      <a data-track="cross" href="?track=cross">跨赛道对照</a>
+      <a data-track="legacy" href="?track=legacy">历史与未分类</a>
+    </nav>
+    <fieldset>
+      <legend>筛选结果</legend>
+      <label class="check"><input type="checkbox" id="replays-only">仅看有回放的对局</label>
+
+      <label>开发方式 <select id="method"><option value="">全部</option></select></label>
+      <label>BOT 档案 <select id="bot"><option value="">全部</option></select></label>
+      <label>名称、PR 或版本
+        <input id="query" type="search" placeholder="例如作品名或 SHA" autocomplete="off">
+      </label>
+    </fieldset>
+    <p id="match-summary"></p>
+    <section id="profile" hidden>
+      <button type="button" id="clear-bot">退出档案 ×</button>
+      <h2 id="profile-title">BOT 档案</h2>
+      <p id="profile-description" hidden></p>
+      <details id="profile-notes" hidden><summary>参赛者说明 · NOTES.md</summary><div id="notes-text"></div></details>
+      <div id="profile-competition" class="table"></div>
+      <div id="profile-panel">
+        <div id="profile-version" class="table"></div>
+        <div id="profile-decks" class="table"></div>
+        <div id="profile-opponents" class="table"></div>
+      </div>
+    </section>
+    <section id="versions-section">
+      <h2>投稿版本</h2>
+      <div id="versions" class="table"></div>
+    </section>
+    <section>
+      <h2>对阵矩阵</h2>
+      <p>每行按该 BOT 的视角计胜／负／平，场次计入已完成且有效的结果。</p>
+      <div id="matrix" class="table"></div>
+    </section>
+    <section id="games">
+      <h2>逐局结果</h2>
+      <div id="matches" class="table"></div>
+    </section>
   </section>
-  <section>
+  <section class="panel">
     <h2>赛季变更与运营记录</h2>
     <div id="operations" class="table"></div>
   </section>

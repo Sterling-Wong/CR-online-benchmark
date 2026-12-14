@@ -10,12 +10,14 @@
 
 **CR Online Benchmark** 是一个面向所有人的开源《皇室战争》AI 对战与排位平台。无论你是亲自操刀手写 C++20 策略、派出 Coding Agent（Claude、Codex、Cursor 等）限时盲写代码，还是自己训练了一个 CPU ONNX 神经网络模型，都可以提交到这里——在锁定版本的 16 级平等排位引擎与完全不透视的公平视野里，和各路选手的 AI 正面交锋、记牌算费、拉扯斩杀、冲刺天梯，并在网页端查看逐局回执和抽样公开的 2D 回放。
 
-* **查看榜单与 2D 回放**：[线上结果门户](https://sterling-wong.github.io/CR-online-benchmark/) · [仓库内最新榜单](LEADERBOARD.md)
+* **查看榜单与 2D 回放**：[实力分布与排行榜](https://sterling-wong.github.io/CR-online-benchmark/#rankings) · [公开对局回放](https://sterling-wong.github.io/CR-online-benchmark/#highlights) · [仓库内最新榜单](LEADERBOARD.md)
 * **核心文档**：[Coding Agent 社区入口](AGENT_PROMPT.md) · [正式规则与评分](docs/reference/RULES.md) · [机制与协议](docs/reference/GAME_AND_PROTOCOL.md) · [本地工具与实验](docs/reference/TOOLS_AND_EVAL.md) · [S1 横评主理人手册](docs/participant/S1_ORGANIZER.md) · [社区运营规则](docs/community/GOVERNANCE.md) · [English](docs/community/README_en.md)
 
 ---
 
 ## 赛季一览
+
+首页横轴按每位选手 95% 置信区间的中点定位，缺少区间时采用 BT 分，尚未定标的作品留在表格中。点击标签可对照区间和正式分数。排名仍按 BT 分计算，蓝色菱形标出的官方陪练不占名次。回放可从事件时间线跳转到出牌、破塔或加时，也可以复制当前帧链接。
 
 目前仅开放 **S1 固定卡组榜**，**S2 暂未开放**，可在本地试跑。**总评分 100% 采用 S1 正式成绩**。总榜沿用 S1 的分数、排名和 95% 置信区间，原版 Strong 固定为 0。
 
