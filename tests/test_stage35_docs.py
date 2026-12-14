@@ -35,7 +35,7 @@ class ContestantGuideTests(unittest.TestCase):
         for target in ("seasons/s1-preview/CARDS.md", "seasons/s2-deckbuild/README.md",
                        "workspace/cpp/cr_arena.hpp", "workspace/templates/onnx/train_example.py"):
             self.assertIn(f"({target})", router)
-        self.assertIn("全部开放", router)
+        self.assertIn("S2 暂未开放", router)
         for season in ("s1", "s2"):
             self.assertTrue((ROOT / "submissions" / season).is_dir())
         self.assertFalse((ROOT / "workspace/templates/rule").exists())

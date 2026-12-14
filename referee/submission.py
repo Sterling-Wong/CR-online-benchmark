@@ -6,7 +6,7 @@ import time
 
 from . import packages
 from .compiler import COMPILER_TAG
-from .deckbuild import S1, S2
+from .deckbuild import S1, S2, require_open_season
 from .evaluate import evaluate
 from .runner import official_image
 from .records import ROOT, RUNTIME, lock, publish, write
@@ -54,6 +54,7 @@ def evaluate_pr(base, head, author, pr, *, runtime=RUNTIME, public=None, image=N
             if rejected:
                 update("failed", reason="preflight_failed")
                 return None
+            require_open_season(identity["season"])
             update("queued")
             update("checking")
             files, version = packages.read_submission(identity)

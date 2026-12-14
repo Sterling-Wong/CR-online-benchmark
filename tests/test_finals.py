@@ -20,6 +20,13 @@ def standings(size):
 
 
 class FinalsTests(unittest.TestCase):
+    def test_closed_season_cannot_start_or_resume_finals(self):
+        with self.assertRaisesRegex(ValueError, "S2 暂未开放"):
+            finals.make_plan(Path(), S2, "closed")
+        with self.assertRaisesRegex(ValueError, "S2 暂未开放"):
+            finals.run({"season": S2, "status": "scheduled"}, Path())
+
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
     def test_frozen_top_cutoff_and_complete_duel_schedule(self):
         with patch("referee.portal.leaderboard", return_value={"s1": standings(10), "s2": standings(14)}):
             s1 = finals.make_plan(Path(), S1, "2026-12")
@@ -42,6 +49,7 @@ class FinalsTests(unittest.TestCase):
                 self.assertEqual(first["deck_ids"], list(reversed(second["deck_ids"])))
                 self.assertEqual(first["players"], list(reversed(second["players"])))
 
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
     def test_short_roster_skips_and_completed_subset_renders_matrix(self):
         with TemporaryDirectory() as folder, patch(
             "referee.portal.leaderboard", return_value={"s1": standings(7), "s2": standings(12)}

@@ -226,7 +226,8 @@ class RankedPipelineTests(unittest.TestCase):
             self.assertEqual((self.ledger / "matches" / match_id / history.RECEIPT).read_bytes(), blob)
         return previews[0]
 
-    def test_fork_pr_shards_reuse_and_three_rankings(self):
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
+    def test_fork_pr_shards_reuse_and_s1_only_overall(self):
         archive = self.run_pr_stages(1, S1, 144, 600)
         self.run_pr_stages(2, S2, 120, 300)
 
@@ -240,8 +241,8 @@ class RankedPipelineTests(unittest.TestCase):
         self.assertEqual(first["rank"], 1)
         self.assertEqual(second["rank"], 1)
         self.assertEqual(overall["rank"], 1)
-        self.assertEqual(overall["rating"], (first["overall_rating"] + second["rating"]) / 2)
-        for board, games in ((first, 600), (second, 300), (overall, 900)):
+        self.assertEqual(overall, first)
+        for board, games in ((first, 600), (second, 300), (overall, 600)):
             self.assertEqual(board["wins"] + board["losses"] + board["draws"], games)
         self.assertEqual(len(second["lineup"]), 5)
         self.assertEqual(len(second["archetypes"]), 24)

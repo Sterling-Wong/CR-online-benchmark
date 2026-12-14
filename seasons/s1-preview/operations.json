@@ -19,5 +19,12 @@
     "kind": "referee_change",
     "summary": "S1 正式启用 Expert E24 与 Master M169。六位陪练完成 9,000 局联合定标，Strong 固定为 0。Strong 对 Expert 的一组换边对局因引擎异常改用种子 46848。",
     "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s1-anchors-e24-m169-v1"
+  },
+  {
+    "id": "s1-only-overall-20261214",
+    "date": "2026-12-14",
+    "kind": "referee_change",
+    "summary": "总榜 100% 采用 S1 正式成绩，原版 Strong 为 0 分。S2 暂未开放，历史验收对局仅作存档。",
+    "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/reference/RULES.md"
   }
 ]

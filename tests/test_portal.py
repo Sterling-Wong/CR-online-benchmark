@@ -24,7 +24,7 @@ def match(season):
 
 
 class PortalTests(unittest.TestCase):
-    def test_overall_reanchors_joint_s1_ratings_and_each_bootstrap_sample(self):
+    def test_overall_is_s1_without_a_second_season_or_weak_reanchoring(self):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = Path(tmp)
             game = match("s1-preview")
@@ -39,20 +39,27 @@ class PortalTests(unittest.TestCase):
                     match_id = receipt["match_id"]
                     records.write(runtime / "matches" / match_id / "receipt.json", receipt)
                     rows.append({"match_id": match_id, "challenger_seat": 0})
-            first, = portal._season_board(runtime, "s1-preview", [{"version": version, "games": rows}], 20)
+            with patch("referee.history.series_for", return_value=[{"version": version, "games": rows}]):
+                boards = portal.leaderboard(runtime, bootstrap=20)
+        first, = boards["s1"]
         self.assertLess(first["rating"], 0)
-        self.assertGreater(first["overall_rating"], 0)
+        self.assertEqual(boards["overall"], [first])
+        self.assertEqual(first["rank"], 1)
         first_id = portal._fit_id(version)
         graph = [(first_id, "official:strong", s) for s in (0, 0, 0, 1)]
         graph += [(first_id, "official:weak", s) for s in (1, 1, 1, 0)]
-        fit = rating.fit_rating(graph, reference="official:strong", bootstrap=20, keep_samples=True)
-        self.assertEqual(first["overall_samples"], [x - y for x, y in
-                         zip(fit[first_id]["samples"], fit["official:weak"]["samples"], strict=True)])
-        second = {**first, "rating": 100., "samples": [100.] * 20, "lineup_label": ""}
-        final, = portal._overall([first], [second])
-        self.assertAlmostEqual(final["rating"], (first["overall_rating"] + 100) / 2)
-        self.assertEqual(final["s1"]["rating"], first["rating"])
-        self.assertIn(f"{first['rating']:+.0f}", portal.markdown({"s1": [first], "s2": [], "overall": [final]}))
+        fit = rating.fit_rating(graph, reference="official:strong", bootstrap=20)
+        for key in ("rating", "low", "high"):
+            self.assertEqual(first[key], fit[first_id][key])
+        self.assertIn(f"{first['rating']:+.0f}", portal.markdown(boards))
+
+    def test_s2_only_history_cannot_supply_overall_scores(self):
+        historical = [{"rating": 900, "rank": 1}]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(portal, "_season_board", side_effect=[[], historical]):
+            boards = portal.leaderboard(Path(tmp))
+        self.assertEqual(boards, {"s1": [], "s2": historical, "overall": []})
+        self.assertIn("100%", portal.markdown(boards))
+        self.assertIn("S2 暂未开放", portal.markdown(boards))
 
     def test_public_tracks_keep_cross_matches_and_unclassified_history_separate(self):
         tracks = (

@@ -11,7 +11,7 @@ import subprocess
 from . import history, packages, portal, schedule
 from .battle import decision_percentiles
 from .anchors import S1_BASIS, S2_BASIS, anchor_opponent, cross_season_anchors, load_anchors
-from .deckbuild import S1, S2, submitted_lineup
+from .deckbuild import S1, S2, require_open_season, submitted_lineup
 from .diagnostics import owner_report, public_log_tail
 from .evaluate import evaluate_many
 from .rating import fixed_rating, seat_score
@@ -58,6 +58,7 @@ def plan(base, head, login, pr, stage, timestamp, runtime=RUNTIME, merged_commit
         if original is None:
             raise ValueError("Complete the approved preview before ranking the merged head")
         approved = original["version"]
+        require_open_season(approved["season"])
         identity = {**_origin(approved), "season": approved["season"]}
         if identity["author"] != login or identity["commit"] != head:
             raise ValueError("archived PR identity differs from merge event")
@@ -209,6 +210,7 @@ def shard_indices(shard, count):
 def evaluate_shard(document, shard, workers, runtime=RUNTIME):
     version = document["version"]
     season = version["season"]
+    require_open_season(season)
     files, actual = packages.read_submission({**_origin(version), "season": season})
     if actual["sha256"] != version["sha256"]:
         raise ValueError("candidate differs from plan")

@@ -9,7 +9,7 @@ import re
 from engine.season import load_decks
 
 from . import competition, packages, portal, records, replay, schedule
-from .deckbuild import S1, S2
+from .deckbuild import S1, S2, require_open_season
 from .evaluate import evaluate_many
 from .rating import seat_score
 from .runner import official_image
@@ -19,6 +19,7 @@ SCHEMA = "cr.finals.v1"
 
 
 def make_plan(runtime, season, event):
+    require_open_season(season)
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", event):
         raise ValueError("event must be a date or an ASCII identifier")
     board = portal.leaderboard(runtime, bootstrap=0)
@@ -102,6 +103,7 @@ def _completed(plan, runtime):
 def run(plan, runtime, *, workers=2, shard="0/1", local=False):
     if plan["status"] == "skipped":
         return {"status": "skipped", "reason": plan["reason"]}
+    require_open_season(plan["season"])
     indices = competition.shard_indices(shard, len(plan["games"]))
     complete = _completed(plan, runtime)
     selected = [plan["games"][i] for i in indices]

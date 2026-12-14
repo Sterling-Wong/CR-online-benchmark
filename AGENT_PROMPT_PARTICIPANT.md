@@ -42,8 +42,8 @@
 在运行 `timer.py start` 前，只允许阅读本参赛手册、确认参赛参数、执行下文的环境核验命令和原样运行脚手架。规则、卡表、协议、SDK 接口与起步代码均在开表后查阅，策略代码也从开表后开始编写。
 
 1. **先确认缺失的参赛参数**（首句已给出的直接沿用）：
-   - **作品目录名**：`submissions/<s1或s2>/<昵称或GitHub名>__<模型标识>`（前半段须仅含 ASCII 字母、数字和单个连字符 `-`，禁止下划线与首尾连字符；后半段以字母或数字开头，仅含 ASCII 字母/数字/下划线/连字符；默认 `s1`）。
-   - **目标赛季与赛道**：按主理人公告执行，首期为 `S1 × code`（手写 C++20）。后续如开放 S2，阵容要求按当期公告。
+   - **作品目录名**：`submissions/s1/<昵称或GitHub名>__<模型标识>`（前半段须仅含 ASCII 字母、数字和单个连字符 `-`，禁止下划线与首尾连字符；后半段以字母或数字开头，仅含 ASCII 字母/数字/下划线/连字符）。
+   - **目标赛季与赛道**：按主理人公告执行，首期为 `S1 × code`（手写 C++20）。S2 暂未开放。
    - **ONNX 赛道训练主机确认（`model` 赛道必问）**：若参加 `model`（ONNX）赛道，开表前必须向用户确认**训练使用本机还是云端主机（如使用云端主机，请用户提供连接方式及可用 CPU/GPU 硬件信息）**，随后在目标训练主机上做环境核验。
    - **时间预算**：`code` 默认 **180 分钟**，`model` 默认 **480 分钟**。若首句另有指定则按首句执行，提前交卷见第四节。
    - **署名元数据**：纯 AI 参赛 `written_by` 填 `"ai"`，如实填写模型版本（含思考档位；无法确认时标注「思考档位无法确认」）与工具/CLI，可在 `scaffold.py` 建包时通过 `--written-by` / `--model` / `--tool` 直接写入。
@@ -87,9 +87,7 @@
 
 开表后，请依次阅读以下共享事实文档（单向直达，覆盖全部机制、协议、预算与工具，无需查阅任何社区投稿文档）：
 
-1. **目标赛季规则与牌池**（二选一）：
-   - S1：[seasons/s1-preview/README.md](seasons/s1-preview/README.md) · [16 级卡牌速查 CARDS.md](seasons/s1-preview/CARDS.md) · [24 套牌 decks.json](seasons/s1-preview/decks.json)
-   - S2：[seasons/s2-deckbuild/README.md](seasons/s2-deckbuild/README.md) · [rules.json](seasons/s2-deckbuild/rules.json)
+1. **S1 规则与牌池**见 [seasons/s1-preview/README.md](seasons/s1-preview/README.md) · [16 级卡牌速查 CARDS.md](seasons/s1-preview/CARDS.md) · [24 套牌 decks.json](seasons/s1-preview/decks.json)
 2. **游戏机制、观测误区、查卡铁律与协议**：[docs/reference/GAME_AND_PROTOCOL.md](docs/reference/GAME_AND_PROTOCOL.md)
    - 对应赛道代码入口：C++ 读 [workspace/cpp/cr_arena.hpp](workspace/cpp/cr_arena.hpp)（查结构体用 `sed`，**禁全文读 `cards_stats.json` 或 `cards.hpp` 常量表**）；ONNX 读 [workspace/templates/onnx/train_example.py](workspace/templates/onnx/train_example.py)（因 `$pkg` 已由 `scaffold.py` 建好，跑 `train_example.py` 时须先 `--output .runtime/scratch/onnx-example` 输出到全新临时目录，再将自训 `bot.py` 与 `.onnx` 复制进 `$pkg` 并更新 `meta.json`）。
 3. **本地工具链、A/B 对照实验、成绩解读与回放格式**：[docs/reference/TOOLS_AND_EVAL.md](docs/reference/TOOLS_AND_EVAL.md)

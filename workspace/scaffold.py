@@ -1,4 +1,4 @@
-"""Create and validate a starter submission for an open season and track."""
+"""Create a starter package. S1 accepts submissions, S2 is for local practice only."""
 import argparse
 import json
 from pathlib import Path
@@ -66,6 +66,8 @@ def main(argv=None):
                         model=args.model, tool=args.tool, description=args.description)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
+    if args.season == "s2":
+        print("S2 暂未开放。此包仅供本地练习。", file=sys.stderr)
     print(f"Created and validated {path.relative_to(ROOT)}")
     if not args.model and not args.written_by:
         print("Update meta.json with your authorship, model, tools and sources (if AI-assisted, set written_by to ai or human+ai and fill model).")

@@ -61,6 +61,7 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frozen assignment"):
             competition.load_opponent("fixture-duel", S2, duel=True, frozen={**frozen, "official": "other"})
 
+    @patch("referee.deckbuild.OPEN_SEASONS", {S1, S2})
     def test_merged_reuses_prior_assignments_and_matches_frozen_ratings(self):
         with patch.object(competition.history, "stage_manifest", return_value=None):
             preview = self.plan("preview")

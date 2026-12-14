@@ -332,7 +332,7 @@ function render() {
 document.title = `${data.title} · CR Benchmark`;
 $("season-title").textContent = data.season === "s2-deckbuild" ? "S2 归档对局" : "S1 归档对局";
 $("match-count").textContent = data.matches.length.toLocaleString();
-$("entrant-count").textContent = new Set(["s1","s2"].flatMap((key) => (data.leaderboard[key] || []).map((row) => row.id + "|" + row.version.track))).size;
+$("entrant-count").textContent = (data.leaderboard.s1 || []).length.toLocaleString();
 const currentSeason = data.season === "s1-preview" ? "s1" : "s2";
 const seasonLocation = (season) => season === currentSeason ? "index.html" :
   season === "s2" ? "s2-deckbuild/index.html" : "../index.html";
@@ -374,16 +374,9 @@ function percent(value) {
   return value == null ? "—" : (value * 100).toFixed(1) + "%";
 }
 
-function ratingText(row) {
-  if (!row || row.rating == null) return row?.calibration_reason ? "未定标" : "—";
-  const score = Math.round(row.rating);
-  return row.low == null || row.high == null ? String(score) :
-    score + " (" + Math.round(row.low) + ", " + Math.round(row.high) + ")";
-}
-
 function profileLink(row, board) {
-  const season = board === "overall" ? (row.s2 ? "s2" : "s1") : board;
-  const version = row[season]?.version || row.version;
+  const season = board === "s2" ? "s2" : "s1";
+  const version = row.version;
   const params = new URLSearchParams({board, track: "all", bot: row.id, version: version.commit || version.sha256});
   return link(seasonLocation(season) + "?" + params + "#profile", botName(version));
 }
@@ -462,24 +455,6 @@ function strength(row, domain) {
   return block;
 }
 
-function references(board) {
-  const refs = data.benchmarks || {};
-  if (board !== "overall") return refs[board] || [];
-  const ids = new Set([...(refs.s1 || []), ...(refs.s2 || [])].filter((r) => !r.candidate).map((r) => r.id));
-  return [...ids].map((id) => {
-    const s1 = refs.s1?.find((r) => r.id === id),
-      s2 = refs.s2?.find((r) => r.id === id);
-    return {
-      ...(s1 || s2),
-      rating: s1?.overall_rating != null && s2?.rating != null ? (s1.overall_rating + s2.rating) / 2 : null,
-      s1,
-      s2,
-      low: null,
-      high: null,
-    };
-  });
-}
-
 function winBar(value) {
   const wrap = node("span", percent(value));
   if (value != null) {
@@ -524,17 +499,18 @@ function featured(matches) {
 }
 
 function initBoards() {
-  const titles = { overall: "总榜", s1: "S1 固定卡组榜", s2: "S2 决斗榜" };
+  const titles = { overall: "总榜", s1: "S1 固定卡组榜", s2: "S2 决斗档案" };
   const requested = search.get("board");
   const board = Object.hasOwn(titles, requested) ? requested : currentSeason === "s2" ? "s2" : "overall";
   const rows = data.leaderboard[board] || [];
-  const official = references(board).map((r) => ({ ...r, official: true, version: r }));
+  const season = board === "s2" ? "s2" : "s1";
+  const official = (data.benchmarks?.[season] || []).map((r) => ({ ...r, official: true, version: r }));
   $("board-title").textContent = titles[board];
-  $("board-scale").textContent = `Bradley–Terry · ${board === "s1" ? "strong" : "weak"} = 0 · 95% CI`;
-  $("single-season").hidden = board !== "overall";
+  const basis = board === "overall" ? "S1 100% · strong = 0" :
+    board === "s1" ? "strong = 0" : "暂未开放 · weak = 0";
+  $("board-scale").textContent = `Bradley–Terry · ${basis} · 95% CI`;
   const trackControl = $("board-track"),
-    toolControl = $("board-tool"),
-    single = $("board-single");
+    toolControl = $("board-tool");
   const tools = (version) => [version.model, version.tool].filter(Boolean);
   const options = new Set(rows.flatMap((row) => tools(row.version)));
   for (const value of [...options].sort()) appendOption(toolControl, value, value);
@@ -548,7 +524,6 @@ function initBoards() {
     podium.replaceChildren();
     const filtered = [...rows, ...official].filter(
       (row) =>
-        (row.official || row.rank != null || single.checked) &&
         (!trackControl.value || row.version.track === trackControl.value) &&
         (!toolControl.value || tools(row.version).includes(toolControl.value)),
     );
@@ -564,6 +539,7 @@ function initBoards() {
     }
     if (!rows.length) {
       const empty = node("p", "本榜尚无完成正式赛程的社区作品。");
+      if (board === "s2") empty.textContent = "暂无 S2 历史成绩。";
       empty.className = "empty";
       grid.append(empty);
     }
@@ -578,7 +554,6 @@ function initBoards() {
       "胜率",
       "日期（UTC）",
     ];
-    if (board === "overall") columns.splice(7, 0, "S1", "S2");
     filtered.sort((a, b) => (b.rating ?? -Infinity) - (a.rating ?? -Infinity));
     table(
       grid,
@@ -587,9 +562,9 @@ function initBoards() {
         const version = row.version,
           toolsCell = node("span");
         for (const tool of tools(version)) toolsCell.append(badge(tool, "tool"));
-        const cells = [
+        return [
           row.official ? badge(row.candidate ? "候选陪练" : "官方标尺", "official") :
-            (row.rank ?? (row.calibration_reason ? "未定标" : "单科参照")),
+            (row.rank ?? "未定标"),
           row.official ? row.name : profileLink(row, board),
           row.official ? "官方" : version.author,
           badge(version.track === "code" ? "C++20" : "ONNX", version.track),
@@ -599,17 +574,17 @@ function initBoards() {
           percent(row.win_rate),
           row.updated_at ? new Date(row.updated_at * 1000).toISOString().slice(0, 10) : "—",
         ];
-        if (board === "overall") cells.splice(7, 0, ratingText(row.s1), ratingText(row.s2));
-        return cells;
       }),
     );
     grid.querySelectorAll(".official").forEach((el) => el.closest("tr").classList.add("benchmark"));
   }
   for (const item of $("boards").querySelectorAll("[data-board]")) {
-    item.href = "?board=" + item.dataset.board + "#rankings";
-    if (item.dataset.board === board) item.setAttribute("aria-current", "page");
+    const key = item.dataset.board;
+    item.href = seasonLocation(key === "s2" ? "s2" : "s1") + "?board=" + key + "#rankings";
+    item.hidden = key === "s2" && currentSeason !== "s2" && board !== "s2";
+    if (key === board) item.setAttribute("aria-current", "page");
   }
-  for (const control of [trackControl, toolControl, single]) control.addEventListener("input", renderBoard);
+  for (const control of [trackControl, toolControl]) control.addEventListener("input", renderBoard);
   renderBoard();
 }
 
