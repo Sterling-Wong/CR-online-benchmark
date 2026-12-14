@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -61,7 +62,19 @@ def jdk_ready():
     return False
 
 
-def check(*, local=False, training=False):
+def participant_ready():
+    runtime = ROOT / ".runtime"
+    temp = runtime / "tmp"
+    return (
+        not runtime.is_symlink() and not temp.is_symlink() and temp.is_dir()
+        and all(os.environ.get(key) == str(temp) for key in ("TMPDIR", "TMP", "TEMP"))
+        and os.environ.get("PYTHONDONTWRITEBYTECODE") == "1" and sys.dont_write_bytecode
+        and not any(os.access("/tmp", bit) for bit in (os.R_OK, os.W_OK, os.X_OK))
+        and Path(tempfile.gettempdir()) == temp
+    )
+
+
+def check(*, local=False, training=False, participant=False):
     checks = [
         ("Python 3.12", lambda: sys.version_info[:2] == (3, 12), "python3.12 -m venv .runtime/venv312 && source .runtime/venv312/bin/activate"),
         ("Referee Python packages", lambda: all(importlib.util.find_spec(x) for x in
@@ -76,6 +89,9 @@ def check(*, local=False, training=False):
         ("Local ONNX inference", lambda: importlib.util.find_spec("onnxruntime"), "python -m pip install -r requirements-bot.lock"),
         ("Training export", lambda: importlib.util.find_spec("onnx"), "python -m pip install onnx==1.18.0"),
     ]
+    if participant:
+        checks.insert(0, ("Participant temporary files", participant_ready,
+                          "请主理人通过 bash workspace/participant.sh <Agent 命令> 重新启动"))
     optional = set()
     if local:
         optional.update({"Docker Engine", "BOT image", "Compiler image"})
@@ -99,6 +115,7 @@ def check(*, local=False, training=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--participant", action="store_true", help="verify the isolated timed participant environment")
     parser.add_argument("--local", action="store_true", help="require host C++ and ONNX inference instead of Docker")
     parser.add_argument("--training", action="store_true", help="also require the ONNX training and export tools")
     raise SystemExit(check(**vars(parser.parse_args())))

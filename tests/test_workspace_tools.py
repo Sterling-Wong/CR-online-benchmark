@@ -1,6 +1,7 @@
 """Unit tests for workspace/play.py and workspace/arena.py helpers."""
 import io
 import json
+import os
 from contextlib import redirect_stdout
 from pathlib import Path
 from shutil import copytree
@@ -9,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from referee.deckbuild import S1, S2
-from workspace import arena, baselines, play
+from workspace import arena, baselines, doctor, play
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,6 +19,26 @@ class PlayAndArenaTests(unittest.TestCase):
     def setUp(self):
         tmp = self.enterContext(TemporaryDirectory())
         self.tmp = Path(tmp)
+
+    def test_participant_requires_private_temp_and_no_bytecode(self):
+        folder = self.tmp / ".runtime/tmp"
+        folder.mkdir(parents=True)
+        env = {key: str(folder) for key in ("TMPDIR", "TMP", "TEMP")}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        with (patch.object(doctor, "ROOT", self.tmp), patch.dict(os.environ, env),
+              patch.object(doctor.sys, "dont_write_bytecode", True),
+              patch("tempfile.gettempdir", return_value=str(folder)),
+              patch("os.access", return_value=False) as access):
+            self.assertTrue(doctor.participant_ready())
+            for key in env:
+                with self.subTest(key=key), patch.dict(os.environ, {key: ""}):
+                    self.assertFalse(doctor.participant_ready())
+            access.return_value = True
+            self.assertFalse(doctor.participant_ready())
+            access.return_value = False
+            folder.rmdir()
+            folder.symlink_to(self.tmp, target_is_directory=True)
+            self.assertFalse(doctor.participant_ready())
 
     def test_all_official_cpp_baselines_use_their_own_package(self):
         with (patch.object(baselines, "compiler_identity", return_value="fixture"),

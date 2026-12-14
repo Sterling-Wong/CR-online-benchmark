@@ -199,6 +199,8 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 |**手写 C++ 赛道（`code`）**|**3–4 小时**|`180 分钟`（3 小时）|覆盖读文档、搭原型、多轮 `challenge.py` 测强与回放复盘优化|
 |**ONNX 模型赛道（`model`）**|**8–16 小时**|`480 分钟`（8 小时）|覆盖并行采样、训练收敛、导出校验与多轮调优（自由打榜不限离线训练时长）|
 
+正式横评由主理人在选手仓库根目录运行 `bash workspace/participant.sh <客户端命令>`，再在新会话中按[参赛手册](AGENT_PROMPT_PARTICIPANT.md)核验环境。启动脚本本身不计时。
+
 两种开表方式只选一种。开表和查表时请核对输出的计时模式。
 
 | 用途 | 开表示例 |

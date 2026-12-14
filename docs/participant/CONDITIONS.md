@@ -8,6 +8,19 @@
 
 主理人在开赛前为本届记录一次公共开发条件，保留实际发送的开场提示词原文。各作品的条件记录引用同一份公共记录，补充该作品自己的信息和实际差异。`python workspace/timer.py finish` 生成的 `.runtime/timer/<会话>/conditions-draft.md` 可作为逐人归档草稿。原始对话由主理人按所用工具手动导出。
 
+### 参赛临时目录与启动检查
+
+在每个选手的独立仓库根目录运行以下命令。启动脚本需要 Linux / WSL2、可用的用户和挂载命名空间，以及 util-linux。先检查环境，再通过同一个入口启动客户端。以 OpenCode 为例：
+
+```bash
+bash workspace/participant.sh python -B workspace/doctor.py --participant
+bash workspace/participant.sh opencode
+```
+
+也可用 `bash workspace/participant.sh bash` 进入参赛终端，再从该终端启动客户端。脚本会为当前进程及其子进程屏蔽宿主机 `/tmp`，把 `TMPDIR`、`TMP`、`TEMP` 指向本仓库的 `.runtime/tmp/`，设置 `PYTHONDONTWRITEBYTECODE=1`。退出后普通终端不受影响。自建实验文件放在 `.runtime/scratch/`。
+
+客户端需在同一进程树中执行工具。复用已运行的桌面应用或远程服务可能丢失隔离，须在 Agent 实际执行命令的终端再次通过横评自检。若失败，停止开赛并检查启动方式。此设置仅针对公共临时目录，不隔离用户主目录或其他工作区。
+
 ### 本届公共条件（主理人开赛前登记）
 
 | 条目 | 记录 |

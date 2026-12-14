@@ -8,13 +8,15 @@
 
 ## 一、本地命令速查
 
+限时横评由主理人通过 [参赛启动脚本](../../workspace/participant.sh) 启动客户端，按[参赛手册](../../AGENT_PROMPT_PARTICIPANT.md)执行 `python -B workspace/doctor.py --participant`。横评自建脚本和实验输出放在 `.runtime/scratch/`，不得访问宿主机公共 `/tmp/`。
+
 命令使用 S1 C++ 示例 `pkg=submissions/s1/alice__first`。模型赛道建包时用 `model`。
 
 | 用途 | 命令 |
 | --- | --- |
 | **环境自检** | `python workspace/doctor.py`（训练加 `--training`；无 Docker 加 `--local`） |
 | **一键建包并静态预检** | `python workspace/scaffold.py s1 code alice__first [--written-by ai --model "模型名 (思考档位)" --tool "工具名"]` |
-| **编译 C++ 检验** | `python workspace/cpp/build.py "$pkg" --output /tmp/bot` |
+| **编译 C++ 检验** | `python workspace/cpp/build.py "$pkg" --output .runtime/scratch/bot` |
 | **单局本地对战** | `python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1 --summary --no-publish` |
 | **轻量对称批测 / A-B 对比** | `python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2`（也可传本地旧版目录如 `--opponent .runtime/scratch/v1 --mirror`） |
 | **四局对称体检** | `python workspace/check.py "$pkg" --author alice --smoke`（打印逐局胜负、皇冠、P95 延迟与回放路径） |

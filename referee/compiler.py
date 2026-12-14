@@ -130,7 +130,8 @@ def compile_bot(source, output, *, compiler, local, name, diagnostics):
                        "crbench-compile", str(sdk), str(compilation_source), "/tmp/bot", "g++")
                 created = True
                 command = ["docker", "start", "--attach", name]
-            proc = subprocess.Popen(command, cwd=workdir, start_new_session=True,
+            # The Docker client's host cwd is distinct from the compiler's in-container /tmp.
+            proc = subprocess.Popen(command, cwd=Path(scratch), start_new_session=True,
                                     env={"PATH": os.defpath, "LC_ALL": "C"} if local else None,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             _receive(proc, binary, stderr)

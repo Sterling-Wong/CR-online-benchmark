@@ -228,7 +228,12 @@ class TimerTests(unittest.TestCase):
         self._create_code_pkg()
         stdout = io.StringIO()
         with patch.object(timer, "ROOT", self.root), patch.object(timer, "RUNTIME", self.runtime):
-            with redirect_stdout(stdout):
+            with patch("workspace.doctor.participant_ready", return_value=False), redirect_stderr(io.StringIO()) as err:
+                with self.assertRaises(SystemExit):
+                    timer.main(["start", str(self.package), "--participant"])
+                self.assertIn("无法开表", err.getvalue())
+                self.assertFalse((self.runtime / "timer").exists())
+            with patch("workspace.doctor.participant_ready", return_value=True), redirect_stdout(stdout):
                 self.assertEqual(timer.main(["start", str(self.package), "--budget", "90", "--participant"]), 0)
             _, _, state = timer._resolve_session(self.package)
             self.assertTrue(state["participant"])

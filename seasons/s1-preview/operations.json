@@ -33,5 +33,12 @@
     "kind": "referee_change",
     "summary": "S1 横评须在有效时间归零前封箱。本地与云端统一事件 ID 格式。横评源码摘要由 ba0a45f2636b 更新至 a0cde9f4bb97，对局和计分规则不变，无需重评。历史定标回执仍使用原版裁判。",
     "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/participant/CONDITIONS.md"
+  },
+  {
+    "id": "s1-participant-tmp-20261214",
+    "date": "2026-12-14",
+    "kind": "referee_change",
+    "summary": "横评隔离宿主机公共临时目录。Docker 客户端在本轮临时目录启动，容器内编译参数和对局规则不变。横评源码摘要由 a0cde9f4bb97 更新至 8132774f2d3d，无需重评。原校准证据保持不变。",
+    "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/participant/CONDITIONS.md"
   }
 ]

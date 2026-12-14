@@ -696,6 +696,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "start":
+            if args.participant:
+                from workspace.doctor import participant_ready
+
+                if not participant_ready():
+                    raise ValueError("横评临时目录未隔离，无法开表。请通过 workspace/participant.sh 启动客户端并重新自检。")
             state, sdir = start_session(args.package, budget_minutes=args.budget, track=args.track,
                                         force=args.force, participant=args.participant,
                                         min_finish_minutes=args.min_finish)

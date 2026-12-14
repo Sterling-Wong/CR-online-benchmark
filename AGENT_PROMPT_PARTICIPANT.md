@@ -2,7 +2,9 @@
 
 > 本文档是限时横评参赛 AI 模型的**唯一操作入口与完整纪律手册**。请按顺序自上而下阅读并执行。
 
-开赛前，将下面这句话中的 `<昵称>__<模型标识>` 替换后，在新开的干净会话中发送给参赛 Coding Agent：
+**主理人赛前准备**：从该选手的独立仓库根目录执行 `bash workspace/participant.sh <客户端命令>`（例如 `bash workspace/participant.sh opencode`），用它直接启动新客户端或运行 Agent 命令的服务进程。已打开的客户端不会继承新环境。此操作不启动计时器。
+
+将下面这句话中的 `<昵称>__<模型标识>` 替换后，在新开的干净会话中发送给参赛 Coding Agent：
 
 > 请在已准备好的本地仓库根目录阅读 `./AGENT_PROMPT_PARTICIPANT.md`，带我从零参加 S1 手写 C++（code）限时横评，作品目录 `submissions/s1/<昵称>__<模型标识>`。
 
@@ -28,7 +30,8 @@
 | **联网与外部资料** | **严禁联网**——禁止网页搜索、访问外部 URL、查阅在线攻略/文档或下载任何外部代码、权重与资料（ONNX 赛道若经用户指定使用云端训练主机，仅允许通过用户提供的连接方式在指定云端主机工作区内执行训练与文件同步）。 |
 | **子代理与其他 AI** | **明确禁止**启动任何子代理（如 subagent、`Task` / `Agent` 工具、后台并行代理等），严禁调用其他 AI 模型或外部 LLM API。必须由当前单模型单会话独立完成。 |
 | **官方资料与起步模板** | 开表后可按第五节只读查阅赛季规则、卡表、SDK、协议、开发工具，以及 `engine/` 和 `referee/` 中的机制与协议实现。可阅读官方起步模板，保留脚手架生成的基础代码，并查阅 [范例包](submissions/_example/) 的目录结构和元数据。范例策略源码仍禁止查阅和复用。 |
-| **本轮自主研发** | 可读写本轮作品 `$pkg`、素材 `$TIMEDIR`，以及 `.runtime/scratch/` 或自行创建的 `/tmp/` 专用目录内的临时文件。可通过官方工具对战陪练，分析本轮生成的公开视角回放、回执和报告，也可用本轮保存的旧版作品做 A/B 测试。工具按正常流程在 `.runtime/` 和本地忽略的 `results/` 生成文件均获准。临时脚本和素材须留在作品包外，官方裁判、引擎、SDK、陪练、赛季配置和工具文件只读。 |
+| **本轮自主研发** | 可读写本轮作品 `$pkg`、素材 `$TIMEDIR`，以及 `.runtime/scratch/` 内的自建脚本、编译产物和实验文件。可通过官方工具对战陪练，分析本轮生成的公开视角回放、回执和报告，也可用本轮保存的旧版作品做 A/B 测试。工具按正常流程在 `.runtime/` 和本地忽略的 `results/` 生成文件均获准。临时脚本和素材须留在作品包外，官方裁判、引擎、SDK、陪练、赛季配置和工具文件只读。 |
+| **临时目录** | 禁止访问宿主机公共 `/tmp/`，不得列目录、读取或写入，也不得绕过隔离。工具临时文件统一使用当前仓库的 `.runtime/tmp/`，显式指定的实验输出留在 `.runtime/scratch/`，禁止将参赛产物写到仓库外。官方容器内部的临时目录由裁判管理。 |
 | **基础运行环境** | 可使用预装的 Python、JDK、编译器、Docker、系统库、虚拟环境和 CRForge 软链接。官方工具执行时可以自动读取依赖、陪练包、模型权重和预装资源。该许可限于运行用途，禁止沿链接探索主仓或直接提取工具载入的策略和权重。 |
 | **已有策略与历史资料** | 禁止主动访问或检索其他投稿、已归档的横评作品（含 `seasons/s1-preview/opening/entrants/`）、官方陪练源码、外部攻略、已有权重、历史赛事回放和实验结果，以及其他参赛者的工作区与临时文件。Git 历史也适用同一规则。 |
 | **并行资源与进程管理** | 本地并行评测（`challenge.py` / `arena.py` / 自建脚本）及 ONNX 并行采样（`VectorPublicEnv`）**最大并发数默认均不超过 `4`**（若主办方按云主机配置另行指定则按指定执行，并结合宿主机核数与内存合理选择，避免资源争抢引起单步延迟虚高或超时误判）。**只允许按 PID 结束自己启动的进程，严禁按进程名批量 `pkill` / `killall`**。 |
@@ -49,9 +52,9 @@
    - **署名元数据**：纯 AI 参赛 `written_by` 填 `"ai"`，如实填写模型版本（含思考档位；无法确认时标注「思考档位无法确认」）与工具/CLI，可在 `scaffold.py` 建包时通过 `--written-by` / `--model` / `--tool` 直接写入。
 2. **只读核验预装环境**：确认当前位于 `CR-online-benchmark` 仓库根目录（或用户指定的云端训练主机仓库目录）且已激活 Python 3.12 `.venv`，执行：
    ```bash
-   python workspace/doctor.py               # 无 Docker 加 --local；ONNX 赛道加 --training
+   python -B workspace/doctor.py --participant   # 无 Docker 加 --local，ONNX 赛道加 --training
    ```
-   确认全部必选项无 `MISSING`（包含 CRForge `16.635.8`、`PPO_BASIC_128` 锚点与运行/编译环境；ONNX 赛道同时确认预装训练框架可用），并跑通一局首局验证：
+   横评开表命令会再次检查临时目录隔离。确认 `Participant temporary files` 为 `OK`，全部必选项无 `MISSING`（包含 CRForge `16.635.8`、`PPO_BASIC_128` 锚点与运行/编译环境；ONNX 赛道同时确认预装训练框架可用），并跑通一局首局验证：
    ```bash
    python workspace/play.py --bot-a bots/weak --bot-b bots/mid --summary --no-publish   # 无 Docker 加 --local
    ```
@@ -95,8 +98,7 @@
 
 ### 高频命令速查（完整参数与实验方法见 `TOOLS_AND_EVAL.md`）
 ```bash
-scratch=$(mktemp -d /tmp/cr-benchmark.XXXXXXXX)                              # 为本轮编译创建专用目录
-python workspace/cpp/build.py "$pkg" --output "$scratch/bot"                  # 编译验证（无 Docker 加 --local）
+python workspace/cpp/build.py "$pkg" --output .runtime/scratch/bot                  # 编译验证（无 Docker 加 --local）
 python workspace/play.py --bot-a "$pkg" --bot-b bots/mid --deck-a p01 --deck-b p02 --seed 1 --summary --no-publish   # 单局精简对战
 python workspace/arena.py "$pkg" --opponent mid strong ppo --pairs 4 --workers 2                        # 快速对称多陪练或 A/B 对比（--opponent 可传 .runtime/scratch/v_prev --mirror，--workers ≤ 4）
 python workspace/check.py "$pkg" --author "${slug%%__*}" --smoke                                        # 4 局对称体检（输出胜负/延迟/回放路径）
