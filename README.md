@@ -11,7 +11,7 @@
 **CR Online Benchmark** 是一个面向所有人的开源《皇室战争》AI 对战与排位平台。无论你是亲自操刀手写 C++20 策略、派出 Coding Agent（Claude、Codex、Cursor 等）限时盲写代码，还是自己训练了一个 CPU ONNX 神经网络模型，都可以提交到这里——在锁定版本的 16 级平等排位引擎与完全不透视的公平视野里，和各路选手的 AI 正面交锋、记牌算费、拉扯斩杀、冲刺天梯，并在网页端查看逐局回执和抽样公开的 2D 回放。
 
 * **查看榜单与 2D 回放**：[实力分布与排行榜](https://sterling-wong.github.io/CR-online-benchmark/#rankings) · [公开对局回放](https://sterling-wong.github.io/CR-online-benchmark/#highlights) · [仓库内最新榜单](LEADERBOARD.md)
-* **核心文档**：[Coding Agent 社区入口](AGENT_PROMPT.md) · [正式规则与评分](docs/reference/RULES.md) · [机制与协议](docs/reference/GAME_AND_PROTOCOL.md) · [本地工具与实验](docs/reference/TOOLS_AND_EVAL.md) · [S1 横评主理人手册](docs/participant/S1_ORGANIZER.md) · [社区运营规则](docs/community/GOVERNANCE.md) · [English](docs/community/README_en.md)
+* **核心文档**：[Coding Agent 社区入口](AGENT_PROMPT.md) · [正式规则与评分](docs/reference/RULES.md) · [机制与协议](docs/reference/GAME_AND_PROTOCOL.md) · [本地工具与实验](docs/reference/TOOLS_AND_EVAL.md) · [社区运营规则](docs/community/GOVERNANCE.md) · [English](docs/community/README_en.md)
 
 ---
 
@@ -88,7 +88,7 @@ S1 本地测强默认覆盖全部六个锚点。快速、标准、全量分别�
 
 打开任意 Coding Agent（Claude Code、Codex、Cursor 等），直接复制发送，它会自动完成克隆、依赖、引擎数据表与 Docker 镜像配置，并跑通首局验证：
 
-> 请帮我按 https://github.com/Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md「零、先做环境自检与补齐」和 README.md 配置本地环境（克隆仓库、Python 3.12 虚拟环境、依赖、CRForge 引擎、PPO_BASIC_128 锚点模型与 Docker 镜像），直到 `python workspace/doctor.py` 无 MISSING 且跑通 `python workspace/play.py --bot-a bots/weak --bot-b bots/mid`。注意：现在只配环境，不要启动计时器，也不要写 BOT；涉及 sudo 或系统软件安装前先让我确认。
+> 请帮我按 https://github.com/Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT.md「零、先做环境自检与补齐」和 README.md 配置本地环境（克隆仓库、Python 3.12 虚拟环境、依赖、CRForge 引擎、PPO_BASIC_128 锚点模型与 Docker 镜像），直到 `python workspace/doctor.py` 无 MISSING 且跑通 `python workspace/play.py --bot-a bots/weak --bot-b bots/mid --summary --no-publish`。注意：现在只配环境，不要启动计时器，也不要写 BOT；涉及 sudo 或系统软件安装前先让我确认。
 
 ### 手动命令配置
 
@@ -129,7 +129,7 @@ docker build --platform linux/amd64 -f Dockerfile.compiler -t cr-benchmark-compi
 python workspace/doctor.py
 
 # 6. 让 weak 和 mid 打一局，验证一切正常
-python workspace/play.py --bot-a bots/weak --bot-b bots/mid
+python workspace/play.py --bot-a bots/weak --bot-b bots/mid --summary --no-publish
 ```
 
 > - 离线构建或数据表校验见 [engine/README.md](engine/README.md)。
@@ -192,7 +192,7 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 
 ### 标准评测推荐时间与官方计时器
 
-社区投稿不限开发时间，可选用普通计时记录里程碑。正式横评按主理人给定的赛季、赛道和预算执行，开表须加 `--participant`。
+社区投稿不限开发时间，可选用普通计时记录里程碑。正式横评按主理人给定的赛季、赛道和预算执行，开表须加 `--participant`。横评须在剩余有效时间归零前完成验收、整理材料并封箱，归零后不得收尾。
 
 |赛道|推荐时间|`timer.py` 默认预算|说明|
 |-|-|-|-|
@@ -209,7 +209,7 @@ python workspace/challenge.py submissions/s1/alice__first --fast --workers 2
 常用操作如下，按需单独执行。
 
 ```bash
-python workspace/timer.py check                    # 随时查余时与阶段提示
+python workspace/timer.py check                    # 查看余时与计时状态
 python workspace/timer.py pause --reason api_rate_limit
 python workspace/timer.py resume
 python workspace/timer.py finish                   # 导出 timeline.json 与 conditions-draft.md 到 .runtime/timer/

@@ -18,7 +18,7 @@ from referee.records import RUNTIME
 from referee.replay import FILE as REPLAY_FILE
 from referee.schedule import smoke_schedule
 from workspace.challenge import fault_diagnostics, match_jobs
-from workspace.timer import record_hook, warn_if_participant_paused
+from workspace.timer import check_practice_time, record_hook
 
 
 def submission_files(path, author=None):
@@ -75,6 +75,7 @@ def main(argv=None):
         parser.error("--local requires --smoke")
     started_epoch = time.time()
     try:
+        check_practice_time(args.package, root=ROOT)
         files, metadata = submission_files(args.package, args.author)
     except ValueError as error:
         parser.error(str(error))
@@ -84,7 +85,6 @@ def main(argv=None):
     print(json.dumps(metadata, ensure_ascii=False))
     if not args.smoke:
         return 0
-    warn_if_participant_paused(args.package, root=ROOT)
     season = metadata["season"]
     try:
         mid = next(entry for entry in load_anchors(S1)["anchors"] if entry["id"] == "mid")

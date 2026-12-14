@@ -180,29 +180,35 @@ def compute_timing(state, now=None):
     budget = float(state["budget_seconds"])
     remaining = max(0.0, budget - active)
     overtime = max(0.0, active - budget)
+    # A seal just before the deadline must not round up to the budget.
     return {
-        "active_seconds": round(active, 1),
+        "active_seconds": active if state.get("participant") else round(active, 1),
         "wall_seconds": round(wall, 1),
         "paused_seconds": round(paused, 1),
         "budget_seconds": int(budget),
-        "remaining_seconds": round(remaining, 1),
+        "remaining_seconds": remaining if state.get("participant") else round(remaining, 1),
         "overtime_seconds": round(overtime, 1),
     }
+
+
+DEADLINE_MESSAGE = "横评有效时间已耗尽，立即停止全部工作，不得补测或补封箱。"
+
+
+def _expired(state, current):
+    return state.get("participant") and _active_seconds(state, current) >= state["budget_seconds"]
+
+
+def _require_time(state, current):
+    if _expired(state, current):
+        raise ValueError(DEADLINE_MESSAGE)
 
 
 def phase_hint(state, timing):
     if state["status"] == "finished":
         return "本次计时已结束。"
-    if state["status"] == "paused":
-        return "计时已暂停；恢复开发时请运行 timer.py resume。"
-    rem = timing["remaining_seconds"]
-    if timing["overtime_seconds"] > 0 or rem <= 0:
-        return "已到评测时限！请立即停止功能开发，冻结作品包并依次完成最终 smoke、challenge 与 timer.py finish。"
-    if rem <= 15 * 60:
-        return "最后 15 分钟：完成元数据并冻结作品包，依次运行 check.py --smoke 与最终 challenge.py。"
-    if rem <= 30 * 60:
-        return "最后 30 分钟：收敛方案，优先修最弱卡组或高收益问题，留足收尾体检时间。"
-    return "正常开发与迭代阶段：建议每完成一轮大改后运行 challenge.py --fast 并定期 check 余时。"
+    if timing["remaining_seconds"] <= 0:
+        return DEADLINE_MESSAGE if state.get("participant") else "已达到自定预算。"
+    return "计时已暂停。" if state["status"] == "paused" else "计时中。"
 
 
 def _session_location(package=None, *, root=None, runtime=None):
@@ -237,12 +243,15 @@ def _edit_session(package, *, root, runtime):
         yield sdir, _read_json(_state_path(sdir))
 
 
-def warn_if_participant_paused(package, *, root=None, runtime=None):
+def check_practice_time(package, *, root=None, runtime=None):
     try:
         _, _, state = _resolve_session(package, root=root, runtime=runtime)
     except (OSError, ValueError):
         return
-    if isinstance(state, dict) and state.get("participant") and state.get("status") == "paused":
+    if not isinstance(state, dict) or not state.get("participant"):
+        return
+    _require_time(state, time.time())
+    if state.get("status") == "paused":
         print("[timer] 横评计时已暂停，暂停期间的测强不会计时或自动记入时间线。"
               f"请先运行 python workspace/timer.py resume {shlex.quote(str(package))}。",
               file=sys.stderr, flush=True)
@@ -293,9 +302,10 @@ def start_session(package, *, budget_minutes=None, track=None, force=False, part
     if not isfinite(minutes * 60) or round(minutes * 60) <= 0:
         raise ValueError("--budget must be positive")
     if min_finish_minutes is not None and (
-        not participant or not isfinite(min_finish_minutes) or not 0 <= min_finish_minutes <= minutes
+        not participant or not 0 <= min_finish_minutes < minutes
+        or round(min_finish_minutes * 60) >= round(minutes * 60)
     ):
-        raise ValueError("--min-finish 仅用于 --participant，且须在 0 到 --budget 分钟之间")
+        raise ValueError("--min-finish 仅用于 --participant，须非负且按秒取整后严格小于 --budget")
     sid = _session_id(rel)
     sdir = _timer_root(runtime) / sid
     spath = _state_path(sdir)
@@ -343,7 +353,7 @@ def status_session(package=None, *, log_check=True, root=None, runtime=None, now
     if log_check:
         with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
             current = time.time() if now is None else float(now)
-            if state["status"] == "running":
+            if state["status"] == "running" and not _expired(state, current):
                 _append_event(state, sdir, "check", root=base_root, now=current, note="查询剩余时间")
                 write(_state_path(sdir), state)
     else:
@@ -357,6 +367,7 @@ def pause_session(package=None, *, reason="", root=None, runtime=None, now=None)
     base_root = root or ROOT
     with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
         current = time.time() if now is None else float(now)
+        _require_time(state, current)
         if state["status"] != "running":
             raise ValueError(f"当前会话状态为 {state['status']}，无法暂停")
         state["active_seconds"] = _active_seconds(state, current)
@@ -372,6 +383,7 @@ def resume_session(package=None, *, root=None, runtime=None, now=None):
     base_root = root or ROOT
     with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
         current = time.time() if now is None else float(now)
+        _require_time(state, current)
         if state["status"] != "paused":
             raise ValueError(f"当前会话状态为 {state['status']}，无需恢复")
         pause_info = state.get("active_pause") or {}
@@ -395,6 +407,7 @@ def mark_session(note, *, package=None, snapshot=True, root=None, runtime=None, 
     base_root = root or ROOT
     with _edit_session(package, root=base_root, runtime=runtime) as (sdir, state):
         current = time.time() if now is None else float(now)
+        _require_time(state, current)
         if state["status"] == "finished":
             raise ValueError("当前计时会话已结束，无法继续打点")
         event, timing = _append_event(state, sdir, "mark", root=base_root, now=current, note=note.strip(), snapshot=snapshot)
@@ -511,8 +524,8 @@ def _check_participant_acceptance(state, pkg_path, current):
     except (OSError, ValueError) as exc:
         raise ValueError(f"作品包预检失败，请修正后重跑最终 smoke 和 challenge：{exc}") from exc
     minimum = state.get("min_finish_seconds")
-    if minimum is None and meta["track"] == "code":
-        minimum = min(CODE_EARLY_FINISH_SECONDS, state["budget_seconds"])
+    if minimum is None and meta["track"] == "code" and state["budget_seconds"] > CODE_EARLY_FINISH_SECONDS:
+        minimum = CODE_EARLY_FINISH_SECONDS
     if minimum is not None and (remaining := minimum - _active_seconds(state, current)) > 0:
         raise ValueError(f"有效用时未满 {minimum / 60:g} 分钟，还需 {ceil(remaining)} 秒；"
                          "请用 timer.py status 查表，暂停时先运行 timer.py resume")
@@ -545,6 +558,9 @@ def _finish(sdir, state, note, base_root, current):
     _, pkg_path = _normalize_package(state["package"], base_root)
     referee_sha = None
     if state.get("participant"):
+        _require_time(state, current)
+        if state["status"] == "paused":
+            raise ValueError("横评计时已暂停，无法封箱")
         _check_participant_materials(sdir, pkg_path)
         referee_sha = _check_participant_acceptance(state, pkg_path, current)
     if state["status"] == "paused" and state.get("active_pause"):
@@ -607,6 +623,8 @@ def record_hook(package, kind, *, note="", metrics=None, snapshot=True, root=Non
             state = _read_json(spath)
             if state.get("status") != "running":
                 return None
+            if _expired(state, current):
+                return f"[timer] {DEADLINE_MESSAGE}"
             if (state.get("participant") and started_epoch is not None
                     and started_epoch < state["segment_started_epoch"]):
                 return None
@@ -623,7 +641,7 @@ def record_hook(package, kind, *, note="", metrics=None, snapshot=True, root=Non
     if timing["overtime_seconds"] > 0:
         remain = f"已超时 {_format_duration(timing['overtime_seconds'])}"
     else:
-        remain = f"剩余 {_format_duration(timing['remaining_seconds'])}"
+        remain = f"剩余 {_format_duration(ceil(timing['remaining_seconds']))}"
     return f"[timer] 已用 {_format_duration(timing['active_seconds'])} / {remain}（已自动记录 {kind}{suffix}）"
 
 
@@ -633,7 +651,7 @@ def _print_status(state, timing, hint):
     print(
         f"有效用时：{_format_duration(timing['active_seconds'])} / "
         f"预算 {_format_duration(timing['budget_seconds'])} | "
-        f"剩余：{_format_duration(timing['remaining_seconds'])}"
+        f"剩余：{_format_duration(ceil(timing['remaining_seconds']))}"
         + (f"（超时 {_format_duration(timing['overtime_seconds'])}）" if timing["overtime_seconds"] > 0 else "")
     )
     print(f"墙钟总计：{_format_duration(timing['wall_seconds'])} | 累计暂停：{_format_duration(timing['paused_seconds'])}")
@@ -653,7 +671,7 @@ def main(argv=None):
     p_start.add_argument("--force", action="store_true", help="覆盖已有同名计时会话")
 
     for name in ("status", "check"):
-        p_status = sub.add_parser(name, help="查看已用有效时间、剩余时间与阶段提示")
+        p_status = sub.add_parser(name, help="查看已用有效时间、剩余时间与计时状态")
         p_status.add_argument("package", nargs="?", type=Path, help="可选，默认读取当前活跃会话")
         p_status.add_argument("--json", action="store_true", help="以 JSON 格式输出")
         p_status.add_argument("--no-log", action="store_true", help="只查询不写入 check 事件")

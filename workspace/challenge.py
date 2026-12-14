@@ -18,7 +18,7 @@ from referee.rating import fixed_rating, seat_score
 from referee.records import RUNTIME, atomic, write
 from referee.replay import FILE as REPLAY_FILE
 from referee.schedule import gatekeepers, s1_fast_sample, s1_schedule, s2_schedule
-from workspace.timer import record_hook, warn_if_participant_paused
+from workspace.timer import check_practice_time, record_hook
 
 
 # An odd interval samples both challenger seats in the paired schedule.
@@ -269,7 +269,7 @@ def main(argv=None):
     started_epoch = time.time()
     try:
         files, metadata = submission_files(args.package, args.author)
-        warn_if_participant_paused(args.package, root=ROOT)
+        check_practice_time(args.package, root=ROOT)
         output = args.output or RUNTIME / "challenge" / metadata["season"] / args.package.name / metadata["sha256"]
         if args.candidate and args.output is None:
             output /= "candidate"

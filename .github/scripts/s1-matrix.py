@@ -49,7 +49,7 @@ if "report_run" in config:
     sys.exit(0)
 
 event = config.get("event", "s1-cpp-validation-v1")
-if not isinstance(event, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", event):
+if not isinstance(event, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}", event):
     raise ValueError("invalid event ID")
 count = config.get("shards", 1)
 workers = config.get("workers", 2)

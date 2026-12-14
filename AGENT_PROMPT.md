@@ -6,7 +6,7 @@
 
 **任务目标**：协助用户为《皇室战争》在线 AI 对战平台（CRForge `16.635.8`，16 级平等排位，公平公开视野）开发、训练、迁移已有策略或打包参赛 BOT——支持 **手写 C++20（`code`）** 或 **CPU ONNX 模型（`model`）**，最终通过**只改动单个投稿目录的 Pull Request** 参赛并进入公开排名。
 
-限时横评走 [参赛手册](AGENT_PROMPT_PARTICIPANT.md)。由主理人指定当期赛季和赛道，开表使用 `timer.py start --participant`。组织横评见 [主理人手册](docs/participant/S1_ORGANIZER.md)。
+限时横评走 [参赛手册](AGENT_PROMPT_PARTICIPANT.md)。由主理人指定当期赛季和赛道，开表使用 `timer.py start --participant`。
 
 **平台定位与策略开发原则**：本平台是开放式 AI 策略竞技场。参赛作品不仅需要面对官方陪练，还可能在正式赛程与赛季决赛中与其他开发者及 AI 模型提交的未知策略直接对抗。官方陪练用于开发测试、策略诊断与实力定标。开发策略时，应充分考虑目标赛季的完整赛程、不同卡组与席位（0 席 / 1 席）下的泛化能力，以及面对未知对手的竞争力，而非仅针对固定陪练优化。
 
@@ -24,7 +24,7 @@
 3. **补齐缺失项**：若输出存在 `MISSING`，严格按 `doctor.py` 打印的修复命令与 [环境配置说明](README.md#环境说明与本地配置) 逐项补齐（依赖包、JDK 21、CRForge 引擎、PPO_BASIC_128 锚点模型、Docker 评测与编译镜像）；涉及 `sudo` 或系统级安装前先列出命令征得用户同意。
 4. **复检并跑通首局验证**：重跑同一 `doctor.py` 命令确认无 `MISSING`，再跑一局陪练对战验证全链路正常：
    ```bash
-   python workspace/play.py --bot-a bots/weak --bot-b bots/mid   # 无 Docker 加 --local
+   python workspace/play.py --bot-a bots/weak --bot-b bots/mid --summary --no-publish   # 无 Docker 加 --local
    ```
    若因本机条件限制无法补齐某项，向用户明确说明已通过项、缺失项与对应影响后再继续。
 

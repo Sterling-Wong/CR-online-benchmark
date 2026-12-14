@@ -20,6 +20,8 @@ from workspace.s1_evidence import main as recover
 class HostedTrialTests(TestCase):
     def test_training_pairs_and_shards(self):
         entries = {name: name for name in ("expert", "master")}
+        with self.assertRaisesRegex(ValueError, "event ID"):
+            trial_jobs(entries, "expert/master", "bad_id")
         games = trial_jobs(entries, "expert/master", "first-pilot")
         self.assertEqual(games, trial_jobs(entries, "expert/master", "first-pilot"))
         self.assertEqual(len(games), 4)
