@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -25,6 +27,28 @@ def _replay_data(match_id, result):
 
 
 class EventScheduleTests(unittest.TestCase):
+    def test_event_ids_match_local_plan_and_hosted_matrix(self):
+        script = records.ROOT / ".github/scripts/s1-matrix.py"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "plan.json"
+            for event, valid in (("S1-Bot9", True), ("9", True), ("a" * 64, True), ("a" * 65, False),
+                                 ("a_b", False), ("-abc", False), ("a.b", False), ("", False)):
+                with self.subTest(event=event):
+                    result = subprocess.run([sys.executable, "-B", str(script)], capture_output=True, text=True,
+                                            env={"SETTINGS": json.dumps({"event": event}),
+                                                 "GITHUB_OUTPUT": str(path.with_suffix(".out"))})
+                    self.assertEqual(result.returncode == 0, valid, result.stderr)
+                    data = {"event": event, "mode": "smoke", "schema": s1_event_plan.SCHEMA, "season": S1,
+                            "schedule": s1_event_plan.SCHEDULE, "reference": s1_event_plan.REFERENCE}
+                    records.write(path, {**data, "plan_id": records.digest(data)})
+                    if valid:
+                        self.assertEqual(s1_event_plan.read_plan(path)["event"], event)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "event plan"):
+                            s1_event_plan.read_plan(path)
+                        with self.assertRaisesRegex(ValueError, "event ID"):
+                            s1_event_plan.make_plan(event, "smoke")
+
     def test_published_event_binding_matches_current_referee(self):
         config = s1_event_plan.anchors.load_anchors()
         bound = s1_event_plan._calibrated_environment(config)
@@ -114,7 +138,7 @@ class EventCollectionTests(unittest.TestCase):
                                              ("challenge_fast", {"faults": 0, "matches": 24, "mode": "fast"}, 130.0, 140.0)):
             timer.record_hook(path, event, metrics=metrics, root=self.root, runtime=self.timer_runtime,
                               referee_package_sha256=sha, started_epoch=start, now=end)
-        _, _, _, timeline, _ = timer.finish_session(path, root=self.root, runtime=self.timer_runtime, now=160.0)
+        _, _, _, timeline, _ = timer.finish_session(path, root=self.root, runtime=self.timer_runtime, now=159.99)
         seal = json.loads(timeline.read_bytes())
         seal["git_head"] = "abcde" * 8
         records.write(timeline, seal)
@@ -147,6 +171,17 @@ class EventCollectionTests(unittest.TestCase):
         records.write(path, seal)
         with self.assertRaisesRegex(ValueError, "seal or referee package SHA-256"):
             self.collect([one, two])
+
+    def test_collection_rejects_expired_or_incomplete_timing(self):
+        one, two = self.entrant("one"), self.entrant("two")
+        path = self.root / two["timeline"]
+        seal = json.loads(path.read_bytes())
+        for change in ({"active_seconds": 60}, {"active_seconds": 61}, {"overtime_seconds": 1},
+                       {"active_seconds": None}, {"budget_seconds": None}):
+            with self.subTest(change=change):
+                records.write(path, {**seal, **change})
+                with self.assertRaisesRegex(ValueError, "active time budget"):
+                    self.collect([one, two])
 
     def test_missing_acceptance_and_materials_rejected(self):
         one, two = self.entrant("one"), self.entrant("two")

@@ -14,9 +14,9 @@ from referee.records import ROOT, digest
 class DeckTests(unittest.TestCase):
     def setUp(self):
         self.files = packages.directory(ROOT / "workspace/templates/onnx")
-        self.example = (ROOT / "seasons" / S2 / "example-deck.json").read_bytes()
+        self.example = (ROOT / "submissions/_example/s2/one-trick/deck.json").read_bytes()
         self.deck = json.loads(self.example)
-        self.five = json.loads((ROOT / "seasons" / S2 / "example-decks.json").read_bytes())
+        self.five = json.loads((ROOT / "submissions/_example/s2/five-deck/decks.json").read_bytes())
         self.inputs = [({**self.files, "deck.json": self.example}, {}), (self.files, {})]
 
     def test_preflight_rejects_illegal_decks(self):

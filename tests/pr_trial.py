@@ -45,8 +45,6 @@ def main():
                             ignore=shutil.ignore_patterns("__pycache__"))
             if label == "broken":
                 (folder / "bot.cpp").write_text('#error "intentional compiler diagnostic"\n')
-            if season == S2:
-                shutil.copyfile(ROOT / "seasons" / S2 / "example-deck.json", folder / "deck.json")
             git("-C", "fork", "add", relative)
             git("-C", "fork", "commit", "-qm", "add " + label)
             head = git("-C", "fork", "rev-parse", "HEAD")

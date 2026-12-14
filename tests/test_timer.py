@@ -97,12 +97,12 @@ class TimerTests(unittest.TestCase):
         self.assertIsNone(timer.record_hook(self.package, "smoke", root=self.root, runtime=self.runtime, now=2300.0))
         timer.resume_session(root=self.root, runtime=self.runtime, now=2500.0)
 
-        # Status check at active=1200+600=1800s (30m remaining -> <=30m phase hint)
+        # Status check at active=1200+600=1800s
         _, _, timing, hint = timer.status_session(root=self.root, runtime=self.runtime, now=3100.0)
         self.assertEqual(timing["active_seconds"], 1800.0)
         self.assertEqual(timing["paused_seconds"], 300.0)
         self.assertEqual(timing["remaining_seconds"], 1800.0)
-        self.assertIn("最后 30 分钟", hint)
+        self.assertEqual(hint, "计时中。")
 
         # Modify code and trigger automatic challenge hook
         self._create_code_pkg("// v2\n// defense\nint main() { return 0; }\n")
@@ -267,7 +267,7 @@ class TimerTests(unittest.TestCase):
     def test_participant_finish_checks_materials_and_exports_referee_digest(self):
         copytree(ROOT / "submissions/_example/s1/code", self.package)
         started, session = timer.start_session(
-            self.package, participant=True, budget_minutes=1, root=self.root, runtime=self.runtime, now=100.0,
+            self.package, participant=True, budget_minutes=5, root=self.root, runtime=self.runtime, now=100.0,
         )
 
         def finish():
@@ -321,7 +321,7 @@ class TimerTests(unittest.TestCase):
 
     def test_participant_finish_checks_digest_order_and_latest_attempt(self):
         copytree(ROOT / "submissions/_example/s1/code", self.package)
-        _, session = timer.start_session(self.package, participant=True, budget_minutes=1,
+        _, session = timer.start_session(self.package, participant=True, budget_minutes=5,
                                          root=self.root, runtime=self.runtime, now=100)
         self._write_materials(session)
 
@@ -381,7 +381,7 @@ class TimerTests(unittest.TestCase):
     def test_participant_early_finish_counts_active_time_and_uses_custom_budget(self):
         copytree(ROOT / "submissions/_example/s1/code", self.package)
         settings = {"root": self.root, "runtime": self.runtime}
-        for budget, override, minimum in ((180, None, 120), (60, None, 60), (60, 15, 15)):
+        for budget, override, minimum in ((180, None, 120), (60, 15, 15)):
             with self.subTest(budget=budget, override=override):
                 _, session = timer.start_session(self.package, participant=True, budget_minutes=budget,
                                                  min_finish_minutes=override, force=True, now=100, **settings)
@@ -396,6 +396,50 @@ class TimerTests(unittest.TestCase):
                     timer.finish_session(self.package, now=deadline - 0.01, **settings)
                 _, _, timing, *_ = timer.finish_session(self.package, now=deadline, **settings)
                 self.assertEqual(timing["active_seconds"], minimum * 60)
+
+    def test_participant_deadline_is_exclusive_and_uses_unrounded_active_time(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        settings = {"root": self.root, "runtime": self.runtime}
+        for minimum in (1, 0.999):
+            with self.assertRaisesRegex(ValueError, "--min-finish"):
+                timer.start_session(self.package, participant=True, budget_minutes=1,
+                                    min_finish_minutes=minimum, now=100, **settings)
+        _, session = timer.start_session(self.package, participant=True, budget_minutes=1, now=100, **settings)
+        self._write_materials(session)
+        self._record_acceptance("smoke")
+        self._record_acceptance("challenge_pr", start=140, end=150)
+        timer.pause_session(now=151, **settings)
+        with self.assertRaisesRegex(ValueError, "暂停"):
+            timer.finish_session(now=152, **settings)
+        timer.resume_session(now=161, **settings)
+        before = (session / "state.json").read_bytes()
+        for now in (170, 170.01):
+            with self.subTest(now=now):
+                _, _, timing, hint = timer.status_session(now=now, **settings)
+                self.assertEqual(timing["remaining_seconds"], 0)
+                self.assertIn("已耗尽", hint)
+                for action in (timer.finish_session, timer.pause_session, lambda **kw: timer.mark_session("x", **kw)):
+                    with self.assertRaisesRegex(ValueError, "已耗尽"):
+                        action(now=now, **settings)
+                self.assertIn("已耗尽", timer.record_hook(self.package, "smoke", now=now, **settings))
+                self.assertEqual((session / "state.json").read_bytes(), before)
+                self.assertFalse((session / "timeline.json").exists())
+        _, _, _, path, _ = timer.finish_session(now=169.99, **settings)
+        self.assertAlmostEqual(json.loads(path.read_bytes())["active_seconds"], 59.99)
+
+    def test_expired_practice_cannot_start_matches(self):
+        copytree(ROOT / "submissions/_example/s1/code", self.package)
+        timer.start_session(self.package, participant=True, budget_minutes=120, now=100,
+                            root=self.root, runtime=self.runtime)
+        for module, runner, args in ((check, "evaluate_many", ["--smoke"]), (challenge, "challenge", [])):
+            with (self.subTest(command=runner), patch.object(check, "ROOT", self.root),
+                  patch.object(challenge, "ROOT", self.root),
+                  patch.object(timer, "RUNTIME", self.runtime), patch.object(timer.time, "time", return_value=7300),
+                  patch.object(module, runner) as run, redirect_stderr(io.StringIO()) as errors):
+                with self.assertRaises(SystemExit):
+                    module.main([str(self.package), *args])
+                self.assertIn("已耗尽", errors.getvalue())
+                run.assert_not_called()
 
     def test_participant_pause_notice_is_printed_before_smoke_and_challenge(self):
         copytree(ROOT / "submissions/_example/s1/code", self.package)

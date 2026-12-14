@@ -56,7 +56,7 @@ python -m referee.diagnostics --match <完整场次ID> --owner <核验过的登�
 
 - 评测与发榜由仓库变量 `CR_BENCH_RUNNER_ENABLED=true` 启用。确认默认分支为 `main`，仓库中存在 `benchmark-approved` 标签，并将 Pages 发布源设为 GitHub Actions。
 - 确认 `cr-hosted-runtime-v1` 包含 `bot-image.tar.gz` 和 `SHA256SUMS`，`s0-ppo-basic-128-v1` 包含 `moonlight-ppo-basic-128-onnx-cpu.tar.gz`。托管评测会验证下载内容，并按 `Dockerfile.compiler` 构建编译镜像。准备逻辑见 [prepare-hosted.sh](../../.github/scripts/prepare-hosted.sh)。
-- 恢复 `cr-benchmark-history-v1` 历史归档及其原始文件名，保留迁移前的归档备份。有已发布决赛时，同时恢复 `cr-benchmark-finals-v1`。S1 六锚点的 9,000 局校准证据单独保存在 `s1-anchors-e24-m169-v1`，恢复步骤见[主理人手册](../participant/S1_ORGANIZER.md#恢复正式校准证据)。归档读取规则见 [restore-history.sh](../../.github/scripts/restore-history.sh) 和 [restore-finals.sh](../../.github/scripts/restore-finals.sh)。
+- 恢复 `cr-benchmark-history-v1` 历史归档及其原始文件名，保留迁移前的归档备份。有已发布决赛时，同时恢复 `cr-benchmark-finals-v1`。S1 六锚点的 9,000 局校准证据单独保存在 `s1-anchors-e24-m169-v1`。归档读取规则见 [restore-history.sh](../../.github/scripts/restore-history.sh) 和 [restore-finals.sh](../../.github/scripts/restore-finals.sh)。
 - 在发布裁判、SDK 或工具更新前，从仓库根目录运行以下回归。测试使用临时目录和模拟评测，覆盖赛程、评分、回执归档与复用、横评封箱和参赛文档链接。
 
   ```bash

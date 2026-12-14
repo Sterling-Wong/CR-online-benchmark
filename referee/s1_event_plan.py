@@ -21,12 +21,17 @@ SCHEMA = "cr.s1-event.v1"
 ROSTER_SCHEMA = "cr.s1-event-roster.v1"
 SCHEDULE = "cr.s1-event-schedule.v1"
 FIXTURES = records.ROOT / "tests/fixtures/s1-event"
+EVENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
 MODES = ("official", "rehearsal", "smoke")
 ANCHORS = ("weak", "mid", "strong", "moonlight_ppo_basic_128", "expert", "master")
 REFERENCE = "official:strong"
 QUALIFYING_GAMES = {"fast": 24, "pr": 144, "full": 600}
 SHA = re.compile(r"[a-f0-9]{64}")
 ROSTER_FIELDS = {"id", "name", "model", "tool", "package", "timeline", "referee_package_sha256"}
+
+
+def valid_event_id(value):
+    return isinstance(value, str) and EVENT_ID.fullmatch(value) is not None
 
 
 def _sha(value):
@@ -70,6 +75,10 @@ def _sealed(timeline_path, package, sha256):
             or timeline.get("track") != "code" or timeline.get("referee_package_sha256") != sha256
             or not _sha(timeline.get("final_package_sha256"))):
         raise ValueError("invalid S1 code seal or referee package SHA-256")
+    active, budget = timeline.get("active_seconds"), timeline.get("budget_seconds")
+    if (type(active) not in (int, float) or type(budget) is not int
+            or not 0 <= active < budget or timeline.get("overtime_seconds") != 0):
+        raise ValueError("S1 seal must be completed before the active time budget expires")
     season, _ = packages.check_submission_path(timeline.get("package"))
     if season != S1:
         raise ValueError("sealed package path is outside S1")
@@ -274,7 +283,7 @@ def environment():
 
 def make_plan(event, mode, *, roster_path=None, collection=None, report=None, calibration_runtime=None,
               bind_environment=False, entrants=None, environment_from=None):
-    if not packages.BOT_SLUG.fullmatch(event) or mode not in MODES:
+    if not valid_event_id(event) or mode not in MODES:
         raise ValueError("invalid S1 event ID or mode")
     if mode == "official":
         if roster_path is None or collection is None or ((bind_environment or environment_from is not None) and entrants is None):
@@ -324,7 +333,8 @@ def read_plan(path):
     data = json.loads(path.read_bytes())
     checksum = data.pop("plan_id", None)
     if (data.get("schema") != SCHEMA or data.get("schedule") != SCHEDULE or data.get("season") != S1
-            or data.get("mode") not in MODES or not packages.BOT_SLUG.fullmatch(data.get("event", ""))
+            or data.get("mode") not in MODES
+            or not valid_event_id(data.get("event"))
             or data.get("reference") != REFERENCE or records.digest(data) != checksum):
         raise ValueError("invalid independent S1 event plan")
     return {**data, "plan_id": checksum}

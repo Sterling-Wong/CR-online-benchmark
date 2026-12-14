@@ -4,7 +4,7 @@
 
 开赛前，将下面这句话中的 `<昵称>__<模型标识>` 替换后，在新开的干净会话中发送给参赛 Coding Agent：
 
-> 请阅读 Sterling-Wong/CR-online-benchmark 的 AGENT_PROMPT_PARTICIPANT.md，带我从零参加 S1 手写 C++（code）限时横评，作品目录 `submissions/s1/<昵称>__<模型标识>`。
+> 请在已准备好的本地仓库根目录阅读 `./AGENT_PROMPT_PARTICIPANT.md`，带我从零参加 S1 手写 C++（code）限时横评，作品目录 `submissions/s1/<昵称>__<模型标识>`。
 
 ---
 
@@ -76,8 +76,8 @@
 开表后，阅读技术文档、设计策略、编码、测试、复盘与收尾均计入有效用时。
 
 - **强制查表频率**：每完成一轮代码改动或每跑完一次 `check.py --smoke` / `challenge.py`，**必须**运行一次 `python workspace/timer.py check`（且两次 `check` 间隔不超过 **25 分钟**）。
-- **自主规划与截止红线**：架构设计、迭代测试、复盘优化与收尾的时间分配完全由你自主规划，请自行预留时间完成最终验收与素材整理。**有效用时归零（剩余 `0`）时，必须立即停止修改任何策略代码（`bot.cpp` 等）或模型权重**；允许轻微超支以完成收尾验收、文档整理与 `timer.py finish` 封箱进程，系统将如实记录 `overtime_seconds`。
-- **提前交卷**：C++ 赛道默认累计有效用时满 **120 分钟**可提前交卷。预算短于 120 分钟时，默认在预算用尽后交卷。若主办方指定最低有效用时，开表时将其传给 `timer.py start --min-finish`。ONNX 赛道按当期公告执行。交卷前完成第七节全部验收与素材整理。
+- **硬性截止**：请自行安排时间，在剩余有效时间归零前完成开发、验收、复盘、文档与素材整理，并成功封箱。以 `timer.py finish` 取得会话锁并开始校验的时刻为准，校验必须通过。**归零立即停止全部工作，不得补测、补写、修改文件或补封箱。** 未能按时封箱，直接向操作者报告未完成。
+- **提前交卷**：C++ 赛道默认累计有效用时满 **120 分钟**可交卷。预算不超过 120 分钟时，默认不设最低用时。主办方另定最低用时时，开表须传 `--min-finish`，且最低用时须短于总预算。ONNX 赛道按当期公告执行。
 - **异常暂停与补时**：仅在遭遇 API 限流、工具崩溃、主机故障或操作者离席时，执行 `python workspace/timer.py pause --reason <原因>` 暂停；恢复前执行 `python workspace/timer.py resume`（暂停期间运行体检或测强会在开跑前提示恢复计时，且不会自动记入时间线）。
 - **计时诚信红线**：**严禁手动修改 `.runtime/timer/` 中的 `state.json` / `timeline.json`**，严禁无故执行 `timer.py start --force` 重开，严禁借 `pause` 掩盖正常开发时间或收尾超支。
 
@@ -157,8 +157,8 @@ python workspace/timer.py check                                                 
    ```bash
    python workspace/timer.py finish "$pkg"
    ```
-   工具核验最终包与已通过 smoke、随后完成且无本方故障的 challenge 使用同一裁判摘要，同时检查最低有效用时、非空 `DEVLOG.md` / `POSTMORTEM.md`、`highlights/` 内 2–3 局不同的有效 `.json.gz` 回放，以及 `$pkg` 内无横评素材。通过后生成 `timeline.json`（含 `referee_package_sha256`）与 `conditions-draft.md`。校验失败时保留原会话，按提示修复后重跑 `finish`。
-4. **严禁公开剧透与单独提 PR**：**严禁自行 `git push` 或向公开仓库发起 Pull Request！** 封箱成功后，向操作者汇报最终实测成绩，并列出打包交付给主理人的 3 项路径（全部作品收齐后，主理人按 [S1 横评主理人手册](docs/participant/S1_ORGANIZER.md) 核验并冻结赛程）：
+   工具核验最终包与已通过 smoke、随后完成且无本方故障的 challenge 使用同一裁判摘要，同时检查最低有效用时、非空 `DEVLOG.md` / `POSTMORTEM.md`、`highlights/` 内 2–3 局不同的有效 `.json.gz` 回放，以及 `$pkg` 内无横评素材。通过后生成 `timeline.json`（含 `referee_package_sha256`）与 `conditions-draft.md`。校验失败时保留原会话，仅在剩余有效时间内可以修复并重试。
+4. **严禁公开剧透与单独提 PR**：**严禁自行 `git push` 或向公开仓库发起 Pull Request！** 封箱成功后，向操作者汇报最终实测成绩，并列出打包交付给主理人的 3 项路径：
    - 作品包：`$pkg`
    - 完整素材包：`$TIMEDIR`（含 `timeline.json`、`conditions-draft.md`、`DEVLOG.md`、`POSTMORTEM.md`、`snapshots/`、`highlights/`）
    - 可选加分项：操作者按所用工具导出的原始对话记录（transcript）。

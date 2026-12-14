@@ -62,7 +62,7 @@ class ScaffoldTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             scaffold.scaffold("s2", "model", target.name)
         self.assertEqual(marker.read_text(), "existing submission")
-        (self.root / "seasons/s2-deckbuild/example-deck.json").write_text(json.dumps({"cards": []}))
+        (self.root / "submissions/_example/s2/one-trick/deck.json").write_text(json.dumps({"cards": []}))
         with self.assertRaises(ValueError):
             scaffold.scaffold("s2", "code", "Alice__invalid")
         self.assertEqual(list(parent.iterdir()), [target])

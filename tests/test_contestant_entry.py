@@ -81,7 +81,7 @@ class ContestantCheckTests(unittest.TestCase):
     def test_s2_package_uses_deckbuild_for_smoke(self):
         s2_package = self.root / "submissions/s2" / self.package.name
         copytree(self.package, s2_package)
-        example = (ROOT / "seasons/s2-deckbuild/example-deck.json").read_bytes()
+        example = (ROOT / "submissions/_example/s2/one-trick/deck.json").read_bytes()
         (s2_package / "deck.json").write_bytes(example)
         result = [{"match_id": "example", "status": "completed"}] * 4
         with patch.object(check, "evaluate_many", return_value=result) as evaluate:

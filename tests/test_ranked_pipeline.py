@@ -62,7 +62,7 @@ class RankedPipelineTests(unittest.TestCase):
         (folder / "NOTES.md").write_text("Fixture player notes\n", encoding="utf-8")
         if lineup:
             (folder / "decks.json").write_bytes(
-                (records.ROOT / "seasons" / S2 / "example-decks.json").read_bytes()
+                (records.ROOT / "submissions/_example/s2/five-deck/decks.json").read_bytes()
             )
         self.git("-C", "fork", "add", "submissions")
         self.git("-C", "fork", "commit", "-qm", f"Submit fixture {pr}")

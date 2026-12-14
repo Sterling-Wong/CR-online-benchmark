@@ -34,7 +34,7 @@ def scaffold(season, track, slug, *, written_by=None, model=None, tool=None, des
         metadata["description"] = description
     files["meta.json"] = (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n").encode()
     if season_id == S2:
-        files["deck.json"] = (ROOT / "seasons" / S2 / "example-deck.json").read_bytes()
+        files["deck.json"] = (ROOT / "submissions/_example/s2/one-trick/deck.json").read_bytes()
     packages.inspect(files, require_profile=True, season=season_id)
 
     with TemporaryDirectory(dir=target.parent) as temp:

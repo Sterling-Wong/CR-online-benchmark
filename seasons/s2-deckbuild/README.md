@@ -11,10 +11,10 @@
 - **作品目录**：`submissions/s2/<GitHub登录名>__<作品标识>/`
 - **单作者限额**：普通参赛者在 S2 每条赛道**最多同时保留 1 个在榜作品**；更新原投稿目录过审后自动替换旧版，旧版记录保留存档。
 - **必须且只能二选一放入一份阵容文件**：
-  1. **单套绝活（`deck.json`，`cr.deck.v1`）**：提交 1 套 8 卡 + 1 个塔兵，评测自动映射到全部 5 个阵容槽，榜单标记 `[单套绝活]`。范例见 [example-deck.json](example-deck.json)。
+  1. **单套绝活（`deck.json`，`cr.deck.v1`）**：提交 1 套 8 卡 + 1 个塔兵，评测自动映射到全部 5 个阵容槽，榜单标记 `[单套绝活]`。范例见 [deck.json](../../submissions/_example/s2/one-trick/deck.json)。
   2. **五套决斗（`decks.json`，`cr.lineup.v1`）**：`decks` 数组含 5 套 8 卡 + 5 个塔兵（塔兵可跨套重复）：
      - 40 张主卡基础 ID 跨套互不重复 → 榜单标记 `[全能 40 卡]`；
-     - 通过 `signature_card` 指定唯一一张基础招牌卡键在 2–5 套中复用，其余配卡跨套互不重复 → 榜单标记 `[XX专精]`。范例见 [example-decks.json](example-decks.json)。
+     - 通过 `signature_card` 指定唯一一张基础招牌卡键在 2–5 套中复用，其余配卡跨套互不重复 → 榜单标记 `[XX专精]`。范例见 [decks.json](../../submissions/_example/s2/five-deck/decks.json)。
 
 ### 单套牌内部构筑规则
 - **可选牌型**：从 [rules.json](rules.json) 的 `cards` 字典选取 8 张基础 ID 互不相同的牌型；觉醒与英雄形态分别带 `-ev1`、`-hero` 后缀，每张基础卡只能选一种形态。
@@ -57,7 +57,7 @@ S2 的跨季对手是 Weak、Mid、Strong 和 PPO，采用历史四锚点的顺�
 
 ## 四、本地快速试战与资产索引
 
-用脚手架一键初始化合规 S2 作品包（自带 `example-deck.json`，策略稳定后再替换为自组 `deck.json` 或 `decks.json`）：
+用脚手架一键初始化合规 S2 作品包（自带 `deck.json`，策略稳定后再替换为自组 `deck.json` 或 `decks.json`）：
 
 ```bash
 python workspace/scaffold.py s2 code alice__deckbot     # ONNX 赛道将 code 换为 model
@@ -68,5 +68,5 @@ python workspace/challenge.py submissions/s2/alice__deckbot --fast --workers 2
 
 - `play.py` 中自组阵容席位通过 `--deck-a` / `--deck-b` 传 `0..4` 选择阵容槽位（固定预设对手传 `p01`–`p24`）。
 - 回执的 `spec.deck_ids`、`spec.decks`、`spec.deck_versions` 记录每局实际自组卡组、塔兵与版本摘要。
-- **本季资产**：[rules.json](rules.json)（合法牌型与槽位配置） · [cards_stats.json](cards_stats.json)（**禁全文读入上下文**，按 [查卡规范](../../docs/reference/GAME_AND_PROTOCOL.md#三查卡牌数据规范防爆上下文铁律) 抽查） · [example-deck.json](example-deck.json) · [example-decks.json](example-decks.json) · [submissions/_example/s2/](../../submissions/_example/s2/)（Participant 开表后可只读查阅）
+- **本季资产**：[rules.json](rules.json)（合法牌型与槽位配置） · [cards_stats.json](cards_stats.json)（**禁全文读入上下文**，按 [查卡规范](../../docs/reference/GAME_AND_PROTOCOL.md#三查卡牌数据规范防爆上下文铁律) 抽查） · [deck.json](../../submissions/_example/s2/one-trick/deck.json) · [decks.json](../../submissions/_example/s2/five-deck/decks.json) · [submissions/_example/s2/](../../submissions/_example/s2/)（Participant 开表后可只读查阅）
 - **平台通用赛制、预算与评分规则**：[docs/reference/RULES.md](../../docs/reference/RULES.md)

@@ -17,6 +17,7 @@ from .deckbuild import S1
 from .evaluate import _version, evaluate_many
 from .records import digest, read_receipt, write
 from .runner import official_image
+from .s1_event_plan import valid_event_id
 from .schedule import s1_schedule
 
 
@@ -61,6 +62,8 @@ def _trial_rows(deck_ids, opponent, event, suite):
 
 
 def trial_jobs(entries, pair, event, *, suite="pilot"):
+    if not valid_event_id(event):
+        raise ValueError("invalid S1 event ID")
     a, b = pair.split("/")
     if a == b or {a, b} - entries.keys():
         raise ValueError("expected two distinct official anchor IDs")
