@@ -103,9 +103,7 @@ function chooseTrack() {
       item.bots.some((bot) => bot.commit === version || bot.sha256 === version));
     if (match) return match.track;
   }
-  return ["code", "model", "legacy", "cross"].find((track) =>
-    data.matches.some((match) => match.track === track) ||
-    data.versions.some((bot) => versionTrack(bot) === track)) || "code";
+  return "all";
 }
 
 const track = chooseTrack();
@@ -114,9 +112,13 @@ const trackVersions = data.versions.filter((bot) => track === "all" || versionTr
 
 function botButton(bot) {
   if (!bot.id) return botName(bot);
+  if (!bots.has(bot.id)) {
+    return link("?track=all&bot=" + encodeURIComponent(bot.id) + "#profile", botName(bot));
+  }
   const button = node("button", botName(bot));
   button.type = "button";
   button.addEventListener("click", () => {
+    queryInput.value = methodSelect.value = "";
     botSelect.value = bot.id;
     render();
     $("profile-title").focus();
@@ -129,8 +131,10 @@ function shaLink(value) {
   const url = new URL(window.location.href);
   url.searchParams.set("track", track);
   url.searchParams.set("version", value);
-  url.hash = "";
-  return link(url, value);
+  url.hash = "archives";
+  const result = link(url, value);
+  result.title = value;
+  return result;
 }
 
 function receiptLink(id, label = "回执") {
@@ -269,17 +273,24 @@ function renderMatrix(matches) {
   ]));
 }
 
-function replayButton(replay) {
-  if (!replay || !/^replays\/[0-9a-f]{64}\.json\.gz$/.test(replay)) return "—";
-  const url = `viewer.html?replay=${encodeURIComponent(replay)}`;
-  const button = node("button", "播放");
+function hasReplay(match) {
+  return !match.withdrawn && /^replays\/[0-9a-f]{64}\.json\.gz$/.test(match.replay);
+}
+
+function openReplay(match) {
+  const url = "viewer.html?replay=" + encodeURIComponent(match.replay);
+  $("replay-frame").src = url;
+  $("replay-open").href = url;
+  $("replay-title").textContent = match.bots.map(botName).join("  vs  ");
+  $("replay-panel").showModal();
+}
+
+function replayButton(match) {
+  if (!hasReplay(match)) return "—";
+  const button = node("button", "▶ 播放");
+  button.className = "play";
   button.type = "button";
-  button.addEventListener("click", () => {
-    $("replay-panel").hidden = false;
-    $("replay-frame").src = url;
-    $("replay-open").href = url;
-    $("replay-open").focus();
-  });
+  button.addEventListener("click", () => openReplay(match));
   return button;
 }
 
@@ -292,8 +303,8 @@ function renderMatches(matches) {
     const winner = !isScored(match) ? "—" :
       match.winner === null ? "平局" : match.winner === 0 ? "A 席" : "B 席";
     return [receiptLink(match.id, match.id.slice(0, 12)), botButton(match.bots[0]),
-      match.decks[0].id, botButton(match.bots[1]), match.decks[1].id,
-      matchState(match), winner, replayButton(match.replay)];
+      deckLabel(match.decks[0]), botButton(match.bots[1]), deckLabel(match.decks[1]),
+      matchState(match), winner, replayButton(match)];
   });
   table(parent, ["场次回执", "A 席", "A 席卡组", "B 席", "B 席卡组", "状态", "胜方", "回放"], rows);
   if (totalPages > 1) {
@@ -313,7 +324,8 @@ function renderOperations() {
     for (const id of record.matches || []) {
       targetLinks.append(receiptLink(id, id.slice(0, 12)), " ");
     }
-    return [record.id, record.date, operationLabels[record.kind], record.summary, record.reference, targetLinks];
+    return [record.id, record.date, operationLabels[record.kind], record.summary,
+      record.reference?.startsWith("https://github.com/") ? link(record.reference, "查看依据 ↗") : record.reference, targetLinks];
   });
   table($("operations"), ["记录", "日期", "类型", "说明", "公开依据", "场次"], rows);
 }
@@ -326,26 +338,36 @@ function render() {
   renderProfile(versions, matches, query);
   renderVersions(versions);
   renderMatrix(matches);
-  renderMatches(matches);
+  const visible = $("replays-only").checked ? matches.filter(hasReplay) : matches;
+  $("match-summary").textContent = "共 " + matches.length + " 场对局 · " + matches.filter(hasReplay).length + " 场公开回放";
+  $("matches").dataset.page = 0;
+  renderMatches(visible);
 }
 
 document.title = `${data.title} · CR Benchmark`;
-$("season-title").textContent = data.season === "s2-deckbuild" ? "S2 归档对局" : "S1 归档对局";
-$("match-count").textContent = data.matches.length.toLocaleString();
-$("entrant-count").textContent = (data.leaderboard.s1 || []).length.toLocaleString();
 const currentSeason = data.season === "s1-preview" ? "s1" : "s2";
 const seasonLocation = (season) => season === currentSeason ? "index.html" :
   season === "s2" ? "s2-deckbuild/index.html" : "../index.html";
 $("download-board").href = currentSeason === "s1" ? "LEADERBOARD.md" : "../LEADERBOARD.md";
-const finals = (currentSeason === "s1" ? "" : "../") + "finals/index.html";
-$("finals-link").href = finals;
-$("finals-nav").href = finals;
-featured(data.matches);
-for (const item of $("archives").querySelectorAll("[data-season]")) {
+$("home").href = seasonLocation("s1");
+$("finals-nav").href = (currentSeason === "s1" ? "" : "../") + "finals/index.html";
+$("match-count").textContent = data.matches.length.toLocaleString();
+$("entrant-count").textContent = (data.leaderboard[currentSeason] || []).length.toLocaleString();
+$("anchor-count").textContent = (data.benchmarks?.[currentSeason] || []).length.toLocaleString();
+if (currentSeason === "s2") {
+  $("season-badge").textContent = "S2 · 暂未开放";
+  $("season-badge").className = "archived";
+  $("entrant-legend").textContent = "归档选手";
+  $("hero-title").textContent = "S2 决斗档案";
+  $("lede").textContent = "以下为历史验收对局，仅供查阅。总榜 100% 采用 S1 正式成绩。";
+  $("entrant-label").textContent = "归档选手";
+}
+for (const item of $("seasons").querySelectorAll("[data-season]")) {
   item.href = seasonLocation(item.dataset.season) + "?board=" + item.dataset.season + "#archives";
   if (item.dataset.season === currentSeason) item.setAttribute("aria-current", "page");
 }
 for (const item of trackLinks) {
+  item.hash = "archives";
   if (item.dataset.track === track) item.setAttribute("aria-current", "page");
 }
 $("versions-section").hidden = track === "cross";
@@ -360,13 +382,15 @@ for (const [key, value] of methods) appendOption(methodSelect, key, value);
 queryInput.value = search.get("version") || "";
 const profileBot = search.get("bot");
 if (profileBot && bots.has(profileBot)) botSelect.value = profileBot;
-initBoards();
-$("replay-close").addEventListener("click", () => {
-  $("replay-frame").removeAttribute("src");
-  $("replay-panel").hidden = true;
-  $("matches").querySelector("button")?.focus();
-});
-for (const control of [botSelect, methodSelect, queryInput]) control.addEventListener("input", render);
+$("replay-close").onclick = () => $("replay-panel").close();
+$("replay-panel").addEventListener("close", () => $("replay-frame").removeAttribute("src"));
+$("clear-bot").onclick = () => {
+  botSelect.value = queryInput.value = "";
+  render();
+  botSelect.focus();
+};
+$("replays-only").checked = search.get("replays") === "1";
+for (const control of [botSelect, methodSelect, queryInput, $("replays-only")]) control.addEventListener("input", render);
 render();
 renderOperations();
 
@@ -377,7 +401,8 @@ function percent(value) {
 function profileLink(row, board) {
   const season = board === "s2" ? "s2" : "s1";
   const version = row.version;
-  const params = new URLSearchParams({board, track: "all", bot: row.id, version: version.commit || version.sha256});
+  const params = new URLSearchParams({board, track: "all", bot: row.id});
+  if (version.commit || version.sha256) params.set("version", version.commit || version.sha256);
   return link(seasonLocation(season) + "?" + params + "#profile", botName(version));
 }
 
@@ -438,7 +463,7 @@ function strength(row, domain) {
   if (row.rating == null) return row.calibration_reason || (row.official ? "待定标" : "—");
   const block = node("div");
   block.className = "strength";
-  block.append(node("strong", Math.round(row.rating).toString()));
+  block.append(node("strong", score(row.rating)));
   if (row.calibration_reason) block.append(node("small", row.calibration_reason));
   if (row.low == null || row.high == null) return block;
   const rail = node("div"),
@@ -451,7 +476,7 @@ function strength(row, domain) {
   range.style.width = scale(row.high) - scale(row.low) + "%";
   dot.style.left = scale(row.rating) + "%";
   rail.append(range, dot);
-  block.append(rail, node("small", Math.round(row.low) + " … " + Math.round(row.high)));
+  block.append(rail, node("small", score(row.low) + " … " + score(row.high)));
   return block;
 }
 
@@ -470,113 +495,225 @@ function winBar(value) {
 
 function featured(matches) {
   const box = $("featured");
-  box.replaceChildren();
-  const verified = matches.filter((m) => !m.withdrawn && m.replay);
-  const chosen = [],
-    pairs = new Set();
+  const verified = matches.filter(hasReplay);
+  $("replay-count").textContent = verified.length.toLocaleString();
+  const pairs = new Set(), chosen = [];
   for (const m of verified) {
-    const key = m.bots
-      .map((b) => b.id)
-      .sort()
-      .join("|");
-    if (!pairs.has(key)) {
-      pairs.add(key);
-      chosen.push(m);
-    }
+    const key = m.bots.map((b) => b.id).sort().join("|");
+    if (!pairs.has(key)) chosen.push(m);
+    pairs.add(key);
     if (chosen.length === 3) break;
+  }
+  for (const m of verified) {
+    if (chosen.length >= 3) break;
+    if (!chosen.includes(m)) chosen.push(m);
   }
   for (const m of chosen) {
     const card = node("article");
     card.className = "feature";
-    card.append(
-      node("h3", m.bots.map(botName).join("  vs  ")),
-      node("p", m.decks.map((d) => d.id).join("  /  ")),
-      replayButton(m.replay),
-    );
+    const header = node("div");
+    header.append(badge(({legacy:"历史对局", cross:"跨赛道", code:"C++", model:"ONNX"})[m.track]),
+      receiptLink(m.id, "#" + m.id.slice(0, 8) + " ↗"));
+    card.append(header);
+    m.bots.forEach((bot, i) => {
+      const seat = node("div");
+      seat.append(badge(i ? "B" : "A"), botButton(bot), node("small", deckLabel(m.decks[i])));
+      card.append(seat);
+    });
+    card.append(replayButton(m));
     box.append(card);
   }
-  if (!chosen.length) box.append(node("p", "本赛季尚无可公开播放的对局。"));
+  $("all-replays").hidden = !verified.length;
+  $("all-replays").href = "?track=all&replays=1#games";
+  if (!chosen.length) {
+    box.append(node("p", "本赛季尚无公开回放。可在本地回放器打开已下载的对局。"));
+    return;
+  }
+  $("watch").onclick = (event) => {
+    event.preventDefault();
+    openReplay(chosen[0]);
+  };
+}
+
+function deckLabel(deck) {
+  const id = String(deck.id);
+  return id.startsWith("custom-") ? "自组 · " + id.slice(7, 13) : id;
+}
+
+function score(value) {
+  if (!Number.isFinite(value)) return "—";
+  const rounded = Number(value.toFixed(2));
+  return (rounded > 0 ? "+" : "") + rounded;
+}
+
+function hasInterval(row) {
+  return Number.isFinite(row.low) && Number.isFinite(row.high);
+}
+
+function midpoint(row) {
+  return hasInterval(row) ? (row.low + row.high) / 2 : row.rating;
+}
+
+function displayName(row) {
+  const name = botName(row.version);
+  if (!row.official) return name;
+  return row.id === "moonlight_ppo_basic_128" ? "PPO Basic 128" : name[0].toUpperCase() + name.slice(1);
+}
+
+const benchmarkNotes = {
+  weak: "定时左路出牌", mid: "基础防守，进攻弱塔", strong: "兼顾双路压力、法术和技能",
+  moonlight_ppo_basic_128: "强化学习 · ONNX CPU",
+  expert: "E24 · 估费记牌，比较两路攻防", master: "M169 · 限时推演落点和对手应对",
+};
+
+function showPoint(row, board) {
+  const panel = $("axis-detail");
+  panel.replaceChildren(node("strong", displayName(row)));
+  panel.append(node("span", (hasInterval(row) ? "区间中点 " : "无区间 · 采用 BT ") + score(midpoint(row))));
+  if (hasInterval(row)) {
+    panel.append(node("span", "95% CI  [" + score(row.low) + ", " + score(row.high) + "]"),
+      node("span", "正式 BT " + score(row.rating)));
+  }
+  if (row.official) {
+    if (board !== "s2") panel.append(node("span", benchmarkNotes[row.id] || row.name));
+    panel.append(link("https://github.com/Sterling-Wong/CR-online-benchmark/tree/main/bots/" + row.id, "查看源码 ↗"));
+  } else {
+    const profile = profileLink(row, board);
+    profile.textContent = "选手档案 →";
+    panel.append(profile);
+  }
+}
+
+function renderAxis(rows, board) {
+  const axis = $("axis");
+  const points = rows.filter((r) => Number.isFinite(midpoint(r))).sort((a,b) => midpoint(a) - midpoint(b));
+  if (!points.length) {
+    axis.replaceChildren(node("p", "暂无已定标的选手或陪练。"));
+    $("axis-detail").replaceChildren();
+    return;
+  }
+  // Reserve label space at both ends. Only labels move into lanes, never the score coordinates.
+  const lo = Math.min(0, midpoint(points[0])), hi = Math.max(0, midpoint(points.at(-1)));
+  const rawStep = Math.max(1, (hi - lo) / 9);
+  const base = 10 ** Math.floor(Math.log10(rawStep));
+  const step = base * [1, 2, 5, 10].find((x) => x * base >= rawStep);
+  const min = Math.floor(lo / step) * step, max = Math.max(min + step, Math.ceil(hi / step) * step);
+  const selected = points.find((r) => !r.official && r.rank === 1) ||
+    points.find((r) => r.id === (board === "s2" ? "weak" : "strong")) || points[0];
+  const ruler = node("div");
+  ruler.className = "ruler";
+  const offset = (v) => (v - min) / (max - min) * 100 + "%";
+  for (let tick = min; tick <= max; tick += step) {
+    const mark = node("span", score(tick));
+    mark.className = tick ? "tick" : "tick zero";
+    mark.style.left = offset(tick);
+    ruler.append(mark);
+  }
+  const buttons = points.map((row) => {
+    const point = node("button");
+    point.className = "point " + (row.official ? "anchor" : "entrant");
+    point.style.left = offset(midpoint(row));
+    point.title = botName(row.version) + " · " + score(midpoint(row));
+    const label = node("span");
+    const name = (row.rank ? "#" + row.rank + " " : "") + displayName(row);
+    label.append(node("b", name), node("strong", score(midpoint(row))));
+    point.append(label);
+    point.setAttribute("aria-pressed", String(row === selected));
+    point.onclick = () => {
+      for (const button of buttons) button.setAttribute("aria-pressed", String(button === point));
+      showPoint(row, board);
+    };
+    ruler.append(point);
+    return point;
+  });
+  axis.replaceChildren(ruler);
+  showPoint(selected, board);
+  function layout() {
+    const ends = [];
+    buttons.forEach((button, i) => {
+      const width = button.offsetWidth;
+      button.style.marginLeft = -width / 2 + "px";
+      const x = button.offsetLeft + width / 2;
+      let lane = i % 2;
+      if (ends[lane] > x - width / 2) {
+        lane = 0;
+        while (ends[lane] > x - width / 2) lane++;
+      }
+      ends[lane] = x + width / 2 + 10;
+      button.classList.toggle("below", lane % 2 === 1);
+      button.style.setProperty("--stem", 20 + Math.floor(lane / 2) * 55 + "px");
+    });
+    axis.style.paddingTop = 17 + Math.ceil(ends.length / 2) * 55 + "px";
+    axis.style.paddingBottom = 44 + Math.floor(ends.length / 2) * 55 + "px";
+  }
+  layout();
+  const viewport = axis.parentElement;
+  const active = buttons[points.indexOf(selected)];
+  viewport.scrollLeft = ruler.offsetLeft + active.offsetLeft + (active.offsetWidth - viewport.clientWidth) / 2;
+  new ResizeObserver(layout).observe(ruler);
 }
 
 function initBoards() {
-  const titles = { overall: "总榜", s1: "S1 固定卡组榜", s2: "S2 决斗档案" };
+  const titles = {overall: "综合实力榜", s1: "S1 固定卡组榜", s2: "S2 历史成绩"};
   const requested = search.get("board");
   const board = Object.hasOwn(titles, requested) ? requested : currentSeason === "s2" ? "s2" : "overall";
   const rows = data.leaderboard[board] || [];
   const season = board === "s2" ? "s2" : "s1";
-  const official = (data.benchmarks?.[season] || []).map((r) => ({ ...r, official: true, version: r }));
+  const official = (data.benchmarks?.[season] || []).map((r) => ({...r, official: true, version: r}));
+  const all = [...rows, ...official];
   $("board-title").textContent = titles[board];
-  const basis = board === "overall" ? "S1 100% · strong = 0" :
-    board === "s1" ? "strong = 0" : "暂未开放 · weak = 0";
-  $("board-scale").textContent = `Bradley–Terry · ${basis} · 95% CI`;
-  const trackControl = $("board-track"),
-    toolControl = $("board-tool");
-  const tools = (version) => [version.model, version.tool].filter(Boolean);
+  $("board-scale").textContent = board === "s2" ? "S2 暂未开放 · 历史验收数据不计入总榜" :
+    "总榜 100% 采用 S1 成绩 · Strong = 0 · 官方陪练不占名次";
+  const pending = rows.filter((r) => !Number.isFinite(midpoint(r))).length;
+  $("board-status").textContent = !rows.length ? (board === "s2" ? "暂无历史成绩。" :
+    "暂时只有官方陪练，首批选手完成正式赛程后将在这里上榜。") :
+    pending ? pending + " 位选手尚未定标，暂不在横轴显示。" : "";
+  renderAxis(all, board);
+  const trackControl = $("board-track"), toolControl = $("board-tool");
+  const tools = (v) => [...new Set([v.model, v.tool].filter(Boolean))];
   const options = new Set(rows.flatMap((row) => tools(row.version)));
   for (const value of [...options].sort()) appendOption(toolControl, value, value);
-  const values = [...rows, ...official].flatMap((r) => [r.low, r.rating, r.high]).filter(Number.isFinite);
+  toolControl.parentElement.hidden = !options.size;
+  const values = all.flatMap((r) => [r.low, r.rating, r.high]).filter(Number.isFinite);
   const domain = [Math.min(0, ...values) - 20, Math.max(0, ...values) + 20];
 
   function renderBoard() {
-    const grid = $("leaderboard"),
-      podium = $("podium");
+    const grid = $("leaderboard");
     grid.replaceChildren();
-    podium.replaceChildren();
-    const filtered = [...rows, ...official].filter(
-      (row) =>
-        (!trackControl.value || row.version.track === trackControl.value) &&
-        (!toolControl.value || tools(row.version).includes(toolControl.value)),
-    );
-    for (const row of filtered.filter((r) => !r.official && r.rank && r.rank <= 3)) {
-      const card = node("div");
-      card.className = "pod";
-      card.append(
-        node("small", "RANK 0" + row.rank),
-        profileLink(row, board),
-        node("span", Math.round(row.rating) + " BT"),
+    const filtered = all.filter(({version}) =>
+      (!trackControl.value || version.track === trackControl.value) &&
+      (!toolControl.value || tools(version).includes(toolControl.value)));
+    filtered.sort((a,b) => (b.rating ?? -Infinity) - (a.rating ?? -Infinity));
+    const columns = ["名次", "选手 / 作者", "赛道", "BT 实力值 · 95% CI", "区间中点"];
+    if (rows.length) columns.push("胜 / 负 / 平", "胜率", "更新日期 UTC");
+    table(grid, columns, filtered.map((row) => {
+      const version = row.version, identity = node("div"), info = node("div");
+      identity.className = "identity";
+      const initial = node("span", displayName(row).slice(0,1).toUpperCase());
+      initial.className = "avatar";
+      if (row.official) initial.dataset.id = row.id;
+      initial.setAttribute("aria-hidden", "true");
+      if (row.official) {
+        info.append(link("https://github.com/Sterling-Wong/CR-online-benchmark/tree/main/bots/" + row.id,
+          displayName(row)), node("small", board === "s2" ? row.name : benchmarkNotes[row.id] || row.name));
+      } else {
+        info.append(profileLink(row, board), node("small", version.author || version.event_entrant || "—"));
+      }
+      identity.append(initial, info);
+      const stack = node("div");
+      stack.append(badge(version.track === "code" ? "C++20" : "ONNX", version.track));
+      if (row.lineup_label) stack.append(badge(row.lineup_label));
+      if (tools(version).length) stack.append(node("small", tools(version).join(" · ")));
+      const cells = [
+        row.official ? badge(row.candidate ? "候选" : "官方", "official") : badge(row.rank ? "#" + row.rank : "待定", "rank"),
+        identity, stack, strength(row, domain), hasInterval(row) ? score(midpoint(row)) : "—",
+      ];
+      if (rows.length) cells.push(
+        row.wins == null ? "—" : totals([row.wins, row.losses, row.draws]),
+        winBar(row.win_rate), row.updated_at ? new Date(row.updated_at * 1000).toISOString().slice(0, 10) : "—",
       );
-      podium.append(card);
-    }
-    if (!rows.length) {
-      const empty = node("p", "本榜尚无完成正式赛程的社区作品。");
-      if (board === "s2") empty.textContent = "暂无 S2 历史成绩。";
-      empty.className = "empty";
-      grid.append(empty);
-    }
-    const columns = [
-      "名次",
-      "选手",
-      "作者",
-      "赛道",
-      "模型与工具",
-      "阵容",
-      "BT 实力值（95% CI）",
-      "胜率",
-      "日期（UTC）",
-    ];
-    filtered.sort((a, b) => (b.rating ?? -Infinity) - (a.rating ?? -Infinity));
-    table(
-      grid,
-      columns,
-      filtered.map((row) => {
-        const version = row.version,
-          toolsCell = node("span");
-        for (const tool of tools(version)) toolsCell.append(badge(tool, "tool"));
-        return [
-          row.official ? badge(row.candidate ? "候选陪练" : "官方标尺", "official") :
-            (row.rank ?? "未定标"),
-          row.official ? row.name : profileLink(row, board),
-          row.official ? "官方" : version.author,
-          badge(version.track === "code" ? "C++20" : "ONNX", version.track),
-          toolsCell.children.length ? toolsCell : "—",
-          row.lineup_label ? badge(row.lineup_label) : "—",
-          strength(row, domain),
-          percent(row.win_rate),
-          row.updated_at ? new Date(row.updated_at * 1000).toISOString().slice(0, 10) : "—",
-        ];
-      }),
-    );
-    grid.querySelectorAll(".official").forEach((el) => el.closest("tr").classList.add("benchmark"));
+      return cells;
+    }));
   }
   for (const item of $("boards").querySelectorAll("[data-board]")) {
     const key = item.dataset.board;
@@ -587,6 +724,9 @@ function initBoards() {
   for (const control of [trackControl, toolControl]) control.addEventListener("input", renderBoard);
   renderBoard();
 }
+
+initBoards();
+featured(data.matches);
 
 function renderCompetitionProfile(id, query) {
   const parent = $("profile-competition");
