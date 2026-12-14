@@ -122,10 +122,11 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
             s2_fast, _ = challenge.challenge(self.files, {**VERSION, "season": S2}, runtime=Path(), mode="fast")
             s2_pr, _ = challenge.challenge(self.files, {**VERSION, "season": S2}, runtime=Path(), mode="pr")
 
-        # S1 fast: 24 games = exact 6 games per anchor, covering mirror & cross and >= 18 distinct decks.
+        # One mirror pair and one cross pair for each of the six S1 anchors.
         self.assertEqual(len(s1_fast), 24)
-        self.assertEqual(Counter(r["opponent"] for r in s1_fast),
-                         {"weak": 6, "mid": 6, "strong": 6, "moonlight_ppo_basic_128": 6})
+        names = {*anchors.S1_CPP_TIERS, anchors.S1_PPO}
+        self.assertEqual(Counter(r["opponent"] for r in s1_fast), {name: 4 for name in names})
+        self.assertEqual(Counter(r["opponent"] for r in s1_pr), {name: 24 for name in names})
         self.assertEqual({r["category"] for r in s1_fast}, {"mirror", "cross"})
         s1_decks = {r["deck_ids"][r["challenger_seat"]] for r in s1_fast}
         self.assertGreaterEqual(len(s1_decks), 18)
@@ -140,8 +141,8 @@ class RankedS2AnchorPlanTests(unittest.TestCase):
                          {slot: 4 for slot in range(5)})
         self.assertTrue({r["schedule_id"] for r in s2_fast}.issubset({r["schedule_id"] for r in s2_pr}))
 
-    def test_s2_gauntlet_ignores_the_six_s1_candidate_pool(self):
-        s1 = anchors.load_anchors(S1, candidate=True)
+    def test_s2_gauntlet_retains_the_original_four_anchors(self):
+        s1 = anchors.load_anchors(S1)
         s2 = anchors.load_anchors(S2)
         self.assertEqual(s1["reference"], "strong")
         self.assertEqual(s2["reference"], "weak")

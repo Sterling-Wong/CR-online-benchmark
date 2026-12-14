@@ -64,16 +64,16 @@ S2 本地 `challenge.py` 标准档用练习种子对官方陪练。目前 4 位�
 
 写完 BOT 后即可在本地对战六位 S1 官方锚点。各包与参赛者使用同一套公开协议。
 
-|官方陪练|目录|简要说明|
-|-|-|-|
-|`weak`|[`bots/weak/`](bots/weak/)|入门手写 C++ 机器人，定时在左路出牌|
-|`mid`|[`bots/mid/`](bots/mid/)|中档手写 C++ 陪练，懂得基础防守与进攻弱塔；也是本地 4 局体检（`--smoke`）默认对手|
-|`strong`|[`bots/strong/`](bots/strong/)|强档手写 C++ 陪练，综合评估两路压力、法术覆盖、友军支援与主动技能，是 **S1 的 0 分基准点**|
-|`PPO_BASIC_128`|[`bots/moonlight_ppo_basic_128/`](bots/moonlight_ppo_basic_128/)|强化学习训练的神经网络参考模型（ONNX CPU 版，[下载推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)），用于跨赛道切磋|
-|`expert`（E24）|[`bots/expert/`](bots/expert/)|使用公开信息估费记牌，按两路战况比较攻防、法术和技能|
-|`master`（M169）|[`bots/master/`](bots/master/)|用有时间上限的局势推演比较等待、落点和对手应对|
+|官方陪练|目录|S1 定标分|简要说明|
+|-|-|-:|-|
+|`weak`|[`bots/weak/`](bots/weak/)|-434.38|入门手写 C++ 机器人，定时在左路出牌|
+|`mid`|[`bots/mid/`](bots/mid/)|-236.52|中档手写 C++ 陪练，懂得基础防守与进攻弱塔；也是本地 4 局体检（`--smoke`）默认对手|
+|`strong`|[`bots/strong/`](bots/strong/)|0|强档手写 C++ 陪练，综合评估两路压力、法术覆盖、友军支援与主动技能，是 **S1 的 0 分基准点**|
+|`PPO_BASIC_128`|[`bots/moonlight_ppo_basic_128/`](bots/moonlight_ppo_basic_128/)|+191.36|强化学习训练的神经网络参考模型（ONNX CPU 版，[下载推理包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s0-ppo-basic-128-v1)），用于跨赛道切磋|
+|`expert`（E24）|[`bots/expert/`](bots/expert/)|+240.00|使用公开信息估费记牌，按两路战况比较攻防、法术和技能|
+|`master`（M169）|[`bots/master/`](bots/master/)|+347.55|用有时间上限的局势推演比较等待、落点和对手应对|
 
-Expert E24 和 Master M169 已冻结，正在进行 [9,000 局正式校准](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49187518689)。校准结果发布前，S1 默认测强沿用四位已定标陪练。加 `--candidate` 可使用六锚点赛程，快速、标准、全量分别对每个锚点打 4、24、100 局。
+S1 本地测强默认覆盖全部六个锚点。快速、标准、全量分别为 24、144、600 局，对每个锚点分别打 4、24、100 局。各锚点分数由正式 9,000 局回执联合拟合。详见 [S1 赛季规则与定标结果](seasons/s1-preview/README.md)。
 
 ---
 

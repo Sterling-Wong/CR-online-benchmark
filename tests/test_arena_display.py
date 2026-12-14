@@ -24,9 +24,10 @@ class ArenaDisplayTests(unittest.TestCase):
                 self.assertIn(row["track"], {"code", "model"})
                 self.assertNotIn("rank", row)
         self.assertIn("model", {row["track"] for row in public["benchmarks"]["s1"]})
-        candidates = {row["id"]: row for row in public["benchmarks"]["s1"] if row["candidate"]}
-        self.assertEqual(set(candidates), {"expert", "master"})
-        self.assertTrue(all(row["rating"] is None and row["overall_rating"] is None for row in candidates.values()))
+        s1 = {row["id"]: row for row in public["benchmarks"]["s1"]}
+        self.assertEqual(set(s1), {"weak", "mid", "strong", "expert", "master", "moonlight_ppo_basic_128"})
+        self.assertTrue(all(not row["candidate"] and row["rating"] is not None for row in s1.values()))
+        self.assertEqual(s1["strong"]["rating"], 0)
 
     def test_replay_retains_only_visible_shields_and_tower_troops(self):
         spec = {"bots": [{"name": "Pilot", "model": "example", "track": "model", "private": 42}]}

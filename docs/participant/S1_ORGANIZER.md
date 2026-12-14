@@ -1,6 +1,6 @@
 # S1 C++ 独立横评操作手册
 
-在仓库根目录使用 Python 3.12。六锚点横评以原版 strong 为零点。官方陪练包含 Expert E24 和 Master M169，分数发布前以四个已定标包估分，见 [S1 定标说明](../../seasons/s1-preview/README.md)。社区天梯、赛季前八决赛各有自己的入口。
+在仓库根目录使用 Python 3.12。六锚点横评以原版 strong 为零点。官方陪练包含 Expert E24 和 Master M169，见 [S1 正式定标结果](../../seasons/s1-preview/README.md)。社区天梯、赛季前八决赛各有自己的入口。
 
 ## 试战和进度
 
@@ -94,9 +94,53 @@ Master 区分模拟终局与场面得分，修正应对单位出现时机，仅�
 
 ## 六锚点定标
 
+### 恢复正式校准证据
+
+在包含当前 S1 六锚点配置的仓库根目录恢复[正式校准证据包](https://github.com/Sterling-Wong/CR-online-benchmark/releases/tag/s1-anchors-e24-m169-v1)。先按仓库首页准备好 PPO 权重和 Python 3.12。使用新的目录，避免混入其他批次。
+
+```bash
+cal=$(mktemp -d)
+gh release download s1-anchors-e24-m169-v1 -R Sterling-Wong/CR-online-benchmark \
+  -p s1-calibration.tar.gz -p SHA256SUMS -D "$cal"
+(cd "$cal" && sha256sum -c SHA256SUMS && tar -xzf s1-calibration.tar.gz)
+cmp "$cal/audit/anchors.json" seasons/s1-preview/anchors.json
+python -B - "$cal" <<'PY'
+from pathlib import Path
+import sys
+from referee import anchors, s1_event_plan
+
+root = Path(sys.argv[1])
+evidence, games = s1_event_plan.calibration(
+    anchors.load_anchors(), root / "audit/report.json", root / "ledger")
+print(evidence, len(games))
+PY
+```
+
+输出应为 `audited` 和 9,000 局。保留 `$cal` 变量，后面的正式横评和社区归档都可复用这个目录。
+
+本次使用[原裁判快照](https://github.com/Sterling-Wong/CR-online-benchmark/commit/17f0eed810feab9c0f73e99099a97d27b6bcc8c9)、64 片、每片 2 个 worker。[首轮](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49187518689)第 35 片在 Strong 对 Expert 的 `p13/p22` 发生引擎异常。[续跑](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49197644312)再次在同一局中止。本地复现显示，CRForge 在第 2968 tick 无法处理施放者离场后的英雄三连射。
+
+[赛程修订](https://github.com/Sterling-Wong/CR-online-benchmark/commit/6083ba8abc174a79b6cc5ae8bcdb69c406c123a1)只涉及 `s1-preview-pr-cross-18-07` 的 Strong / Expert 换边两局。保留卡组和物理席位，原种子 `46847` 顺延到本轮未占用的首个种子 `46848`。原组已完成的一局单独存放在证据包的 `retired/`，不计分。[补跑](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49198789054)包括替补两局和其余未开局的 40 局，合并保留的 8,958 局后重新核对全部输入。引擎和 BOT 保持原版，此异常仍可能在其他对局中触发。
+
+`anchors.json` 中的 `calibration_amendment` 分别锁定回执源码和后续横评源码。两版摘要涵盖的文件只有 `referee/anchors.py` 和 `referee/s1_event_plan.py` 有变动，分别用于重建修订赛程和核对两个版本。原始回执始终使用原裁判摘要。可在完整 Git 仓库的根目录复算这一版定标文件，保留上述 `$cal` 目录，并在临时目录恢复包含原分数和赛程修订的定标配置。
+
+```bash
+verify=$(mktemp -d)
+mkdir "$verify/snapshot" "$verify/auditor"
+git archive 17f0eed810feab9c0f73e99099a97d27b6bcc8c9 engine referee workspace/cpp workspace/sdk seasons/s1-preview |
+  tar -xf - -C "$verify/snapshot"
+git archive c38c86d6c19ddfe78376601233b31d467182e128 | tar -xf - -C "$verify/auditor"
+cp -R bots/moonlight_ppo_basic_128/model "$verify/auditor/bots/moonlight_ppo_basic_128/"
+(cd "$verify/auditor" && python -B -m referee.anchors --candidate \
+  --snapshot "$verify/snapshot" --from-manifest "$cal/audit/manifest.json" \
+  --runtime "$cal/ledger" --report "$verify/report.json" --output "$verify/anchors.json")
+cmp "$verify/anchors.json" "$cal/audit/anchors.json"
+cmp "$verify/report.json" "$cal/audit/report.json"
+```
+
 ### 组织新一轮校准
 
-本次正式输入为 [裁判提交 17f0eed](https://github.com/Sterling-Wong/CR-online-benchmark/commit/17f0eed810feab9c0f73e99099a97d27b6bcc8c9)，[云端校准](https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/49187518689) 使用 64 个分片，每片 2 个 worker。每对 600 局，共 15 对。历史 3,600 局仅用于版本对比。调优种子为 1–10000，最终定标沿用独立练习种子，正式横评在收卷后使用线上种子。以下分片数仅为命令示例，须按首批实测速率和压缩体积调整。
+每对 600 局，共 15 对。历史 3,600 局仅用于版本对比。调优种子为 1–10000，最终定标沿用独立练习种子，正式横评在收卷后使用线上种子。以下分片数仅为命令示例，须按首批实测速率和压缩体积调整。
 
 ```bash
 dispatch '{"mode":"calibration","event":"cal-v1","shards":120,"only":[0],"storage":"log"}'
@@ -114,7 +158,7 @@ done
 python -m referee.s1_cloud audit --runtime "$cal/ledger" --output "$cal/audit"
 ```
 
-只有通过完整性与运行检查，`audit/anchors.json` 才能作为 `seasons/s1-preview/anchors.json` 的下一版正式配置。保留 `audit/report.json`、`audit/manifest.json` 和 `ledger/`，供正式横评冻结及赛后复核。归档后移除本轮 `anchors.candidate.json`，常规测强、彩排和正式横评都读取六个冻结包。复算完整发布文件时使用定标提交，以便同时还原上一版分数和分数变化。历史 weak 零点配置存放在 [anchors.v1-weak.json](../../seasons/s1-preview/anchors.v1-weak.json)。
+只有通过完整性与运行检查，`audit/anchors.json` 才能作为 `seasons/s1-preview/anchors.json` 的下一版正式配置。保留 `audit/report.json`、`audit/manifest.json` 和 `ledger/`，供正式横评冻结及赛后复核。归档后移除本轮 `anchors.candidate.json`，常规测强、彩排和正式横评都读取六个冻结包。复算本轮发布文件请使用上方的双版本复核命令。新批次应单独冻结输入，按新批次实际使用的裁判更新摘要。历史 weak 零点配置存放在 [anchors.v1-weak.json](../../seasons/s1-preview/anchors.v1-weak.json)。
 
 ## 三人彩排与正式收卷
 

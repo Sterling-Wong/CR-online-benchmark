@@ -132,11 +132,12 @@ class RatingTests(unittest.TestCase):
         self.assertEqual((new["strong"]["rating"], new["strong"]["low"], new["strong"]["high"]), (0, 0, 0))
         self.assertEqual(new["strong"]["samples"], [0] * 200)
         self.assertEqual(sorted(old, key=lambda k: old[k]["rating"]), sorted(new, key=lambda k: new[k]["rating"]))
-        for entry, migrated in zip(archive["anchors"], official["anchors"], strict=True):
+        previous = official["calibration"]["previous_ratings"]
+        self.assertAlmostEqual(official["legacy_s1_offset"], old["strong"]["rating"])
+        for entry in archive["anchors"]:
             name = entry["id"]
             self.assertEqual(entry["rating"], round(old[name]["rating"], 4))
-            self.assertEqual(migrated["rating"], round(old[name]["rating"] - old["strong"]["rating"], 4))
-            self.assertEqual(migrated["calibration_ci"], [round(new[name][side], 4) for side in ("low", "high")])
+            self.assertEqual(previous[name], round(old[name]["rating"] - old["strong"]["rating"], 4))
         for pair in matchups:
             a, b = pair.split("/")
             old_difference = old[a]["rating"] - old[b]["rating"]
@@ -146,16 +147,34 @@ class RatingTests(unittest.TestCase):
                                    rating._probability(new_difference / rating.SCALE), places=6)
         scores = [("strong", 0), ("mid", .5), ("weak", 1)]
         legacy = rating.fixed_rating(scores, {name: row["rating"] for name, row in old.items()})
-        updated = rating.fixed_rating(scores, {**{row["id"]: row["rating"] for row in official["anchors"]},
-                                               "expert": None})
+        updated = rating.fixed_rating(scores, previous)
         self.assertAlmostEqual(updated, legacy - old["strong"]["rating"], places=3)
 
 
 class AnchorTests(unittest.TestCase):
-    def test_candidate_adds_5400_games_without_changing_the_3600_original_assignments(self):
+    def test_published_six_anchor_scores_reproduce_from_the_9000_game_matrix(self):
+        config = anchors.load_anchors()
+        evidence = config["calibration"]
+        self.assertEqual(evidence["failed_checks"], [])
+        self.assertEqual(evidence["reused_historical_receipts"], 0)
+        self.assertEqual(len(evidence["matchups"]), 15)
+        self.assertTrue(all(sum(counts.values()) == 600 for counts in evidence["matchups"].values()))
+        games = [(*pair.split("/"), score) for pair, counts in evidence["matchups"].items()
+                 for outcome, score in (("loss", 0), ("draw", .5), ("win", 1))
+                 for _ in range(counts.get(outcome, 0))]
+        fitted = rating.fit_rating(games, reference="strong")
+        for entry in config["anchors"]:
+            result = fitted[entry["id"]]
+            self.assertEqual(entry["rating"], round(result["rating"], 4))
+            self.assertEqual(entry["calibration_ci"], [round(result[side], 4) for side in ("low", "high")])
+            if entry["id"] in anchors.S1_CPP_TIERS:
+                anchors.anchor_opponent(entry)
+
+    def test_six_anchors_add_5400_games_without_changing_the_3600_original_assignments(self):
         with patch.object(anchors, "anchor_opponent", side_effect=lambda entry, **_: (None, {"official": entry["id"]})):
-            old_config, _, original = anchors.calibration_schedule(schedule.S1)
-            new_config, _, candidate = anchors.calibration_schedule(schedule.S1, candidate=True)
+            with patch.object(anchors, "load_anchors", return_value=anchors.s1_legacy_anchors()):
+                old_config, _, original = anchors.calibration_schedule(schedule.S1)
+            new_config, _, candidate = anchors.calibration_schedule(schedule.S1)
             _, _, pilot = anchors.calibration_schedule(schedule.S1, candidate=True, pilot=True)
         names = {row["id"] for row in old_config["anchors"]}
         pairs = [tuple(sorted(b[1]["official"] for b in job[0])) for job in candidate]
@@ -164,7 +183,8 @@ class AnchorTests(unittest.TestCase):
         self.assertEqual(set(Counter(pairs).values()), {600})
         self.assertEqual(original, [job for pair, job in zip(pairs, candidate, strict=True) if set(pair) <= names])
         self.assertEqual(new_config["reference"], "strong")
-        self.assertEqual({row["id"] for row in new_config["anchors"] if row["rating"] is None}, {"expert", "master"})
+        self.assertTrue(all(row["rating"] is not None for row in new_config["anchors"]))
+        self.assertEqual(new_config, anchors.load_anchors(schedule.S1, candidate=True))
         self.assertEqual(len(pilot), len(candidate))
         self.assertNotEqual([row[2] for row in pilot], [row[2] for row in candidate])
 
