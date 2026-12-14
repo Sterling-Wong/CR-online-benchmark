@@ -29,8 +29,12 @@ def load_anchors(season=S1, *, candidate=False):
         raise ValueError("unknown anchor season")
     if candidate and season != S1:
         raise ValueError("candidate anchors are only available for S1")
-    name = "anchors.candidate.json" if candidate else "anchors.json"
-    config = json.loads((ROOT / "seasons" / season / name).read_bytes())
+    folder = ROOT / "seasons" / season
+    pending = folder / "anchors.candidate.json"
+    if candidate and not pending.exists():
+        # After promotion the existing study and rehearsal commands use the frozen roster.
+        candidate = False
+    config = json.loads((pending if candidate else folder / "anchors.json").read_bytes())
     anchors = config["anchors"]
     ids = [entry["id"] for entry in anchors]
     if (config["schema"] != "cr.anchors.v1" or not anchors or len(set(ids)) != len(ids)
@@ -104,8 +108,7 @@ def _freeze(config, ratings, entries, output, evidence):
 def calibration_schedule(season, *, candidate=False, pilot=False):
     config = load_anchors(season, candidate=True) if candidate else load_anchors(season)
     base = config["anchors"] if season == S1 else cross_season_anchors(config).values()
-    immutable = {*S1_CPP_TIERS[:3], S1_PPO}
-    entries = {entry["id"]: anchor_opponent(entry, recalibrate=entry["id"] not in immutable)
+    entries = {entry["id"]: anchor_opponent(entry, recalibrate=season == S2 and entry in config["anchors"])
                for entry in {entry["id"]: entry for group in (base, config["anchors"])
                              for entry in group}.values()}
     decks = list(load_decks())
@@ -210,6 +213,8 @@ def calibrate(output, *, workers=2, local=False, season=S1, pair=None, report=No
         image_locks = {(snapshot / "seasons" / S1 / name).read_text().strip()
                        for name in ("bot-image.txt", "bot-image-config.txt")}
         environment = evidence["environment"]
+        if len(receipts) != 9000 or len(environment["compilers"]) != 1 or not environment["compilers"][0].startswith("docker-compiler:"):
+            raise ValueError("six-anchor calibration requires 9000 games and one pinned Docker compiler")
         if environment["runtime"] != "docker" or environment["image"] not in image_locks:
             raise ValueError("candidate calibration requires the pinned evaluator image")
         old = {entry["id"]: entry["rating"] for entry in config["anchors"] if entry["rating"] is not None}

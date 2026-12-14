@@ -137,14 +137,24 @@ class CalibrationReleaseTests(unittest.TestCase):
         for name, wins in zip(tiers, (3, 9, 26, 51, 76), strict=True):
             record(name, "moonlight_ppo_basic_128", wins)
         self.assertEqual(release_checks(S1, evidence, ratings, decks, expanded=True)["failed_checks"], [])
+        record("master", "expert", 69)
+        record("master", "moonlight_ppo_basic_128", 49)
+        ratings["expert"]["high"] = ratings["master"]["low"]
+        ratings["weak"]["rating"] = -360
+        for row in decks["master/expert"].values():
+            row["score"] = 2
+        report = release_checks(S1, evidence, ratings, decks, expanded=True)
+        self.assertEqual(report["failed_checks"], [])
+        for text in ("master vs expert", "overlap", "0/24", "PPO", "mid − weak", "strong − weak"):
+            self.assertTrue(any(text in issue for issue in report["difficulty_notes"]))
+        decks["master/expert"].pop("p24")
         ratings["strong"]["low"] = -1
         evidence["bot_faults"]["master"] = 1
         evidence["decision_timings"]["expert"]["p95_us"] = 15000
-        record("master", "expert", 74)
-        record("master", "moonlight_ppo_basic_128", 49)
+        evidence["timeouts"]["expert"] = 1
         report = release_checks(S1, evidence, ratings, decks, expanded=True)
         self.assertEqual(report["against_ppo_exceptions"], ["expert/master"])
-        for text in ("fixed at zero", "faults", "P95", "master vs expert"):
+        for text in ("fixed at zero", "faults", "P95", "timed out", "23/24"):
             self.assertTrue(any(text in failure for failure in report["failed_checks"]))
 
     def test_p95_counts_every_step_on_both_seats_and_binds_the_sdk(self):

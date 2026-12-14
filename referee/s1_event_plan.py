@@ -191,7 +191,7 @@ def calibration(config, report, runtime):
             or any(row["rating"] is None for row in config["anchors"])
             or next(row for row in config["anchors"] if row["id"] == "strong")["rating"] != 0):
         raise ValueError("official S1 event requires six released anchors on the strong = 0 scale")
-    _, entries, jobs = anchors.calibration_schedule(S1, candidate=True)
+    _, entries, jobs = anchors.calibration_schedule(S1)
     if len(jobs) != 9000 or report is None or runtime is None:
         raise ValueError("provide the full six-anchor calibration report and ledger")
     receipts = calibration_audit.recover_manifest(report, runtime, jobs, entries, S1)

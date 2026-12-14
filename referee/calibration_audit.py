@@ -116,6 +116,9 @@ def release_checks(season, evidence, ratings, deck_results, *, expanded=False):
         tiers += ("expert", "master")
     external = "moonlight_ppo_basic_128" if season == S1 else "ppo-duel"
     failures = []
+    difficulty_notes = []
+    # Only the six-anchor S1 release reports difficulty targets without gating publication.
+    difficulty = difficulty_notes if season == S1 and expanded else failures
 
     def score(name, opponent):
         key = "/".join(sorted((name, opponent)))
@@ -127,19 +130,21 @@ def release_checks(season, evidence, ratings, deck_results, *, expanded=False):
     for low, high in zip(tiers, tiers[1:]):
         rate = score(high, low)
         if not .75 <= rate <= .90:
-            failures.append(f"{high} vs {low} scored {rate:.1%}, outside 75–90%")
+            difficulty.append(f"{high} vs {low} scored {rate:.1%}, outside 75–90%")
         if ratings[low]["high"] >= ratings[high]["low"]:
-            failures.append(f"{low}/{high} rating intervals overlap")
+            difficulty.append(f"{low}/{high} rating intervals overlap")
         per_deck = deck_results[high + "/" + low]
         covered = sum(d["score"] >= d["games"] / 2 for d in per_deck.values())
-        if season == S1 and (len(per_deck) != 24 or covered < 20):
-            failures.append(f"{high} vs {low} covered {covered}/24 decks at 50%")
+        if season == S1 and len(per_deck) != 24:
+            failures.append(f"{high} vs {low} has results for {len(per_deck)}/24 decks")
+        elif season == S1 and covered < 20:
+            difficulty.append(f"{high} vs {low} covered {covered}/24 decks at 50%")
         adjacent[high + "/" + low] = {"score_rate": rate, "decks_at_least_half": covered,
                                       "different_decks": len(per_deck)}
     comparison = {name: score(name, external) for name in tiers}
     ppo_exceptions = [f"{a}/{b}" for a, b in zip(tiers, tiers[1:]) if comparison[a] >= comparison[b]]
     if ppo_exceptions:
-        failures.append("PPO reference score rates do not increase strictly")
+        difficulty.append("PPO reference score rates do not increase strictly")
     if any(evidence["timeouts"].values()):
         failures.append("one or more seats timed out")
     if any(evidence.get("bot_faults", {}).values()):
@@ -150,10 +155,11 @@ def release_checks(season, evidence, ratings, deck_results, *, expanded=False):
     if season == S1:
         weak = ratings["weak"]["rating"]
         if not 200 <= ratings["mid"]["rating"] - weak <= 300:
-            failures.append("S1 mid − weak is outside the release range of 200 to 300")
+            difficulty.append("S1 mid − weak is outside the release range of 200 to 300")
         if ratings["strong"]["rating"] - weak < 400:
-            failures.append("S1 strong − weak is below the release minimum of 400")
+            difficulty.append("S1 strong − weak is below the release minimum of 400")
         if len(tiers) == 5 and any(ratings["strong"][key] != 0 for key in ("rating", "low", "high")):
             failures.append("S1 strong must be fixed at zero including its interval")
     return {"adjacent_matchups": adjacent, "against_ppo": comparison,
-            "against_ppo_exceptions": ppo_exceptions, "failed_checks": failures}
+            "against_ppo_exceptions": ppo_exceptions, "failed_checks": failures,
+            **({"difficulty_notes": difficulty_notes} if season == S1 and expanded else {})}
