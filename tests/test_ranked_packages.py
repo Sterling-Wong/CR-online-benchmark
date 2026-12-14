@@ -2,6 +2,7 @@
 
 from contextlib import chdir
 import json
+import runpy
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -93,6 +94,39 @@ class GitRankedPackageChecks(unittest.TestCase):
 
     def write(self, relative, files):
         packages.materialize(files, self.repo / "submissions" / relative)
+
+    def test_retiring_a_closed_release_sample_requires_complete_verified_deletion(self):
+        classify = runpy.run_path(str(ROOT / ".github/scripts/classify-pr.py"))["is_submission"]
+        files = example("s2/one-trick")
+        self.write("_example/s2/one-trick", files)
+        self.write("s2/alice__release-trial", with_metadata(files, name="Release check"))
+        base = self.commit("release sample")
+        trial = self.repo / "submissions/s2/alice__release-trial"
+        (trial / "deck.json").unlink()
+        partial = self.commit("partial deletion")
+        self.assertTrue(classify(base, partial, True))
+        for path in trial.iterdir():
+            path.unlink()
+        trial.rmdir()
+        deleted = self.commit("retire sample")
+        self.assertFalse(classify(base, deleted, True))
+        self.assertTrue(classify(base, deleted, False))
+        with patch("referee.deckbuild.OPEN_SEASONS", {S1, S2}):
+            self.assertTrue(classify(base, deleted, True))
+        self.write("s2/alice__release-trial", files)
+        self.assertTrue(classify(deleted, self.commit("new sample submission"), True))
+        self.git("rm", "-qr", "submissions/s2/alice__release-trial")
+        self.write("s1/alice__submission", example("s1/code"))
+        self.assertTrue(classify(base, self.commit("mixed with entry"), True))
+
+    def test_retirement_never_classifies_custom_strategy_as_an_example(self):
+        classify = runpy.run_path(str(ROOT / ".github/scripts/classify-pr.py"))["is_submission"]
+        files = example("s2/one-trick")
+        self.write("_example/s2/one-trick", files)
+        self.write("s2/alice__release-trial", {**files, "bot.cpp": files["bot.cpp"] + b"// changed"})
+        base = self.commit("custom strategy")
+        self.git("rm", "-qr", "submissions/s2/alice__release-trial")
+        self.assertTrue(classify(base, self.commit("remove custom entry"), True))
 
     def test_s2_closed_for_new_pr_and_old_plan_but_archives_still_readable(self):
         self.write("s1/alice__one", example("s1/code"))

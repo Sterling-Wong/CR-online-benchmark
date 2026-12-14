@@ -50,13 +50,7 @@ jobs:
         run: |
           metadata=$(jq -c '.pull_request | {number,base:{sha:.base.sha},head:{sha:.head.sha},user:{login:.user.login},merge_commit_sha,merged_at,updated_at}' "$GITHUB_EVENT_PATH")
           echo "pull_request=$metadata" >> "$GITHUB_OUTPUT"
-          paths="$RUNNER_TEMP/changed-paths"
-          git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$paths"
-          if [[ $INTERNAL == true ]] && ! grep -Eq '^submissions/(s[12]/)?[^/]+__[^/]+/' "$paths"; then
-            echo 'submission=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'submission=true' >> "$GITHUB_OUTPUT"
-          fi
+          python3 .github/scripts/classify-pr.py >> "$GITHUB_OUTPUT"
       - name: Validate one submission
         if: steps.classify.outputs.submission == 'true'
         id: inspect
