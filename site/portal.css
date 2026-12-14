@@ -883,7 +883,7 @@ dialog {
   box-shadow: 0 24px 64px rgba(0, 0, 0, .75);
 }
 dialog::backdrop { background: rgba(4, 10, 24, .82); backdrop-filter: blur(6px); }
-dialog[open] { display: grid; grid-template-rows: auto 1fr; }
+dialog[open] { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
 .dialog-bar {
   display: flex;
   align-items: center;
@@ -1023,4 +1023,6 @@ td.cell-even { background: rgba(255, 202, 40, .08); color: var(--gold-hi); }
 }
 @media (max-width: 480px) {
   .season-grid { grid-template-columns: 1fr; }
+  .dialog-bar { gap: 6px; padding: 8px; }
+  .dialog-badge { display: none; }
 }
