@@ -692,3 +692,18 @@
    }
 
    /** Draws each look ahead's fresh random state, or null to keep the battle's own. */
+--- a/core/src/main/java/org/crforge/core/battle/projectile/ProjectileEntity.java
++++ b/core/src/main/java/org/crforge/core/battle/projectile/ProjectileEntity.java
+@@ -532,6 +532,11 @@
+   public void launchAcross(ProjectileEntity source, int sx, int sy, int hx, int hy) {
+     refuseUnitOnly("shot by a projectile");
+-    if (source.root == null) {
++    // The archer can leave during cleanup between launch and the starting action.
++    // Keep both side arrows rootless, just as when she leaves one tick later.
++    boolean orphanedSideArrow =
++        data.name().equals("EliteArcherHero_Ability_Triple_Shot_Projectile")
++            && source.data.name().equals("EliteArcherHero_Ability_Power_Shot_Projectile_Middle");
++    if (source.root == null && !orphanedSideArrow) {
+       throw new UnsupportedOperationException(
+           data.name()
+               + " is shot by "

@@ -13,4 +13,4 @@ if [[ ! -f "$CR_ARENA_CRFORGE_RUNTIME/build.json" ]]; then
     sleep "$delay"
   done
 fi
-python3.12 -B -c 'from engine.runtime import distribution_path, runtime_identity; runtime_identity(distribution_path())'
+python3.12 -B -c 'from engine.runtime import distribution_path, runtime_identity; import json; print(json.dumps(runtime_identity(distribution_path()), sort_keys=True))'
