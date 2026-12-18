@@ -1,0 +1,14 @@
+{
+  "name": "deepseek-V4-1-Flash-1214-dsh-Max",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Original handwritten C++ heuristic bot, started from the official starter template",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "DeepSeek-V4.1-Flash（思考档位无法确认）",
+  "tool": "DeepSeek Harness (dsh)",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Handwritten heuristic bot: grouped tower-damage threat model, spell/ability usage, opponent elixir tracking from public events, lane-aligned placement, counter-push and cheap cycling."
+}

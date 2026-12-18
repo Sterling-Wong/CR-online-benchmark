@@ -1,0 +1,14 @@
+{
+  "name": "chatgpt-6-3-astra-codex-Max",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten search",
+  "code_source": "本次 S1 限时赛由 AI 从官方 C++ 脚手架起步，独立编写全部决策与近似模拟代码。使用官方 SDK、S1 公开卡组与本轮公开视角实验。",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "GPT-6（参赛标识 chatgpt-6-3-astra-codex-Max，思考档位无法确认）",
+  "tool": "Codex CLI",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "从公开出牌推断对手的圣水和卡牌循环，比较等待、不同落点、法术与英雄技能的短时推演结果，再评估对手反制和后续支援。"
+}
