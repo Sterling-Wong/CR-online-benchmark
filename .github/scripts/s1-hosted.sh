@@ -44,7 +44,7 @@ PY
       fi
     done
     ;;
-  play)
+  play|first-pair)
     cores=$(nproc)
     ram_workers=$(awk '/^MemAvailable:/ { print int($2 / 2097152) }' /proc/meminfo)
     (( WORKERS > cores )) && WORKERS=$cores
@@ -77,6 +77,11 @@ PY
         fi
         if [[ "$LEG" == plan ]]; then exit 0; fi
         evaluate=("$py" -u -m referee.s1_event evaluate --plan "$plan" --runtime "$ledger" --shard "$shard" --workers "$WORKERS" "${entrants[@]}")
+        if [[ "$1" == first-pair ]]; then
+          "${evaluate[@]}" --limit 2
+          test "$(find "$ledger/matches" -name receipt.json | wc -l)" -eq 2
+          exit 0
+        fi
         if [[ "$LEG" == smoke ]]; then
           "${evaluate[@]}" --limit 2
           # Start a fresh evaluator and require it to preserve the first sealed results.

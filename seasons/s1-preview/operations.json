@@ -40,5 +40,12 @@
     "kind": "referee_change",
     "summary": "横评隔离宿主机公共临时目录。Docker 客户端在本轮临时目录启动，容器内编译参数和对局规则不变。横评源码摘要由 a0cde9f4bb97 更新至 8132774f2d3d，无需重评。原校准证据保持不变。",
     "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/blob/main/docs/participant/CONDITIONS.md"
+  },
+  {
+    "id": "s1-rolling-20261218",
+    "date": "2026-12-18",
+    "kind": "referee_change",
+    "summary": "横评允许追加封箱选手，按原计划核验旧回执。横评源码摘要由 8132774f2d3d 更新至 9a9efc4e0916。登记主机临时目录调整后的编译驱动指纹 7ed1441e4a3e，保留定标指纹 80ce2a68d8db 和全部原始回执。对局、编译参数和计分规则不变。",
+    "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/blob/codex/s1-cpp-first/docs/participant/CONDITIONS.md"
   }
 ]

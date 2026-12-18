@@ -237,6 +237,10 @@ def _calibrated_environment(config, *, receipts=False):
             raise ValueError("invalid S1 calibration amendment source binding")
         if not receipts:
             result["referee_sha256"] = amendment["event_referee_sha256"]
+            if "event_compiler" in amendment:
+                if not re.fullmatch(r"docker-compiler:[0-9a-f]{64}", amendment["event_compiler"]):
+                    raise ValueError("invalid event compiler fingerprint")
+                result["compiler"] = amendment["event_compiler"]
     return result
 
 
@@ -281,12 +285,55 @@ def environment():
     return {**_environment(False, official_image()), "compiler": compiler_fingerprint(compiler_identity())}
 
 
+def _in_round(game, ids):
+    return all(key.startswith("official:") or key in ids for key in game["players"])
+
+
+def game_plan_id(plan, game):
+    """A game belongs to the first frozen roster containing both players."""
+    for previous in plan.get("previous_rounds", []):
+        if _in_round(game, previous["ids"]):
+            return previous["plan_id"]
+    return plan["plan_id"]
+
+
+def _verify_rounds(plan):
+    """Reconstruct each ancestor byte-for-byte from the expanded schedule."""
+    if "previous_rounds" not in plan:
+        return
+    history = plan["previous_rounds"]
+    if plan["mode"] != "official" or not plan["environment"] or not isinstance(history, list) or not history:
+        raise ValueError("only bound official events can be extended")
+    current = {row["id"] for row in plan["roster"]}
+    earlier = set()
+    for index, previous in enumerate(history):
+        ids = set(previous["ids"])
+        if len(ids) < 2 or not earlier < ids < current or sorted(ids) != previous["ids"]:
+            raise ValueError("each round must strictly expand the frozen roster")
+        ancestor = {k: v for k, v in plan.items() if k not in ("previous_rounds", "plan_id")}
+        ancestor["roster"] = [row for row in plan["roster"] if row["id"] in ids]
+        ancestor["games"] = [game for game in plan["games"] if _in_round(game, ids)]
+        if index:
+            ancestor["previous_rounds"] = history[:index]
+        if records.digest(ancestor) != previous["plan_id"]:
+            raise ValueError("expanded schedule differs from a frozen ancestor")
+        earlier = ids
+
+
+def extend_plan(plan, previous):
+    plan["previous_rounds"] = [*previous.get("previous_rounds", []),
+                               {"plan_id": previous["plan_id"], "ids": sorted(r["id"] for r in previous["roster"])}]
+    _verify_rounds(plan)
+
+
 def make_plan(event, mode, *, roster_path=None, collection=None, report=None, calibration_runtime=None,
-              bind_environment=False, entrants=None, environment_from=None):
+              bind_environment=False, entrants=None, environment_from=None, calibrated=False, extend=None):
     if not valid_event_id(event) or mode not in MODES:
         raise ValueError("invalid S1 event ID or mode")
+    if (calibrated or extend) and mode != "official":
+        raise ValueError("calibrated plans and extensions require official mode")
     if mode == "official":
-        if roster_path is None or collection is None or ((bind_environment or environment_from is not None) and entrants is None):
+        if roster_path is None or collection is None or ((bind_environment or environment_from or calibrated or extend) and entrants is None):
             raise ValueError("official mode needs --roster and --collection, plus --entrants for evaluation")
         roster, inputs = collect(roster_path, collection)
     else:
@@ -301,6 +348,10 @@ def make_plan(event, mode, *, roster_path=None, collection=None, report=None, ca
         provenance = {"status": "test-only", "games": 0}
     referee = source_hash()
     bound = environment() if bind_environment else None
+    if calibrated or extend:
+        bound = _calibrated_environment(config)
+        if bound["referee_sha256"] != referee:
+            raise ValueError("source differs from the released event evaluator")
     if environment_from is not None:
         previous = read_plan(environment_from)
         bound = previous["environment"]
@@ -326,6 +377,8 @@ def make_plan(event, mode, *, roster_path=None, collection=None, report=None, ca
             "referee_sha256": referee, "engine_lock": LOCK,
             "sdk_sha256": {name: hashlib.sha256((SDK / name).read_bytes()).hexdigest() for name in SDK_FILES},
             "environment": bound, "games": games}
+    if extend:
+        extend_plan(plan, read_plan(extend))
     return {**plan, "plan_id": records.digest(plan)}
 
 
@@ -337,4 +390,5 @@ def read_plan(path):
             or not valid_event_id(data.get("event"))
             or data.get("reference") != REFERENCE or records.digest(data) != checksum):
         raise ValueError("invalid independent S1 event plan")
+    _verify_rounds(data)
     return {**data, "plan_id": checksum}

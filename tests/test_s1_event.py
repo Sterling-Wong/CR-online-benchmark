@@ -63,6 +63,9 @@ class EventScheduleTests(unittest.TestCase):
         current = s1_event_plan._calibrated_environment(config)
         self.assertEqual(archived["referee_sha256"], "a" * 64)
         self.assertEqual(current, {**archived, "referee_sha256": "b" * 64})
+        config["calibration_amendment"]["event_compiler"] = "docker-compiler:" + "c" * 64
+        self.assertEqual(s1_event_plan._calibrated_environment(config)["compiler"], "docker-compiler:" + "c" * 64)
+        self.assertEqual(s1_event_plan._calibrated_environment(config, receipts=True), archived)
         env["referee_sha256"] = "c" * 64
         with self.assertRaises(ValueError):
             s1_event_plan._calibrated_environment(config)

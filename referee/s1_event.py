@@ -18,6 +18,7 @@ from .s1_event_plan import (
     calibration,
     environment,
     fixtures,
+    game_plan_id,
     make_plan,
     official_anchors,
     read_plan,
@@ -37,7 +38,7 @@ def _spec(plan, game, versions, pool):
             "decks": [pool["decks"][choice] for choice in game["deck_ids"]], "settings": pool["settings"],
             "bots": versions, "seed": game["seed"], "replay_public": game["selected_replay"],
             "seat_limits": [limits_for(version["track"]) for version in versions],
-            "competition": {**game, "event_plan": plan["plan_id"]}}
+            "competition": {**game, "event_plan": game_plan_id(plan, game)}}
 
 
 def _deck_pool(plan):
@@ -54,7 +55,7 @@ def _receipt(plan, planned, versions, pool, path):
     spec = receipt["spec"]
     competition_data = spec.get("competition", {})
     game = planned.get(competition_data.get("id"))
-    if (game is None or competition_data.get("event_plan") != plan["plan_id"]
+    if (game is None
             or len(spec["bots"]) != 2
             or any(records.digest(bot) != versions[key]["version_sha256"]
                    for bot, key in zip(spec["bots"], game["players"], strict=True))
@@ -84,22 +85,31 @@ def completed(plan, runtime):
     return receipts
 
 
+def _round_games(plan):
+    if not plan.get("previous_rounds"):
+        return plan["games"]
+    return [g for g in plan["games"] if game_plan_id(plan, g) == plan["plan_id"]]
+
+
 def shard_games(plan, shard):
-    pairs = list(dict.fromkeys(game["pair"] for game in plan["games"]))
+    games = _round_games(plan)
+    pairs = list(dict.fromkeys(game["pair"] for game in games))
     assigned = {pairs[i] for i in competition.shard_indices(shard, len(pairs))}
-    return [game for game in plan["games"] if game["pair"] in assigned]
+    return [game for game in games if game["pair"] in assigned]
 
 
 def status(plan, receipts, shards=1):
     if not 1 <= shards <= 256:
         raise ValueError("shards must be between 1 and 256")
-    pairs = list(dict.fromkeys(game["pair"] for game in plan["games"]))
+    games = _round_games(plan)
+    pairs = list(dict.fromkeys(game["pair"] for game in games))
     assignments = {pair: i % shards for i, pair in enumerate(pairs)}
-    missing = Counter(assignments[g["pair"]] for g in plan["games"] if g["id"] not in receipts)
+    missing = Counter(assignments[g["pair"]] for g in games if g["id"] not in receipts)
     return {"event": plan["event"], "plan_id": plan["plan_id"], "mode": plan["mode"],
             "planned": len(plan["games"]), "completed": len(receipts),
             "bot_faults": sum(r["status"] == "bot_fault" for r in receipts.values()),
             "missing": len(plan["games"]) - len(receipts),
+            "round_games": len(games), "missing_previous": len(plan["games"]) - len(receipts) - sum(missing.values()),
             "missing_shards": sorted(missing), "remaining_by_shard": dict(sorted(missing.items()))}
 
 
@@ -325,6 +335,8 @@ def main(argv=None):
     binding = planner.add_mutually_exclusive_group()
     binding.add_argument("--bind-environment", action="store_true", help="freeze the prepared Docker environment")
     binding.add_argument("--environment-from", type=Path, help="reuse the verified environment in a hosted S1 plan")
+    binding.add_argument("--calibrated", action="store_true", help="pin the audited hosted environment for S1")
+    binding.add_argument("--extend", type=Path, help="freeze an expanded roster and schedule only new pairings")
     planner.add_argument("--shards", type=int, default=1)
     for command in ("evaluate", "validate", "publish", "export", "import"):
         sub = commands.add_parser(command)
@@ -348,7 +360,7 @@ def main(argv=None):
         plan = make_plan(args.event, args.mode, roster_path=args.roster, collection=args.collection,
                          report=args.calibration, calibration_runtime=args.calibration_runtime,
                          bind_environment=args.bind_environment, entrants=args.entrants,
-                         environment_from=args.environment_from)
+                         environment_from=args.environment_from, calibrated=args.calibrated, extend=args.extend)
         if args.output.exists() and read_plan(args.output) != plan:
             raise ValueError("existing plan differs; retain the frozen plan or choose a new event ID")
         result = status(plan, {}, args.shards)

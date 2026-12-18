@@ -63,6 +63,32 @@ S1 横评事件 ID 在本地和云端使用同一规则。长度为 1–64 个�
 
 4. **进入 S1 社区池**。主理人核验并发布首期正式作品及比赛回执。社区榜复用原有赛果，后续随社区对局更新，独立横评排名保持不变。
 
+### 分批收卷与增量补赛
+
+主理人可以按批次冻结名单。首批用 `plan --calibrated` 绑定已核验的云端环境，每片开赛时仍会实测并比对。后续批次保留原事件 ID 和全部原选手，在私有收卷目录中增加新条目。以下命令在仓库根目录执行，`COLLECTION` 指向扩充后的完整收卷目录，`cal` 指向已恢复的定标目录。
+
+```bash
+event=s1-cpp-first
+stage=events/$event
+next=$(mktemp -d)
+python -m referee.s1_event plan --mode official --event "$event" --shards 20 \
+  --extend "$stage/plan.json" --collection "$COLLECTION" --roster "$COLLECTION/roster.json" \
+  --calibration "$cal/audit/report.json" --calibration-runtime "$cal/ledger" \
+  --entrants "$stage/entrants" --output "$next/plan.json" &&
+  cp "$next/plan.json" "$stage/plan.json"
+```
+
+计划只允许增加选手。工具按历次名单重建旧计划并核对摘要，原作品、对局、种子和环境均须保持一致。提交更新后的计划和作品包后，以 `official` 启动新批次。云端仅分配新增选手对锚点、对原选手和新增选手之间的比赛。跨批次无需填写 `resume`。同批次缺片仍按原提交和分片数续跑。
+
+每批正式分片的 artifact 保留 30 天，须在到期前归档。解包后，用最新计划将各批次原始分片逐个导入同一本地账本。
+
+```bash
+python -m referee.s1_event import --plan "$stage/plan.json" --source "$shard_dir" --runtime "$ledger"
+python -m referee.s1_event validate --plan "$stage/plan.json" --runtime "$ledger" --shards 20
+```
+
+`round_games` 是本批局数，`missing_shards` 只列本批缺片，`missing_previous` 是尚未收齐的历史局数。`missing` 为零后，用最新计划和完整账本在新目录执行 `publish`，统一重算 BT、区间和互克矩阵。归档沿用原始回执和回放。
+
 ### 3. 赛场开发预算口径
 
 组织者在开赛前选定同赛道统一的时长预算、硬件配置、最大并发度与练习种子段，并写入第一节的公共条件记录。

@@ -66,6 +66,47 @@ class OpeningTests(test_s1_event.SyntheticReceipts, unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(portal.leaderboard(self.runtime)["s1"])
 
+    def test_extension_preserves_original_receipts_and_only_plays_new_pairs(self):
+        original = self.plan
+        for game in original["games"]:
+            self.write_receipt(self.source, game)
+        roster, entries = s1_event_plan.fixtures()
+        extra = dict(roster[2], seal_sha256="c" * 64, commit="d" * 40)
+        files, origin = entries[extra["id"]]
+        packages.materialize(files, self.root / "entrants" / origin["event_entrant"])
+        self.versions[extra["id"]] = _version((files, origin))
+        plan = {k: v for k, v in original.items() if k != "plan_id"}
+        plan["roster"] = original["roster"] + [extra]
+        plan["games"] = s1_event_plan.games_for("first", "official", [r["id"] for r in plan["roster"]],
+                                               [r["id"] for r in plan["anchors"]], list(self.pool["decks"]))
+        s1_event_plan.extend_plan(plan, original)
+        records.write(self.root / "plan.json", {**plan, "plan_id": records.digest(plan)})
+        self.plan = s1_event_plan.read_plan(self.root / "plan.json")
+        incoming = self.root / "new"
+        delta = [g for i in range(20) for g in s1_event.shard_games(self.plan, f"{i}/20")]
+        self.assertEqual(len(delta), 432)
+        self.assertTrue(all(extra["id"] in g["players"] for g in delta))
+        for game in delta:
+            self.write_receipt(incoming, game)
+        stats = s1_event.status(self.plan, s1_event.completed(self.plan, incoming), 20)
+        self.assertEqual(stats["missing_previous"], 432)
+        self.assertFalse(stats["missing_shards"])
+        self.assertEqual(s1_event.copy_ledger(self.plan, incoming, self.source)["missing"], 0)
+        s1_opening.restore(self.runtime, self.pack())
+        self.assertEqual(len(s1_opening.read(self.runtime)[1]), 864)
+        with self.assertRaisesRegex(ValueError, "frozen S1 assignment"):
+            s1_event.completed(original, incoming)
+
+        for change in ({"environment": {"runtime": "other"}},
+                       {"roster": [{**plan["roster"][0], "sha256": "a" * 64}, *plan["roster"][1:]]},
+                       {"games": [{**plan["games"][0], "seed": 0}, *plan["games"][1:]]}):
+            changed = {**plan, **change}
+            records.write(self.root / "bad.json", {**changed, "plan_id": records.digest(changed)})
+            with self.assertRaisesRegex(ValueError, "frozen ancestor"):
+                s1_event_plan.read_plan(self.root / "bad.json")
+        with self.assertRaisesRegex(ValueError, "strictly expand"):
+            s1_event_plan.extend_plan(dict(original), original)
+
     def test_restore_scores_and_publish_once_then_join_pr(self):
         for i, game in enumerate(self.plan["games"]):
             self.write_receipt(self.source, game, fault=0 if i == 0 else None, scored_win=i % 3 == 0)
