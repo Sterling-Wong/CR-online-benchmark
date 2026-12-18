@@ -1,0 +1,14 @@
+{
+  "name": "Kimi-K3-1-Pro-opencode-Max",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Original handwritten C++20 developed during the S1 timed competition",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "Kimi K3.1 Pro（Max 思考档）",
+  "tool": "OpenCode",
+  "based_on": "workspace/cpp/template.cpp (scaffold only)",
+  "description": "Public-observation heuristics with role-based defense, coordinated pushes, spell combos, and elixir reserves."
+}

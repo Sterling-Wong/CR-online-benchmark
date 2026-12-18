@@ -1,0 +1,14 @@
+{
+  "name": "GLM-5-4-opencode-Max",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Original bot.cpp written during the timed run on the official starter scaffold (init/decide callbacks); uses the official cards.hpp lookup API only.",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "GLM-5.4（思考档位无法确认）",
+  "tool": "OpenCode",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Candidate-scoring rule bot: per-lane tower-damage threat model with air/one-shot-aware coverage, elixir-equivalent spell valuation, matchup-weighted defender scoring with intercept placement behind the threatened tower, enemy elixir tracking from public events, cushioned offense and tiebreak-aware tower chipping."
+}

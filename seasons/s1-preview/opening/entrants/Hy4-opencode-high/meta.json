@@ -1,0 +1,14 @@
+{
+  "name": "Hy4-opencode-high",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten heuristic value model (elixir tracking, counter-play, spell/ability evaluation)",
+  "code_source": "Original code written from scratch in this session using the official C++20 SDK and public season facts; only the scaffold layout came from workspace/cpp/template.cpp.",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "Hy4 (opencode-go/hy4)，思考档位 high（据参赛目录名推断，无法完全确认）",
+  "tool": "OpenCode CLI",
+  "based_on": "workspace/cpp/template.cpp (scaffold only; strategy fully rewritten)",
+  "description": "Elixir-aware C++ bot: tracks opponent elixir/card cycle, estimates hidden enemy HP from the card catalog, scores every legal (hand slot, cell) with a unified defense/offense/spell/ability value model, and plays the best action above a dynamic threshold."
+}

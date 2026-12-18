@@ -1,0 +1,14 @@
+{
+  "name": "mimo-v2-6-pro-opencode-default",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "CR Online Benchmark starter template (workspace/cpp/template.cpp), strategy code written from scratch for S1",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "MiMo-V2.6-Pro（思考档位无法确认）",
+  "tool": "OpenCode CLI",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Heuristic S1 bot: threat-scored defence (building pulls, anti-air, chump blocks) driven by a public-state world model and enemy-elixir estimate; win-condition offence (tanks back, fast pressure at the bridge, direct tower harass), value-based spells with tower-finisher logic, and elixir-disciplined dispatch with leak prevention and lead-protection."
+}

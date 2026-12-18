@@ -1,0 +1,14 @@
+{
+  "name": "minimax-M4-opencode-xHigh",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "CR Online Benchmark starter template + 本轮从零手写（未复用任何外部策略代码）",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "MiniMax M4（思考档位 xHigh）",
+  "tool": "opencode",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "候选落点生成 + 8 秒微模拟打分：把场上单位与塔统一建模，每个可出牌评估 10~20 个落点（防守拉位、后排投资、桥头施压、跟进推进、法术瞄准敌群质心），按模拟后的局面价值减圣水成本选最优；叠加对手圣水估计、24 套牌池反推对手牌组与手牌、对手最强应对（二层推演）与英雄技能释放。"
+}
