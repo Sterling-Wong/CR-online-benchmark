@@ -1,7 +1,7 @@
 {
   "source_url": "https://github.com/voonhous/crforge.git",
   "source_commit": "81c05ce30c02180c3a03234ce6f77a3ea40e15cd",
-  "patch_sha256": "319eb909e03612f8128b25f8a1d2a1c13809ba3c2e716bb1192b7ec9bef15bde",
+  "patch_sha256": "98bf027a5d6c65b352cb2e0577559551c1f8aa53f2ace0da9ba171afe2478a16",
   "bridge_api_version": 2,
   "java_major": 21,
   "data_version": "16.635.8",

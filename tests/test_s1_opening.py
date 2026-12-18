@@ -66,6 +66,40 @@ class OpeningTests(test_s1_event.SyntheticReceipts, unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(portal.leaderboard(self.runtime)["s1"])
 
+    def test_recovery_pins_old_outcomes_and_runs_only_missing_games(self):
+        old = self.plan
+        old["engine_lock"] = old["environment"]["crforge_lock"] = {"patch_sha256": "1" * 64}
+        old["plan_id"] = records.digest({k: v for k, v in old.items() if k != "plan_id"})
+        first, second = old["games"][:2]
+        old_path = self.write_receipt(self.source, first)
+        original_bytes = old_path.read_bytes()
+        old_sha = records.read_receipt(old_path)["sha256"]
+        fresh = dict(old, referee_sha256="3" * 64, environment={**old["environment"], "referee_sha256": "3" * 64})
+        self.plan = s1_event_plan.recover_plan(fresh, old, {first["id"]: old_sha}, run=42, commit="a" * 40)
+        records.write(self.root / "recovered.json", self.plan)
+        self.assertEqual(self.plan, s1_event_plan.read_plan(self.root / "recovered.json"))
+        with self.assertRaisesRegex(ValueError, "restore the original shard"):
+            s1_event.evaluate(self.plan, self.root / "empty")
+
+        def play(jobs, **kwargs):
+            self.assertEqual(len(jobs), 1)
+            self.assertEqual(jobs[0][3]["competition"]["id"], second["id"])
+            return [records.read_receipt(self.write_receipt(self.source, second))]
+
+        with (patch.object(s1_event, "evaluate_many", side_effect=play),
+              patch.object(s1_event, "environment", return_value=fresh["environment"]),
+              patch.object(s1_event, "source_hash", return_value=fresh["referee_sha256"]),
+              patch.object(s1_event, "official_image", return_value="test")):
+            result = s1_event.evaluate(self.plan, self.source, entrants=self.root / "entrants", limit=1)
+        self.assertEqual((result["already_complete"], result["played"]), (1, 1))
+        self.assertEqual(original_bytes, old_path.read_bytes())
+        self.write_receipt(self.source, first, scored_win=True)
+        with self.assertRaisesRegex(ValueError, "original receipt changed"):
+            s1_event.completed(self.plan, self.source)
+        with self.assertRaisesRegex(ValueError, "original draw"):
+            s1_event_plan.recover_plan({**fresh, "games": fresh["games"][1:]}, old,
+                                       {first["id"]: old_sha}, run=42, commit="a" * 40)
+
     def test_extension_preserves_original_receipts_and_only_plays_new_pairs(self):
         original = self.plan
         for game in original["games"]:

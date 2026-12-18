@@ -21,7 +21,7 @@ def _check_limits(spec):
         raise ValueError("calibration used different timing or resource limits")
 
 
-def recover_manifest(path, runtime, jobs, entries, season):
+def recover_manifest(path, runtime, jobs, entries, season, *, engine_lock=LOCK):
     manifest = json.loads(path.read_bytes())
     expected = Counter(_identity([bot[1]["official"] for bot in inputs], options["competition"], seed)
                        for inputs, _, seed, options in jobs)
@@ -41,7 +41,7 @@ def recover_manifest(path, runtime, jobs, entries, season):
         ids = tuple(b["official"] for b in spec["bots"])
         identity = _identity(ids, row, spec["seed"])
         if (expected[identity] <= 0 or record["sha256"] != r["sha256"] or spec["season"] != season
-                or spec["crforge_lock"] != LOCK or spec.get("replay_public") is not False
+                or spec["crforge_lock"] != engine_lock or spec.get("replay_public") is not False
                 or any(versions.get(b["official"]) != b for b in spec["bots"])):
             raise ValueError(f"unexpected calibration input for {mid}")
         _check_limits(spec)
