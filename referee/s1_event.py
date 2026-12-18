@@ -34,11 +34,15 @@ def _rows(plan):
 
 
 def _spec(plan, game, versions, pool):
-    return {**plan["environment"], "season": S1, "deck_ids": game["deck_ids"],
+    source = plan.get("recovery", {})
+    inherited = game["id"] in source.get("receipts", {})
+    env = source["environment"] if inherited else plan["environment"]
+    origin = source["plan_id"] if inherited else game_plan_id(plan, game)
+    return {**env, "season": S1, "deck_ids": game["deck_ids"],
             "decks": [pool["decks"][choice] for choice in game["deck_ids"]], "settings": pool["settings"],
             "bots": versions, "seed": game["seed"], "replay_public": game["selected_replay"],
             "seat_limits": [limits_for(version["track"]) for version in versions],
-            "competition": {**game, "event_plan": game_plan_id(plan, game)}}
+            "competition": {**game, "event_plan": origin}}
 
 
 def _deck_pool(plan):
@@ -61,6 +65,9 @@ def _receipt(plan, planned, versions, pool, path):
                    for bot, key in zip(spec["bots"], game["players"], strict=True))
             or spec != _spec(plan, game, spec["bots"], pool)):
         raise ValueError(f"receipt differs from the frozen S1 assignment: {receipt['match_id']}")
+    expected = plan.get("recovery", {}).get("receipts", {}).get(game["id"])
+    if expected is not None and receipt["sha256"] != expected:
+        raise ValueError(f"original receipt changed: {game['id']}")
     if (len(receipt.get("metrics", ())) != 2
             or any(type(seat.get("timeouts")) is not int or seat["timeouts"] < 0 for seat in receipt["metrics"])):
         raise ValueError(f"receipt is missing per-seat timeout counts: {receipt['match_id']}")
@@ -146,6 +153,9 @@ def evaluate(plan, runtime, *, shard="0/1", workers=2, entrants=None, limit=None
     selected = shard_games(plan, shard)
     prior = completed(plan, runtime)
     missing = [g for g in selected if g["id"] not in prior]
+    inherited = plan.get("recovery", {}).get("receipts", {})
+    if any(g["id"] in inherited for g in missing):
+        raise ValueError("restore the original shard before resuming sealed games")
     if not missing:
         return {"selected": len(selected), "already_complete": len(selected), "played": 0, "missing": 0}
     if plan["environment"] is None or source_hash() != plan["referee_sha256"] or environment() != plan["environment"]:

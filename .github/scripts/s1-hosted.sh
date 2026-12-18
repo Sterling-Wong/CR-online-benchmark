@@ -11,7 +11,15 @@ name="s1-$EVENT-$LABEL-$INDEX-of-$COUNT"
 case "$1" in
   restore)
     for run in $RESUME; do
-      test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$GITHUB_SHA"
+      source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)
+      if [[ "$source_sha" != "$GITHUB_SHA" ]]; then
+        [[ "$LEG" == official ]]
+        frozen="events/$EVENT/plan.json"
+        jq -e --arg commit "$source_sha" --argjson run "$run" --arg event "$EVENT" \
+          '.mode == "official" and .event == $event and .recovery.commit == $commit and .recovery.run == $run' \
+          "$frozen" >/dev/null
+        git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
+      fi
       # Partial runs list only their chosen matrix rows. Absence from that
       # list is different from an expected job returning damaged evidence.
       job="$LABEL · $shard"
@@ -36,7 +44,12 @@ PY
         python3 workspace/s1_evidence.py "$name" "$prior/evidence.tar.gz" < "$prior/job.log"
       fi
       python3.12 -c 'import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")' "$prior/evidence.tar.gz" "$prior"
-      if [[ -e "$prior/plan.json" ]]; then
+      if [[ "$source_sha" != "$GITHUB_SHA" ]]; then
+        git show "$source_sha:events/$EVENT/plan.json" | cmp - "$prior/plan.json"
+        test "$(jq -r .plan_id "$prior/plan.json")" = "$(jq -r .recovery.plan_id "$frozen")"
+        cp "$frozen" "$plan"
+        "$py" -m referee.s1_event import --plan "$plan" --source "$prior" --runtime "$ledger"
+      elif [[ -e "$prior/plan.json" ]]; then
         if [[ -e "$plan" ]]; then cmp "$plan" "$prior/plan.json"; else cp "$prior/plan.json" "$plan"; fi
         "$py" -m referee.s1_event import --plan "$plan" --source "$prior" --runtime "$ledger"
       else
@@ -44,7 +57,7 @@ PY
       fi
     done
     ;;
-  play|first-pair)
+  play|first-pair|recovery-check)
     cores=$(nproc)
     ram_workers=$(awk '/^MemAvailable:/ { print int($2 / 2097152) }' /proc/meminfo)
     (( WORKERS > cores )) && WORKERS=$cores
@@ -77,6 +90,19 @@ PY
         fi
         if [[ "$LEG" == plan ]]; then exit 0; fi
         evaluate=("$py" -u -m referee.s1_event evaluate --plan "$plan" --runtime "$ledger" --shard "$shard" --workers "$WORKERS" "${entrants[@]}")
+        if [[ "$1" == recovery-check ]]; then
+          # Verify that the first missing game can finish before scheduling the rest.
+          if jq -e '.recovery != null' "$plan" >/dev/null; then
+            find "$ledger/matches" -name receipt.json -print | sort > "$stage/before.txt"
+            "${evaluate[@]}" --limit 1
+            find "$ledger/matches" -name receipt.json -print | sort > "$stage/after.txt"
+            while read -r receipt; do
+              jq -e '.status == "completed" and .result.complete == true' "$receipt" >/dev/null
+              jq -c '{match_id, game: .spec.competition.id, tick: .result.tick}' "$receipt"
+            done < <(comm -13 "$stage/before.txt" "$stage/after.txt")
+          fi
+          exit 0
+        fi
         if [[ "$1" == first-pair ]]; then
           "${evaluate[@]}" --limit 2
           test "$(find "$ledger/matches" -name receipt.json | wc -l)" -eq 2

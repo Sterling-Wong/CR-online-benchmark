@@ -47,5 +47,12 @@
     "kind": "referee_change",
     "summary": "横评允许追加封箱选手，按原计划核验旧回执。横评源码摘要由 8132774f2d3d 更新至 9a9efc4e0916。登记主机临时目录调整后的编译驱动指纹 7ed1441e4a3e，保留定标指纹 80ce2a68d8db 和全部原始回执。对局、编译参数和计分规则不变。",
     "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/blob/codex/s1-cpp-first/docs/participant/CONDITIONS.md"
+  },
+  {
+    "id": "s1-archer-side-arrows-20261218",
+    "date": "2026-12-18",
+    "kind": "referee_change",
+    "summary": "英雄离场后，已发射的三连射可继续生成侧箭。原定标和首批已封存的 14,151 份回执保留原始引擎摘要。仅缺失局使用补丁 98bf027a5d6c，种子和席位不变。",
+    "reference": "https://github.com/Sterling-Wong/CR-online-benchmark/actions/runs/50237619974"
   }
 ]

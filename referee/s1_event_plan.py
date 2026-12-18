@@ -203,13 +203,14 @@ def calibration(config, report, runtime):
     _, entries, jobs = anchors.calibration_schedule(S1)
     if len(jobs) != 9000 or report is None or runtime is None:
         raise ValueError("provide the full six-anchor calibration report and ledger")
-    receipts = calibration_audit.recover_manifest(report, runtime, jobs, entries, S1)
+    frozen_environment = _calibrated_environment(config, receipts=True)
+    receipts = calibration_audit.recover_manifest(report, runtime, jobs, entries, S1,
+                                                  engine_lock=frozen_environment["crforge_lock"])
     evidence, _ = anchors.summarize(receipts)
     if (evidence["receipts_sha256"] != frozen["receipts_sha256"]
             or any(r["status"] != "completed" for r in receipts) or any(evidence["timeouts"].values())
             or any(r["spec"]["runtime"] != "docker" for r in receipts)):
         raise ValueError("calibration receipts differ from the released evidence")
-    frozen_environment = _calibrated_environment(config, receipts=True)
     if any(any(receipt["spec"].get(key) != value for key, value in frozen_environment.items())
            for receipt in receipts):
         raise ValueError("calibration is inconsistent with the released evaluation environment")
@@ -241,6 +242,15 @@ def _calibrated_environment(config, *, receipts=False):
                 if not re.fullmatch(r"docker-compiler:[0-9a-f]{64}", amendment["event_compiler"]):
                     raise ValueError("invalid event compiler fingerprint")
                 result["compiler"] = amendment["event_compiler"]
+            if "event_engine_build" in amendment:
+                build = amendment["event_engine_build"]
+                if (LOCK != {**locked["crforge_lock"], "patch_sha256": build["patch_sha256"]}
+                        or build != {**locked["engine_build"], "patch_sha256": LOCK["patch_sha256"],
+                                     "digests": {**locked["engine_build"]["digests"],
+                                                 "env/lib": build["digests"]["env/lib"]}}
+                        or not _sha(build["digests"]["env/lib"])):
+                    raise ValueError("engine amendment may only replace the pinned Java patch and libraries")
+                result.update(engine_build=build, crforge_lock=LOCK)
     return result
 
 
@@ -321,9 +331,45 @@ def _verify_rounds(plan):
 
 
 def extend_plan(plan, previous):
+    if "recovery" in previous:
+        plan["recovery"] = previous["recovery"]
     plan["previous_rounds"] = [*previous.get("previous_rounds", []),
                                {"plan_id": previous["plan_id"], "ids": sorted(r["id"] for r in previous["roster"])}]
     _verify_rounds(plan)
+
+
+def _verify_recovery(plan):
+    """Reconstruct the original draw. Only the evaluator binding may change."""
+    if "recovery" not in plan:
+        return
+    recovery = plan["recovery"]
+    if (plan["mode"] != "official" or not plan["environment"]
+            or not packages.HEX.fullmatch(recovery["commit"]) or type(recovery["run"]) is not int
+            or recovery["run"] <= 0 or not recovery["receipts"]):
+        raise ValueError("invalid recovery source")
+    original = {k: v for k, v in plan.items() if k not in ("plan_id", "recovery", "previous_rounds")}
+    if plan.get("previous_rounds"):
+        ids = set(plan["previous_rounds"][0]["ids"])
+        original["roster"] = [row for row in plan["roster"] if row["id"] in ids]
+        original["games"] = [g for g in plan["games"] if _in_round(g, ids)]
+    env = recovery["environment"]
+    original.update(environment=env, referee_sha256=env["referee_sha256"], engine_lock=env["crforge_lock"],
+                    anchor_config_sha256=recovery["anchor_config_sha256"])
+    if (records.digest(original) != recovery["plan_id"]
+            or not recovery["receipts"].keys() <= {g["id"] for g in original["games"]}
+            or not all(_sha(sha) for sha in recovery["receipts"].values())):
+        raise ValueError("recovery differs from the original draw")
+
+
+def recover_plan(plan, original, receipts, *, run, commit):
+    """Pin verified results from an interrupted first round without resealing them."""
+    if any(k in p for p in (plan, original) for k in ("previous_rounds", "recovery")):
+        raise ValueError("recovery requires two first-round plans")
+    source = {k: original[k] for k in ("plan_id", "environment", "anchor_config_sha256")}
+    data = {k: v for k, v in plan.items() if k != "plan_id"}
+    data["recovery"] = dict(source, run=run, commit=commit, receipts=receipts)
+    _verify_recovery(data)
+    return {**data, "plan_id": records.digest(data)}
 
 
 def make_plan(event, mode, *, roster_path=None, collection=None, report=None, calibration_runtime=None,
@@ -391,4 +437,5 @@ def read_plan(path):
             or data.get("reference") != REFERENCE or records.digest(data) != checksum):
         raise ValueError("invalid independent S1 event plan")
     _verify_rounds(data)
+    _verify_recovery(data)
     return {**data, "plan_id": checksum}
