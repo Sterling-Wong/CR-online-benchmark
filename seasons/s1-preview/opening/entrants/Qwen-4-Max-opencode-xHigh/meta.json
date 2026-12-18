@@ -1,0 +1,14 @@
+{
+  "name": "Qwen-4-Max-opencode-xHigh",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Original handwritten C++20 strategy; uses only the official cr_arena.hpp / cards.hpp SDK and public S1 card/deck data.",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "Qwen4 Max (thinking: xHigh)",
+  "tool": "OpenCode CLI",
+  "based_on": "Official C++ SDK (cr_arena.hpp, cards.hpp) and S1 public decks.json / CARDS.md",
+  "description": "Heuristic threat/counter engine: lane-pressure anticipation, opponent card-counting and elixir reads, win-condition pushes with support, spell-value trades, and champion ability timing."
+}

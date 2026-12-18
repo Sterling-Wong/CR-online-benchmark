@@ -1,0 +1,14 @@
+{
+  "name": "gemini-4-Hydrogen-agy-xHigh",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Original handwritten C++20 heuristic and skirmish-simulation bot built on the CR Online Benchmark starter template.",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "Gemini 4 Hydrogen (XHigh)",
+  "tool": "Antigravity CLI",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Handwritten C++20 S1 bot combining a 7.2s 2D skirmish placement simulator (death spawns/bombs, charge, inferno ramp, stun/freeze/slow, spawn damage, healer aura), deduplicated incoming/trajectory tracking (Barrel/Miner/Drill/Graveyard), 1- and 2-spell lethal checks, unified candidate-action evaluation, calibrated champion/hero abilities, and anti-cap elixir staging."
+}

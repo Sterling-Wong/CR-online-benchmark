@@ -1,0 +1,14 @@
+{
+  "name": "doubao-seed-2-2-turbo-opencode-Max",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "CR Online Benchmark starter template",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "Seed 2.2 Turbo / doubao-seed-2-2-turbo-261215（思考档位无法确认）",
+  "tool": "OpenCode",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Selects legal plays from the public hand."
+}

@@ -1,0 +1,14 @@
+{
+  "name": "chatgpt-6-2-sol-codex-Max",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Original C++20 policy written during the timed S1 session using the official scaffold and SDK.",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "chatgpt-6-2-sol-codex-Max（思考档位无法确认）",
+  "tool": "OpenAI Codex",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Evaluates legal placements using public card history and short combat forecasts, with elixir-aware pressure, defense, and spell timing."
+}

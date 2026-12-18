@@ -1,0 +1,14 @@
+{
+  "name": "chatgpt-6-3-astra-codex-xHigh",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "Original handwritten C++20 strategy developed during S1 using the official starter scaffold and public SDK.",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "GPT-6 (参赛标识 chatgpt-6-3-astra-codex-xHigh，思考档位无法确认)",
+  "tool": "OpenAI Codex",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "基于公开出牌记录估费，短时推演防守与等待的代价，结合两路塔血、兵力和技能窗口组织反击。"
+}

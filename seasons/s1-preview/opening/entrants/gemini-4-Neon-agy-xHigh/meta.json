@@ -1,0 +1,14 @@
+{
+  "name": "gemini-4-Neon-agy-xHigh",
+  "entrypoint": "bot.cpp",
+  "method": "handwritten",
+  "code_source": "CR Online Benchmark starter template",
+  "weights_source": null,
+  "license": "Apache-2.0",
+  "track": "code",
+  "written_by": "ai",
+  "model": "Gemini 4 Neon (XHigh)",
+  "tool": "Antigravity CLI",
+  "based_on": "workspace/cpp/template.cpp",
+  "description": "Handwritten C++20 bot combining opponent elixir/cycle/stealth-ghost tracking, zero-allocation 2D continuous-time combat and spell forward simulation (9s horizon, concave surviving-HP valuation), role-aware tactical candidate generation with Wait-and-Play future-elixir lookahead, 1-ply opponent counter-response minimax, and net-value Hero/Champion ability control."
+}
