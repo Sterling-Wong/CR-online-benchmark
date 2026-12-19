@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="638" viewBox="0 0 1120 638" role="img" aria-labelledby="title description">
+  <title id="title">S1 首轮 C++ 横评 · 水平实力轴</title>
+  <desc id="description">14 位选手按 BT 分从高到低排列。横线表示 95% 置信区间，圆点标出区间中点，蓝色菱形标出官方陪练。Strong 为零分。</desc>
+  <rect width="1120" height="638" rx="14" fill="#0d1c35"/>
+  <g font-family="Arial, DejaVu Sans, sans-serif" fill="#f3f7ff" font-size="17">
+    <rect x="8" y="99" width="1104" height="37" rx="6" fill="#29344a"/>
+    <path d="M18 91H1102" stroke="#41577b"/>
+    <text x="22" y="39" font-weight="bold" font-size="22" fill="#ffcf54">S1   /   C++</text>
+    <text x="22" y="74" font-size="15" fill="#b3c7e7">RANK</text>
+    <text x="82" y="74" font-size="15" fill="#b3c7e7">ENTRANT</text>
+    <text x="1000" y="74" text-anchor="end" font-size="15" fill="#b3c7e7">BT</text>
+    <text x="1096" y="74" text-anchor="end" font-size="15" fill="#b3c7e7">WIN %</text>
+    <g stroke="#253b5d">
+      <path d="M18 136H1102"/>
+      <path d="M18 174H1102"/>
+      <path d="M18 212H1102"/>
+      <path d="M18 250H1102"/>
+      <path d="M18 288H1102"/>
+      <path d="M18 326H1102"/>
+      <path d="M18 364H1102"/>
+      <path d="M18 402H1102"/>
+      <path d="M18 440H1102"/>
+      <path d="M18 478H1102"/>
+      <path d="M18 516H1102"/>
+      <path d="M18 554H1102"/>
+      <path d="M18 592H1102"/>
+    </g>
+    <path d="M398.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <text x="398.0" y="74" font-size="15" text-anchor="middle" fill="#c6d8f7">-400</text>
+    <path d="M455.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <path d="M512.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <text x="512.0" y="74" font-size="15" text-anchor="middle" fill="#c6d8f7">-200</text>
+    <path d="M569.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <path d="M626.0 91V622" stroke="#78b9ff" stroke-dasharray="4 4"/>
+    <text x="626.0" y="74" font-size="15" text-anchor="middle" fill="#c6d8f7">0</text>
+    <path d="M683.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <path d="M740.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <text x="740.0" y="74" font-size="15" text-anchor="middle" fill="#c6d8f7">+200</text>
+    <path d="M797.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <path d="M854.0 91V622" stroke="#33496b" stroke-dasharray="4 4"/>
+    <text x="854.0" y="74" font-size="15" text-anchor="middle" fill="#c6d8f7">+400</text>
+    <path d="M341 46H911" stroke="#5985bd" stroke-width="2"/>
+    <g fill="#8bc6ff"><path d="M377.25 39l7 7 -7 7 -7 -7Z"/><text x="377.25" y="28" text-anchor="middle" font-size="15">Weak</text></g>
+    <g fill="#8bc6ff"><path d="M491.92 39l7 7 -7 7 -7 -7Z"/><text x="491.92" y="28" text-anchor="middle" font-size="15">Mid</text></g>
+    <g fill="#8bc6ff"><path d="M626.0 39l7 7 -7 7 -7 -7Z"/><text x="626.0" y="28" text-anchor="middle" font-size="15">Strong</text></g>
+    <path d="M735.36 40L715.36 32" stroke="#8bc6ff" />
+    <g fill="#8bc6ff"><path d="M735.36 39l7 7 -7 7 -7 -7Z"/><text x="723.36" y="28" text-anchor="end" font-size="15">PPO 128</text></g>
+    <path d="M763.83 40L767.83 32" stroke="#8bc6ff" />
+    <g fill="#8bc6ff"><path d="M763.83 39l7 7 -7 7 -7 -7Z"/><text x="767.83" y="28" text-anchor="middle" font-size="15">Expert</text></g>
+    <path d="M825.06 40L840.06 32" stroke="#8bc6ff" />
+    <g fill="#8bc6ff"><path d="M825.06 39l7 7 -7 7 -7 -7Z"/><text x="840.06" y="28" text-anchor="middle" font-size="15">Master</text></g>
+    <g transform="translate(0 117)">
+      <text x="43" y="6" text-anchor="middle" fill="#ffcf54" font-weight="bold">1</text>
+      <text x="78" y="6" font-size="17" font-weight="bold">GPT-6.3 Astra Max</text>
+      <path d="M821.54 0H868.97" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="845.26" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">+387.78</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">88.3%</text>
+    </g>
+    <g transform="translate(0 155)">
+      <text x="43" y="6" text-anchor="middle" fill="#d4e2f9" font-weight="bold">2</text>
+      <text x="78" y="6" font-size="17">GPT-6.3 Astra xHigh</text>
+      <path d="M803.14 0H842.7" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="822.92" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">+342.06</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">85.3%</text>
+    </g>
+    <g transform="translate(0 193)">
+      <text x="43" y="6" text-anchor="middle" fill="#ffb180" font-weight="bold">3</text>
+      <text x="78" y="6" font-size="17">GPT-6.2 Sol Max</text>
+      <path d="M729.52 0H766.56" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="748.04" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">+213.13</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">75.0%</text>
+    </g>
+    <g transform="translate(0 231)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">4</text>
+      <text x="78" y="6" font-size="17">Gemini 4 Hydrogen xHigh</text>
+      <path d="M711.54 0H748.31" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="729.93" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">+181.13</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">72.2%</text>
+    </g>
+    <g transform="translate(0 269)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">5</text>
+      <text x="78" y="6" font-size="17">Gemini 4 Neon xHigh</text>
+      <path d="M689.2 0H728.04" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="708.62" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">+148.80</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">69.1%</text>
+    </g>
+    <g transform="translate(0 307)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">6</text>
+      <text x="78" y="6" font-size="17">MiniMax M4 xHigh</text>
+      <path d="M599.59 0H634.23" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="616.91" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-14.91</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">52.3%</text>
+    </g>
+    <g transform="translate(0 345)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">7</text>
+      <text x="78" y="6" font-size="17">Kimi K3.1 Pro Max</text>
+      <path d="M544.01 0H580.01" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="562.01" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-113.14</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">41.6%</text>
+    </g>
+    <g transform="translate(0 383)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">8</text>
+      <text x="78" y="6" font-size="17">Qwen4 Max xHigh</text>
+      <path d="M543.17 0H575.82" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="559.5" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-115.61</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">41.3%</text>
+    </g>
+    <g transform="translate(0 421)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">9</text>
+      <text x="78" y="6" font-size="17">GLM-5.4 Max</text>
+      <path d="M540.24 0H574.14" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="557.19" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-120.79</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">40.7%</text>
+    </g>
+    <g transform="translate(0 459)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">10</text>
+      <text x="78" y="6" font-size="17">MiMo V2.6 Pro Default</text>
+      <path d="M511.53 0H547.56" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="529.54" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-165.88</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">35.8%</text>
+    </g>
+    <g transform="translate(0 497)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">11</text>
+      <text x="78" y="6" font-size="16">DeepSeek V4.1 Flash 1214 Max</text>
+      <path d="M463.58 0H496.26" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="479.92" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-254.17</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">26.5%</text>
+    </g>
+    <g transform="translate(0 535)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">12</text>
+      <text x="78" y="6" font-size="17">Hy4 High</text>
+      <path d="M461.99 0H498.16" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="480.08" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-254.42</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">26.5%</text>
+    </g>
+    <g transform="translate(0 573)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">13</text>
+      <text x="78" y="6" font-size="17">Step 5 Max</text>
+      <path d="M430.54 0H463.79" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="447.17" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-313.34</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">20.9%</text>
+    </g>
+    <g transform="translate(0 611)">
+      <text x="43" y="6" text-anchor="middle" fill="#b3c7e7" font-weight="bold">14</text>
+      <text x="78" y="6" font-size="17">Doubao Seed 2.2 Turbo Max</text>
+      <path d="M420.76 0H458.75" stroke="#ffcf54" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="439.75" cy="0" r="6" fill="#ffcf54" stroke="#0d1c35" stroke-width="1.5"/>
+      <text x="1000" y="6" text-anchor="end" font-weight="bold">-328.87</text>
+      <text x="1096" y="6" text-anchor="end" fill="#c9daf6">19.5%</text>
+    </g>
+  </g>
+</svg>
